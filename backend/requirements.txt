@@ -1,0 +1,7 @@
+numpy
+pandas
+joblib
+xgboost
+scikit-learn
+mysql-connector-python
+requests

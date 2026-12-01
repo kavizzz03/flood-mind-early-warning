@@ -1,0 +1,19 @@
+{
+  "rainfall_forecast": {
+    "day1": 50,
+    "day2": 75,
+    "day3": 40,
+    "day4": 15
+  },
+
+  "current_levels": {
+
+    "Norwood": 1.5,
+    "Kithulgala": 2.1,
+    "Deraniyagala": 1.7,
+    "Holombuwa": 0.8,
+    "Glencourse": 11.2,
+    "Hanwella": 4.6,
+    "Nagalagam Street": 0.9
+  }
+}

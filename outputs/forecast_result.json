@@ -1,0 +1,150 @@
+{
+    "day1": {
+        "Nagalagam Street": {
+            "water_level": 1.98,
+            "rainfall": 13.17,
+            "status": "Normal"
+        },
+        "Hanwella": {
+            "water_level": 7.05,
+            "rainfall": 11.38,
+            "status": "Minor Flood"
+        },
+        "Glencourse": {
+            "water_level": 1.6,
+            "rainfall": 10.8,
+            "status": "Normal"
+        },
+        "Kithulgala": {
+            "water_level": 0.58,
+            "rainfall": 10.96,
+            "status": "Normal"
+        },
+        "Holombuwa": {
+            "water_level": 0.5,
+            "rainfall": 3.99,
+            "status": "Normal"
+        },
+        "Deraniyagala": {
+            "water_level": 1.11,
+            "rainfall": 8.42,
+            "status": "Normal"
+        },
+        "Norwood": {
+            "water_level": 0.67,
+            "rainfall": 12.2,
+            "status": "Normal"
+        }
+    },
+    "day2": {
+        "Nagalagam Street": {
+            "water_level": 2.34,
+            "rainfall": 14.33,
+            "status": "Normal"
+        },
+        "Hanwella": {
+            "water_level": 6.61,
+            "rainfall": 12.88,
+            "status": "Normal"
+        },
+        "Glencourse": {
+            "water_level": 3.4,
+            "rainfall": 11.67,
+            "status": "Normal"
+        },
+        "Kithulgala": {
+            "water_level": 0.93,
+            "rainfall": 15.2,
+            "status": "Normal"
+        },
+        "Holombuwa": {
+            "water_level": 0.45,
+            "rainfall": 5.83,
+            "status": "Normal"
+        },
+        "Deraniyagala": {
+            "water_level": 1.19,
+            "rainfall": 9.79,
+            "status": "Normal"
+        },
+        "Norwood": {
+            "water_level": 0.86,
+            "rainfall": 18.51,
+            "status": "Normal"
+        }
+    },
+    "day3": {
+        "Nagalagam Street": {
+            "water_level": 2.2,
+            "rainfall": 18.19,
+            "status": "Normal"
+        },
+        "Hanwella": {
+            "water_level": 7.18,
+            "rainfall": 16.69,
+            "status": "Minor Flood"
+        },
+        "Glencourse": {
+            "water_level": 2.43,
+            "rainfall": 18.36,
+            "status": "Normal"
+        },
+        "Kithulgala": {
+            "water_level": 2.0,
+            "rainfall": 15.04,
+            "status": "Normal"
+        },
+        "Holombuwa": {
+            "water_level": 0.85,
+            "rainfall": 12.4,
+            "status": "Normal"
+        },
+        "Deraniyagala": {
+            "water_level": 1.12,
+            "rainfall": 17.69,
+            "status": "Normal"
+        },
+        "Norwood": {
+            "water_level": 0.54,
+            "rainfall": 18.51,
+            "status": "Normal"
+        }
+    },
+    "day4": {
+        "Nagalagam Street": {
+            "water_level": 2.29,
+            "rainfall": 7.4,
+            "status": "Normal"
+        },
+        "Hanwella": {
+            "water_level": 5.78,
+            "rainfall": 8.21,
+            "status": "Normal"
+        },
+        "Glencourse": {
+            "water_level": 3.83,
+            "rainfall": 8.76,
+            "status": "Normal"
+        },
+        "Kithulgala": {
+            "water_level": 0.72,
+            "rainfall": 9.23,
+            "status": "Normal"
+        },
+        "Holombuwa": {
+            "water_level": 0.41,
+            "rainfall": 3.96,
+            "status": "Normal"
+        },
+        "Deraniyagala": {
+            "water_level": 0.86,
+            "rainfall": 9.0,
+            "status": "Normal"
+        },
+        "Norwood": {
+            "water_level": 0.95,
+            "rainfall": 11.13,
+            "status": "Normal"
+        }
+    }
+}
