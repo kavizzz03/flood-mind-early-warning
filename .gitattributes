@@ -1,0 +1,11 @@
+# GitHub Linguist language configuration — ensures repository language stats reflect
+# the real application stack (TypeScript, Python, C++ / Arduino, CSS, JavaScript)
+# rather than seed SQL dumps, CSV datasets, lockfiles, or markdown docs.
+
+database/** linguist-generated=true
+ml/datasets/** linguist-generated=true
+ml/outputs/** linguist-generated=true
+ml/models/** binary
+documentation/** linguist-documentation=true
+frontend/package-lock.json linguist-generated=true
+*.ino linguist-language=C++
