@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import type { StationInfo } from '@/lib/types';
 
@@ -12,16 +13,18 @@ function status(level: number, minor: number, major: number, critical: number) {
   return { text: '✅ NORMAL LEVEL', color: 'text-emerald-400 bg-emerald-950/60 border-emerald-500', bar: 'bg-emerald-500' };
 }
 
-export default function WaterMonitorPage() {
+function WaterMonitorContent() {
+  const searchParams = useSearchParams();
+  const river = (searchParams.get('river') || 'kelani').toLowerCase();
   const [stations, setStations] = useState<StationInfo[] | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    const load = () => api.stations().then((s) => { setStations(s); setError(false); }).catch(() => setError(true));
+    const load = () => api.stations(river).then((s) => { setStations(s); setError(false); }).catch(() => setError(true));
     load();
-    const t = setInterval(load, 30000); // live refresh
+    const t = setInterval(load, 30000);
     return () => clearInterval(t);
-  }, []);
+  }, [river]);
 
   return (
     <div className="bg-slate-950 min-h-screen p-4 md:p-8">
@@ -31,7 +34,7 @@ export default function WaterMonitorPage() {
             <h1 className="text-2xl font-black text-cyan-400 font-mono">💧 Live Water Monitor</h1>
             <p className="text-slate-500 text-xs mt-0.5">Latest gauge reading per station · refreshes every 30s</p>
           </div>
-          <Link href="/dashboard" className="px-4 py-2 text-xs font-bold bg-slate-900 border border-slate-800 rounded-xl transition text-slate-300 hover:bg-slate-800">← Back To Main Dashboard</Link>
+          <Link href={`/dashboard?river=${encodeURIComponent(river)}`} className="px-4 py-2 text-xs font-bold bg-slate-900 border border-slate-800 rounded-xl transition text-slate-300 hover:bg-slate-800">← Back To Main Dashboard</Link>
         </header>
 
         {error && <div className="text-xs text-rose-500 font-mono p-4 bg-rose-950/20 border border-rose-900 rounded-xl">Telemetry Cluster Offline</div>}
@@ -72,5 +75,13 @@ export default function WaterMonitorPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function WaterMonitorPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+      <WaterMonitorContent />
+    </Suspense>
   );
 }

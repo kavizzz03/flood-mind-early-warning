@@ -31,7 +31,7 @@ export default function AuthPanel({ profile, locations, onResult }: Props) {
       onResult(r.profile, r.message, r.message ? r.type : '');
       if (r.success) { setZone(empty); form?.reset(); }
     } catch {
-      onResult(profile, 'Server unreachable. Is the PHP backend running?', 'error');
+      onResult(profile, 'Server unreachable. Make sure the Python backend (port 8000) is running.', 'error');
     } finally { setBusy(false); }
   };
 

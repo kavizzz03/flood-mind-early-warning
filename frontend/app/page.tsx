@@ -1,8 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import { api } from '@/lib/api';
+import type { RiverInfo } from '@/lib/types';
 import homeBg from '@/image/home_bg.webp';
 import floodMindLogo from '@/image/FloodMind  logo.png';
 import sriLankaMap from '@/image/Sri Lanka Map.png';
@@ -15,7 +17,6 @@ const COPY: Record<Lang, {
   placeholder: string;
   viewBtn: string;
   selectError: string;
-  rivers: { value: string; label: string }[];
 }> = {
   en: {
     subtitle: 'Multi-River Flood Monitoring & Early Warning Platform',
@@ -23,11 +24,6 @@ const COPY: Record<Lang, {
     placeholder: 'Select a River',
     viewBtn: 'View',
     selectError: 'Please select a river to continue.',
-    rivers: [
-      { value: 'kelani', label: 'Kelani River' },
-      { value: 'kalu', label: 'Kalu River' },
-      { value: 'mahaweli', label: 'Mahaweli River' },
-    ],
   },
   si: {
     subtitle: 'බහු-ගංගා ගංවතුර නිරීක්ෂණ සහ පූර්ව අනතුරු ඇඟවීමේ වේදිකාව',
@@ -35,11 +31,6 @@ const COPY: Record<Lang, {
     placeholder: 'ගංගාවක් තෝරන්න',
     viewBtn: 'බලන්න',
     selectError: 'කරුණාකර ඉදිරියට යාමට ගංගාවක් තෝරන්න.',
-    rivers: [
-      { value: 'kelani', label: 'කැලණි ගඟ (Kelani River)' },
-      { value: 'kalu', label: 'කළු ගඟ (Kalu River)' },
-      { value: 'mahaweli', label: 'මහවැලි ගඟ (Mahaweli River)' },
-    ],
   },
   ta: {
     subtitle: 'பல-நதி வெள்ள கண்காணிப்பு மற்றும் முன்னெச்சரிக்கை தளம்',
@@ -47,21 +38,42 @@ const COPY: Record<Lang, {
     placeholder: 'ஒரு நதியைத் தேர்ந்தெடுக்கவும்',
     viewBtn: 'பார்க்க',
     selectError: 'தொடர ஒரு நதியைத் தேர்ந்தெடுக்கவும்.',
-    rivers: [
-      { value: 'kelani', label: 'களனி நதி (Kelani River)' },
-      { value: 'kalu', label: 'களு நதி (Kalu River)' },
-      { value: 'mahaweli', label: 'மகாவலி நதி (Mahaweli River)' },
-    ],
   },
 };
 
 export default function HomePage() {
   const router = useRouter();
   const [lang, setLang] = useState<Lang>('en');
+  const [rivers, setRivers] = useState<RiverInfo[]>([]);
   const [river, setRiver] = useState('');
   const [showError, setShowError] = useState(false);
 
+  useEffect(() => {
+    api
+      .rivers()
+      .then((rows) => {
+        setRivers(rows);
+        if (rows.length === 1) setRiver(rows[0].key);
+      })
+      .catch(() => {
+        const fallback: RiverInfo = {
+          id: 1,
+          key: 'kelani',
+          name: 'Kelani River',
+          name_si: 'කැලණි ගඟ (Kelani River)',
+          name_ta: 'களனி நதி (Kelani River)',
+          latitude: 6.9481,
+          longitude: 79.96,
+          is_active: true,
+        };
+        setRivers([fallback]);
+        setRiver('kelani');
+      });
+  }, []);
+
   const t = COPY[lang];
+  const riverLabel = (r: RiverInfo) =>
+    lang === 'si' ? r.name_si || r.name : lang === 'ta' ? r.name_ta || r.name : r.name;
 
   const handleView = () => {
     if (!river) {
@@ -202,9 +214,9 @@ export default function HomePage() {
               }`}
             >
               <option value="">{t.placeholder}</option>
-              {t.rivers.map((r) => (
-                <option key={r.value} value={r.value} className="text-[#0c234d] bg-white">
-                  {r.label}
+              {rivers.map((r) => (
+                <option key={r.key} value={r.key} className="text-[#0c234d] bg-white">
+                  {riverLabel(r)}
                 </option>
               ))}
             </select>

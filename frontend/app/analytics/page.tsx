@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Line } from 'react-chartjs-2';
 import '@/lib/chart';
 import { api } from '@/lib/api';
@@ -9,10 +10,13 @@ import type { StationInfo } from '@/lib/types';
 
 const RANGES = ['24h', '4d', '7d', '30d'] as const;
 
-// Open-Meteo forecast needs coordinates; fall back to Colombo.
 interface Day { date: string; min: number; max: number; rain: number; hum: number | string }
 
-export default function AnalyticsPage() {
+function AnalyticsContent() {
+  const searchParams = useSearchParams();
+  const river = (searchParams.get('river') || 'kelani').toLowerCase();
+  const initialStationParam = searchParams.get('station_id');
+
   const [stations, setStations] = useState<StationInfo[]>([]);
   const [stationId, setStationId] = useState<number | null>(null);
   const [range, setRange] = useState<(typeof RANGES)[number]>('24h');
@@ -21,8 +25,13 @@ export default function AnalyticsPage() {
   const [forecastError, setForecastError] = useState(false);
 
   useEffect(() => {
-    api.stations().then((s) => { setStations(s); if (s.length) setStationId(s[0].id); }).catch(() => undefined);
-  }, []);
+    api.stations(river).then((s) => {
+      setStations(s);
+      const requested = initialStationParam ? Number(initialStationParam) : null;
+      if (requested && s.some((x) => x.id === requested)) setStationId(requested);
+      else if (s.length) setStationId(s[0].id);
+    }).catch(() => undefined);
+  }, [river, initialStationParam]);
 
   const station = stations.find((s) => s.id === stationId);
   const minor = parseFloat(station?.minor_flood_m ?? '0') || 0;
@@ -62,7 +71,7 @@ export default function AnalyticsPage() {
             <h1 className="text-2xl font-black text-cyan-400 font-mono">📈 Historical Analytics Vault</h1>
             <p className="text-slate-500 text-xs mt-0.5">Per-station water levels with flood thresholds and a 4-day weather outlook</p>
           </div>
-          <Link href="/dashboard" className="px-4 py-2 text-xs font-bold bg-slate-900 border border-slate-800 rounded-xl transition text-slate-300 hover:bg-slate-800">← Back To Main Dashboard</Link>
+          <Link href={`/dashboard?river=${encodeURIComponent(river)}`} className="px-4 py-2 text-xs font-bold bg-slate-900 border border-slate-800 rounded-xl transition text-slate-300 hover:bg-slate-800">← Back To Main Dashboard</Link>
         </header>
 
         <div className="bg-slate-900/70 border border-slate-800/80 p-6 rounded-3xl shadow-xl mb-6">
@@ -127,5 +136,13 @@ export default function AnalyticsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AnalyticsPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+      <AnalyticsContent />
+    </Suspense>
   );
 }

@@ -5,8 +5,8 @@ import './globals.css';
 const inter = Inter({ subsets: ['latin'], weight: ['400', '600', '700', '800', '900'], variable: '--font-inter' });
 
 export const metadata: Metadata = {
-  title: 'FloodMind Kelani | Early Warning System',
-  description: 'Real-time river basin monitoring and flood early warning for the Kelani River Basin, Sri Lanka.',
+  title: 'FloodMind | Automated Flood Detection & Early Warning System',
+  description: 'Automated flood detection and AI-driven early warning platform engineered for Sri Lanka’s main rivers.',
   icons: { icon: '/logo.png' },
 };
 

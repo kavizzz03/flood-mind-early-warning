@@ -7,7 +7,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Chart, Line } from 'react-chartjs-2';
 import '@/lib/chart';
 import { api } from '@/lib/api';
-import type { HistoryPoint, LandingData, Profile, StationInfo, Zone, ZoneData } from '@/lib/types';
+import type {
+  HistoryPoint,
+  LandingData,
+  Profile,
+  RiverInfo,
+  StationInfo,
+  Zone,
+  ZoneData,
+} from '@/lib/types';
 import Footer from '@/components/Footer';
 import AuthPanel from '@/components/AuthPanel';
 import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
@@ -15,14 +23,14 @@ import AlertModal, { evaluateAlert, type FloodAlert } from '@/components/AlertMo
 import splashBg from '@/image/splash_bg.png';
 import riverIsland from '@/image/river_island.jpg';
 
-const PHP_URL = process.env.NEXT_PUBLIC_PHP_URL ?? 'http://localhost/floodmind';
-
-const RIVERS = [
-  { key: 'kelani', name: 'Kelani River', lat: 6.9481, lon: 79.96 },
-  { key: 'kalu', name: 'Kalu River', lat: 6.6828, lon: 80.3992 },
-  { key: 'mahaweli', name: 'Mahaweli River', lat: 7.2906, lon: 80.6337 },
-  { key: 'gin', name: 'Gin Ganga', lat: 6.13, lon: 80.22 },
-] as const;
+const DEFAULT_RIVER: RiverInfo = {
+  id: 1,
+  key: 'kelani',
+  name: 'Kelani River',
+  latitude: 6.9481,
+  longitude: 79.96,
+  is_active: true,
+};
 
 const FORECAST_BARS = [10, 14, 18, 24, 30, 38, 48, 60, 76, 98];
 
@@ -93,9 +101,9 @@ function DarkFloodMindLogo() {
 function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const riverParam = (searchParams.get('river') || 'kelani').toLowerCase();
-  const activeRiver = RIVERS.find((r) => r.key === riverParam) ?? RIVERS[0];
+  const riverParam = (searchParams.get('river') || '').toLowerCase();
 
+  const [rivers, setRivers] = useState<RiverInfo[]>([]);
   const [locations, setLocations] = useState<Zone[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [stations, setStations] = useState<StationInfo[]>([]);
@@ -107,53 +115,95 @@ function DashboardContent() {
   const [notice, setNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [autoLoaded, setAutoLoaded] = useState(false);
   const [error, setError] = useState('');
-  const [mapMode, setMapMode] = useState<'m' | 'k'>('k'); // m = roadmap, k = satellite
+  const [mapMode, setMapMode] = useState<'m' | 'k'>('k');
   const [mapZoom, setMapZoom] = useState(11);
   const [riverMenuOpen, setRiverMenuOpen] = useState(true);
 
-  const loadZone = useCallback(async (gn: string) => {
+  const activeRiver =
+    rivers.find((r) => r.key === riverParam) ??
+    rivers[0] ??
+    DEFAULT_RIVER;
+
+  const loadZone = useCallback(async (gn: string, rKey: string) => {
     try {
-      const data = await api.zoneData(gn);
+      const data = await api.zoneData(gn, rKey);
       setZoneData(data);
       if (data.current) {
         const a = evaluateAlert(data.current);
         if (a) setAlert((prev) => prev ?? a);
         if (data.current.station_id) setHistory(await api.stationHistory(data.current.station_id));
         else setHistory([]);
+      } else {
+        setHistory([]);
       }
-    } catch { setError('Could not load zone telemetry.'); }
+    } catch {
+      setError('Could not load zone telemetry.');
+    }
   }, []);
 
   useEffect(() => {
-    Promise.all([api.locations(), api.me(), api.stations(), api.landing().catch(() => null)])
+    api
+      .rivers()
+      .then((rows) => {
+        setRivers(rows.length ? rows : [DEFAULT_RIVER]);
+      })
+      .catch(() => setRivers([DEFAULT_RIVER]));
+  }, []);
+
+  useEffect(() => {
+    const rKey = activeRiver.key;
+    setError('');
+    Promise.all([
+      api.locations(rKey),
+      api.me(),
+      api.stations(rKey),
+      api.landing(rKey).catch(() => null),
+    ])
       .then(([locs, me, st, land]) => {
         setLocations(locs);
         setProfile(me.profile);
         setStations(st);
         if (land) setLanding(land);
+
         if (me.profile?.gn_zone) {
           const p = me.profile;
-          setSel({ district: p.district, local_authority: p.local_authority, gn_zone: p.gn_zone });
-          setAutoLoaded(true);
-          loadZone(p.gn_zone);
+          const matchesRiver = locs.some((z) => z.gn_zone === p.gn_zone);
+          if (matchesRiver) {
+            setSel({ district: p.district, local_authority: p.local_authority, gn_zone: p.gn_zone });
+            setAutoLoaded(true);
+            loadZone(p.gn_zone, rKey);
+            return;
+          }
         }
+        setSel({ district: '', local_authority: '', gn_zone: '' });
+        setZoneData(null);
+        setHistory([]);
       })
-      .catch(() => setError('Cannot reach the PHP backend. Make sure Apache and MySQL (XAMPP) are running.'));
-  }, [loadZone]);
+      .catch(() =>
+        setError('Cannot reach the Python FastAPI backend (port 8000). Start python_backend with uvicorn and refresh.'),
+      );
+  }, [activeRiver.key, loadZone]);
 
   const onSelect = (v: ZoneSelection) => {
     setSel(v);
     setAutoLoaded(false);
-    if (v.gn_zone) loadZone(v.gn_zone);
+    if (v.gn_zone) {
+      loadZone(v.gn_zone, activeRiver.key);
+      setMapZoom(13);
+    } else {
+      setZoneData(null);
+      setHistory([]);
+      setMapZoom(11);
+    }
   };
 
   const onAuthResult = (p: Profile | null, message: string, type: 'success' | 'error' | '') => {
     setProfile(p);
     setNotice(message && type ? { text: message, type } : null);
-    if (p) {
+    if (p && locations.some((z) => z.gn_zone === p.gn_zone)) {
       setSel({ district: p.district, local_authority: p.local_authority, gn_zone: p.gn_zone });
       setAutoLoaded(true);
-      loadZone(p.gn_zone);
+      loadZone(p.gn_zone, activeRiver.key);
     }
   };
 
@@ -163,40 +213,72 @@ function DashboardContent() {
   };
 
   const switchRiver = (key: string) => {
+    if (!key) return;
+    setSel({ district: '', local_authority: '', gn_zone: '' });
+    setZoneData(null);
+    setHistory([]);
     router.push(`/dashboard?river=${encodeURIComponent(key)}`, { scroll: false });
   };
 
-  // Derive top 4 KPI values (prefer selected GN zone, fallback to basin landing summary)
-  const cur = zoneData?.current;
-  const waterLevel = cur?.scaled_depth_meters
-    ? parseFloat(cur.scaled_depth_meters)
-    : landing
-      ? Number(landing.current.scaled_depth_meters)
-      : 6.21;
-  const prevLevel = landing?.previous ? Number(landing.previous.scaled_depth_meters) : null;
-  const diff = prevLevel !== null ? waterLevel - prevLevel : 0;
-  const trendText =
-    diff > 0.01 ? `↑ +${diff.toFixed(2)} m` : diff < -0.01 ? `↓ ${diff.toFixed(2)} m` : '→ 0.00 m';
-  const trendColor = diff > 0.01 ? 'text-rose-400' : diff < -0.01 ? 'text-emerald-400' : 'text-cyan-300';
+  // Resolve the selected GN zone's assigned station (from the 7 stations of the selected river)
+  const cur = zoneData?.current ?? null;
+  const assignedStation = cur?.station_id ? stations.find((s) => s.id === cur.station_id) ?? null : null;
+  const hasZoneSelected = Boolean(sel.gn_zone && cur);
 
-  const rainfall24h = cur?.rainfall
-    ? parseFloat(cur.rainfall)
+  const waterLevel = hasZoneSelected && cur?.scaled_depth_meters !== null && cur?.scaled_depth_meters !== undefined
+    ? parseFloat(cur.scaled_depth_meters)
+    : null;
+
+  const rainfallVal = hasZoneSelected
+    ? cur?.rainfall !== null && cur?.rainfall !== undefined
+      ? parseFloat(cur.rainfall)
+      : zoneData?.forecast?.[0]
+        ? Number(zoneData.forecast[0].expected_rainfall_mm)
+        : 0
     : landing
       ? Number(landing.forecast.expected_rainfall_mm)
-      : 12.5;
-  const tempC = cur?.temperature ? parseFloat(cur.temperature) : landing ? Number(landing.forecast.expected_temp_c) : 28.5;
-  const humidityPct = cur?.humidity ?? (landing ? Number(landing.forecast.expected_humidity) : 82);
-  const fillPct = Math.min(Math.max((waterLevel / 8) * 100, 18), 100);
+      : null;
+
+  const tempVal = hasZoneSelected && cur?.temperature !== null && cur?.temperature !== undefined
+    ? parseFloat(cur.temperature)
+    : null;
+
+  const humidityVal = hasZoneSelected && cur?.humidity !== null && cur?.humidity !== undefined
+    ? cur.humidity
+    : null;
+
+  const criticalCap = cur ? parseFloat(cur.critical_flood_m) || 8 : 8;
+  const fillPct = waterLevel !== null ? Math.min(Math.max((waterLevel / criticalCap) * 100, 14), 100) : 14;
+
+  const statusBadge = (() => {
+    if (!hasZoneSelected || waterLevel === null || !cur) {
+      return { text: 'Select GN Zone below', color: 'text-cyan-300' };
+    }
+    const minor = parseFloat(cur.minor_flood_m);
+    const major = parseFloat(cur.major_flood_m);
+    const crit = parseFloat(cur.critical_flood_m);
+    if (waterLevel >= crit) return { text: '🚨 CRITICAL FLOOD', color: 'text-rose-400' };
+    if (waterLevel >= major) return { text: '⚠️ MAJOR FLOOD', color: 'text-orange-400' };
+    if (waterLevel >= minor) return { text: '⚠️ MINOR FLOOD', color: 'text-amber-300' };
+    return { text: '✅ NORMAL LEVEL', color: 'text-emerald-400' };
+  })();
 
   const selClass =
-    'w-full bg-[#030e24]/85 border border-cyan-400/40 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-300 transition cursor-pointer';
+    'w-full bg-[#030e24]/85 border border-cyan-400/40 rounded-xl px-3 py-2.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-300 transition cursor-pointer disabled:opacity-50';
 
-  const mapsEmbedUrl = `https://maps.google.com/maps?q=${activeRiver.lat},${activeRiver.lon}&z=${mapZoom}&t=${mapMode}&output=embed`;
-  const mapsExternalUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activeRiver.name + ', Sri Lanka')}`;
+  const mapLat = assignedStation ? parseFloat(assignedStation.latitude) : activeRiver.latitude;
+  const mapLon = assignedStation ? parseFloat(assignedStation.longitude) : activeRiver.longitude;
+  const mapTitle = assignedStation ? assignedStation.name : activeRiver.name;
+  const mapsEmbedUrl = `https://maps.google.com/maps?q=${mapLat},${mapLon}&z=${mapZoom}&t=${mapMode}&output=embed`;
+  const mapsExternalUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapLat},${mapLon}`)}`;
+
+  const riverQuery = `river=${encodeURIComponent(activeRiver.key)}`;
+  const analyticsHref = assignedStation
+    ? `/analytics?${riverQuery}&station_id=${assignedStation.id}`
+    : `/analytics?${riverQuery}`;
 
   return (
     <div className="relative min-h-screen text-white overflow-x-hidden flex flex-col">
-      {/* Moonlit river background (splash_bg.png) */}
       <Image src={splashBg} alt="" fill priority className="object-cover object-center fixed inset-0 -z-20" />
       <div
         className="fixed inset-0 -z-10 pointer-events-none"
@@ -217,13 +299,21 @@ function DashboardContent() {
             <div className="hidden sm:block">
               <div className="flex items-center gap-2 text-lg font-extrabold text-cyan-300 leading-tight">
                 <span>{activeRiver.name}</span>
-                <i className="fas fa-chevron-down text-xs text-cyan-400" />
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-cyan-200">
+                  {stations.length} Stations
+                </span>
               </div>
               <p className="text-[11px] text-slate-300">EWS Broadcast Hub &amp; Telemetry Node</p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
+            <Link
+              href="/admin"
+              className="px-3.5 py-1.5 rounded-full border border-cyan-400/40 bg-slate-900/70 hover:bg-cyan-500/15 text-xs font-semibold text-cyan-300 transition flex items-center gap-1.5"
+            >
+              <i className="fas fa-user-shield" /> Admin Hub
+            </Link>
             {profile ? (
               <>
                 <div className="px-3.5 py-1.5 rounded-full border border-emerald-400/50 bg-emerald-950/50 flex items-center gap-2 text-xs">
@@ -247,10 +337,9 @@ function DashboardContent() {
         </div>
       </header>
 
-      {/* ====== HERO ROW: FLOOD DETECTION CARD | 3D RIVER ISLAND | SELECT RIVER CARD ====== */}
+      {/* ====== HERO ROW: FLOOD DETECTION CARD | 3D RIVER ISLAND | DB RIVER SELECTOR CARD ====== */}
       <section className="max-w-[1400px] w-full mx-auto px-4 sm:px-6 pt-4 pb-2 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-[1.05fr_1.1fr_280px] items-center gap-4">
-          {/* Left Hero Card */}
           <div className="rounded-2xl p-5 sm:p-6 relative overflow-hidden" style={glassCard}>
             <div className="flex items-start gap-4">
               <WaveBadgeIcon size={50} />
@@ -263,12 +352,14 @@ function DashboardContent() {
                 </h2>
                 <p className="mt-2 text-xs sm:text-sm text-slate-200 leading-relaxed flex items-start gap-2">
                   <i className="fas fa-shield-alt text-cyan-400 mt-0.5" />
-                  <span>Proactive water level monitoring and predictive analytics for the {activeRiver.name} basin.</span>
+                  <span>
+                    Proactive water level monitoring and predictive analytics across {stations.length} gauging stations in the {activeRiver.name} basin.
+                  </span>
                 </p>
                 <div className="flex flex-wrap gap-2 mt-4">
                   {[
                     ['fa-bolt text-amber-400', 'Live Alerts'],
-                    ['fa-chart-line text-cyan-400', '7-day Forecast'],
+                    ['fa-chart-line text-cyan-400', '4-Day ML Forecast'],
                     ['fa-users text-emerald-400', 'Community Safety'],
                   ].map(([ic, label]) => (
                     <span
@@ -283,7 +374,6 @@ function DashboardContent() {
             </div>
           </div>
 
-          {/* Center Floating 3D River Island */}
           <div className="relative flex items-center justify-center">
             <div className="relative w-full max-w-[520px] h-[230px] sm:h-[260px] float-island flex items-center justify-center">
               <Image
@@ -302,7 +392,7 @@ function DashboardContent() {
             </div>
           </div>
 
-          {/* Right River Selector Card */}
+          {/* Right River Selector Card (driven dynamically by Firestore `rivers` collection) */}
           <div className="rounded-2xl p-4" style={glassCard}>
             <button
               type="button"
@@ -319,12 +409,12 @@ function DashboardContent() {
               <span className="flex items-center gap-2">
                 <i className="fas fa-water text-cyan-400" /> {activeRiver.name}
               </span>
-              <i className="fas fa-chevron-down text-[10px] text-cyan-300" />
+              <span className="text-[10px] font-mono text-cyan-300">{rivers.length} active</span>
             </div>
 
             {riverMenuOpen && (
               <div className="space-y-1 bg-[#030e24]/75 rounded-xl p-1.5 border border-cyan-400/25">
-                {RIVERS.map((r) => {
+                {rivers.map((r) => {
                   const active = r.key === activeRiver.key;
                   return (
                     <button
@@ -355,17 +445,23 @@ function DashboardContent() {
       <main className="max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-4 space-y-6 relative z-10 flex-1">
         {error && (
           <div className="p-3.5 rounded-2xl border bg-rose-950/60 border-rose-500/40 text-rose-300 text-xs font-medium">
-            <i className="fas fa-exclamation-circle mr-2" />{error}
+            <i className="fas fa-exclamation-circle mr-2" />
+            {error}
           </div>
         )}
         {notice && (
-          <div className={`p-3.5 rounded-2xl border ${notice.type === 'success' ? 'bg-emerald-950/60 border-emerald-400/45 text-emerald-300' : 'bg-rose-950/60 border-rose-400/45 text-rose-300'} flex items-center gap-3 text-xs font-medium`}>
+          <div
+            className={`p-3.5 rounded-2xl border ${
+              notice.type === 'success'
+                ? 'bg-emerald-950/60 border-emerald-400/45 text-emerald-300'
+                : 'bg-rose-950/60 border-rose-400/45 text-rose-300'
+            } flex items-center gap-3 text-xs font-medium`}
+          >
             <i className={`fas ${notice.type === 'success' ? 'fa-check-circle' : 'fa-exclamation-circle'} text-base`} />
             <p>{notice.text}</p>
           </div>
         )}
 
-        {/* Primary Grid: Left Auth Column + Right Telemetry & Map */}
         <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-5 items-start">
           {/* LEFT: Auth Panel + Emergency Kit */}
           <div className="space-y-5">
@@ -392,36 +488,106 @@ function DashboardContent() {
             </div>
           </div>
 
-          {/* RIGHT: 4 KPI Cards + [Selectors & Tools | Google Maps] */}
+          {/* RIGHT: Selector Hierarchy + Station-Specific KPIs + Tools & Map */}
           <div className="space-y-5 min-w-0">
-            {/* Top 4 Metric Cards */}
+            {/* Step-by-Step Hierarchy: River -> District -> Local Authority -> GN Zone */}
+            <section className="rounded-2xl p-5" style={glassCard}>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                <div>
+                  <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                    <i className="fas fa-crosshairs text-cyan-400" /> Regional Station Targeting (River → District → Local Authority → GN Zone)
+                  </h2>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    Select your administrative zone to view water levels from the specific gauging station serving your region.
+                  </p>
+                </div>
+                {cur?.station_name && (
+                  <span className="text-[11px] font-mono text-cyan-200 bg-cyan-500/20 border border-cyan-400/50 px-3 py-1 rounded-full font-bold">
+                    <i className="fas fa-broadcast-tower text-cyan-300 mr-1.5" />
+                    {cur.station_name}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                <select
+                  aria-label="Select River"
+                  value={activeRiver.key}
+                  onChange={(e) => switchRiver(e.target.value)}
+                  className={selClass}
+                >
+                  {rivers.map((r) => (
+                    <option key={r.key} value={r.key}>
+                      River: {r.name}
+                    </option>
+                  ))}
+                </select>
+
+                <ZoneSelects
+                  locations={locations}
+                  value={sel}
+                  onChange={onSelect}
+                  selectClass={selClass}
+                  placeholders={['Select District', 'Select Local Authority', 'Select GN Zone']}
+                />
+              </div>
+
+              {autoLoaded && cur?.station_name && (
+                <div className="mt-2.5 text-[10px] font-mono text-emerald-300 bg-emerald-950/40 border border-emerald-500/35 px-3 py-1 rounded-lg w-max">
+                  <i className="fas fa-sync-alt mr-1" /> Auto-loaded your registered location ({sel.gn_zone} → {cur.station_name}).
+                </div>
+              )}
+            </section>
+
+            {/* Top 4 Metric Cards — Strictly Scoped to Selected Region's Station */}
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-              {/* 1. Current Water Level */}
+              {/* 1. Station Water Level */}
               <div className="rounded-2xl p-4 flex items-center gap-3.5" style={glassCard}>
                 <div className="relative w-5 h-16 rounded-b-lg rounded-t-sm border border-cyan-300/75 bg-slate-950/75 overflow-hidden shrink-0 shadow-[0_0_12px_rgba(34,211,238,0.28)]">
-                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-sky-600 via-cyan-400 to-cyan-200 transition-all duration-1000" style={{ height: `${fillPct}%` }} />
+                  <div
+                    className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-sky-600 via-cyan-400 to-cyan-200 transition-all duration-1000"
+                    style={{ height: `${fillPct}%` }}
+                  />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11px] font-medium text-slate-300 truncate">Current Water Level</div>
-                  <div className="text-2xl sm:text-3xl font-extrabold text-white leading-tight mt-0.5">
-                    {waterLevel.toFixed(2)} <span className="text-lg font-bold">m</span>
+                  <div className="text-[11px] font-medium text-slate-300 truncate">
+                    {cur?.station_name ?? 'Station Water Level'}
                   </div>
-                  <div className={`text-[10px] font-semibold mt-1 ${trendColor}`}>{trendText}</div>
+                  <div className="text-2xl sm:text-3xl font-extrabold text-white leading-tight mt-0.5">
+                    {waterLevel !== null ? (
+                      <>
+                        {waterLevel.toFixed(2)} <span className="text-lg font-bold">m</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400 text-xl">-- m</span>
+                    )}
+                  </div>
+                  <div className={`text-[10px] font-semibold mt-1 truncate ${statusBadge.color}`}>
+                    {statusBadge.text}
+                  </div>
                 </div>
               </div>
 
-              {/* 2. 24h Forecast */}
+              {/* 2. Rainfall / 24h Forecast */}
               <div className="rounded-2xl p-4 flex flex-col justify-between" style={glassCard}>
                 <div className="flex items-center gap-2.5">
                   <i className="fas fa-cloud-rain text-2xl text-cyan-400 drop-shadow-[0_0_10px_rgba(34,211,238,0.55)]" />
                   <div>
-                    <div className="text-[11px] font-medium text-slate-300">24h Forecast</div>
-                    <div className="text-2xl font-extrabold text-cyan-300 leading-tight">{rainfall24h.toFixed(1)} mm</div>
+                    <div className="text-[11px] font-medium text-slate-300">
+                      {hasZoneSelected ? 'Station Rainfall' : 'Basin 24h Forecast'}
+                    </div>
+                    <div className="text-2xl font-extrabold text-cyan-300 leading-tight">
+                      {rainfallVal !== null ? `${rainfallVal.toFixed(1)} mm` : '-- mm'}
+                    </div>
                   </div>
                 </div>
                 <div className="mt-2 border-b border-cyan-400/40 flex items-end gap-1 h-7 px-0.5">
                   {FORECAST_BARS.map((h, i) => (
-                    <div key={i} className="flex-1 rounded-t-sm bg-gradient-to-t from-sky-600 to-cyan-300" style={{ height: `${h}%`, opacity: 0.5 + i * 0.05 }} />
+                    <div
+                      key={i}
+                      className="flex-1 rounded-t-sm bg-gradient-to-t from-sky-600 to-cyan-300"
+                      style={{ height: `${h}%`, opacity: 0.5 + i * 0.05 }}
+                    />
                   ))}
                 </div>
               </div>
@@ -432,9 +598,15 @@ function DashboardContent() {
                   <i className="fas fa-temperature-half text-2xl text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.65)]" />
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium text-slate-300">Temperature</div>
+                  <div className="text-[11px] font-medium text-slate-300">Station Temperature</div>
                   <div className="text-2xl sm:text-3xl font-extrabold text-white leading-tight mt-0.5">
-                    {tempC.toFixed(1)} <span className="text-lg font-normal text-cyan-300">°C</span>
+                    {tempVal !== null ? (
+                      <>
+                        {tempVal.toFixed(1)} <span className="text-lg font-normal text-cyan-300">°C</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400 text-xl">-- °C</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -445,42 +617,51 @@ function DashboardContent() {
                   <i className="fas fa-droplet text-2xl text-sky-400 drop-shadow-[0_0_8px_rgba(56,189,248,0.65)]" />
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium text-slate-300">Humidity</div>
+                  <div className="text-[11px] font-medium text-slate-300">Station Humidity</div>
                   <div className="text-2xl sm:text-3xl font-extrabold text-white leading-tight mt-0.5">
-                    {Math.round(humidityPct)}<span className="text-xl font-bold text-cyan-300">%</span>
+                    {humidityVal !== null ? (
+                      <>
+                        {Math.round(humidityVal)}
+                        <span className="text-xl font-bold text-cyan-300">%</span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400 text-xl">-- %</span>
+                    )}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Bottom 2-Column Split: [Selectors + Analysis Tools] | [Google Maps] */}
+            {/* Bottom 2-Column Split: [Selected Station Summary + Analysis Tools] | [Google Maps] */}
             <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_1fr] gap-5 items-stretch">
-              {/* Left Stack: Basin Selectors + 4 Data Analysis Tool Tiles */}
               <div className="space-y-5 flex flex-col justify-between">
+                {/* Selected Station Threshold Card */}
                 <section className="rounded-2xl p-5" style={glassCard}>
-                  <div className="flex items-center justify-between gap-2 mb-3.5">
-                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <i className="fas fa-crosshairs text-cyan-400" /> Basin Monitoring Targeting Selectors
-                    </h2>
-                    {cur?.station_name && (
-                      <span className="text-[10px] font-mono text-cyan-300 bg-cyan-500/15 border border-cyan-400/35 px-2.5 py-0.5 rounded-full">
-                        {cur.station_name}
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <ZoneSelects
-                      locations={locations}
-                      value={sel}
-                      onChange={onSelect}
-                      selectClass={selClass}
-                      placeholders={['Select District', 'Select Local Authority', 'Select GN Zone']}
-                    />
-                  </div>
-                  {autoLoaded && (
-                    <div className="mt-2.5 text-[10px] font-mono text-emerald-300 bg-emerald-950/40 border border-emerald-500/35 px-3 py-1 rounded-lg w-max">
-                      <i className="fas fa-sync-alt mr-1" /> Auto-loaded your registered location.
+                  <h2 className="text-sm font-bold text-white flex items-center gap-2 mb-2.5">
+                    <i className="fas fa-water text-cyan-400" />
+                    <span>
+                      {cur?.station_name ? `${cur.station_name} — Safety Thresholds` : `${activeRiver.name} — Regional Station Thresholds`}
+                    </span>
+                  </h2>
+                  {cur ? (
+                    <div className="grid grid-cols-3 gap-3 font-mono text-xs">
+                      <div className="bg-[#030e24]/85 border border-yellow-400/35 rounded-xl p-3 text-center">
+                        <div className="text-[10px] text-slate-400 uppercase">Minor Flood</div>
+                        <div className="text-base font-black text-yellow-300 mt-0.5">{parseFloat(cur.minor_flood_m).toFixed(2)} m</div>
+                      </div>
+                      <div className="bg-[#030e24]/85 border border-orange-400/35 rounded-xl p-3 text-center">
+                        <div className="text-[10px] text-slate-400 uppercase">Major Flood</div>
+                        <div className="text-base font-black text-orange-300 mt-0.5">{parseFloat(cur.major_flood_m).toFixed(2)} m</div>
+                      </div>
+                      <div className="bg-[#030e24]/85 border border-rose-400/35 rounded-xl p-3 text-center">
+                        <div className="text-[10px] text-slate-400 uppercase">Critical Level</div>
+                        <div className="text-base font-black text-rose-400 mt-0.5">{parseFloat(cur.critical_flood_m).toFixed(2)} m</div>
+                      </div>
                     </div>
+                  ) : (
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Choose your <strong>District</strong>, <strong>Local Authority</strong>, and <strong>GN Zone</strong> above to display the exact flood thresholds and live gauge reading for your local {activeRiver.name} station.
+                    </p>
                   )}
                 </section>
 
@@ -491,7 +672,7 @@ function DashboardContent() {
                   </h2>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <Link
-                      href="/historical"
+                      href={`/historical?${riverQuery}`}
                       className="rounded-xl p-3.5 bg-[#031029]/75 border border-cyan-400/40 hover:border-cyan-300 hover:bg-cyan-500/15 transition flex flex-col items-center text-center gap-2.5 hover-lift"
                     >
                       <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center text-cyan-300 text-lg">
@@ -500,18 +681,18 @@ function DashboardContent() {
                       <span className="text-[11px] font-semibold text-slate-100 leading-snug">Past Water Level Analysis</span>
                     </Link>
 
-                    <a
-                      href={`${PHP_URL}/backend/get_dashboard_data.php`}
+                    <Link
+                      href={`/predictions?${riverQuery}`}
                       className="rounded-xl p-3.5 bg-[#031029]/75 border border-cyan-400/40 hover:border-cyan-300 hover:bg-cyan-500/15 transition flex flex-col items-center text-center gap-2.5 hover-lift"
                     >
                       <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center text-cyan-300 text-lg">
                         <i className="fas fa-cloud-arrow-up" />
                       </div>
                       <span className="text-[11px] font-semibold text-slate-100 leading-snug">Future Water Level Prediction</span>
-                    </a>
+                    </Link>
 
                     <Link
-                      href="/analytics"
+                      href={analyticsHref}
                       className="rounded-xl p-3.5 bg-[#031029]/75 border border-cyan-400/40 hover:border-cyan-300 hover:bg-cyan-500/15 transition flex flex-col items-center text-center gap-2.5 hover-lift"
                     >
                       <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center text-cyan-300 text-lg">
@@ -521,7 +702,7 @@ function DashboardContent() {
                     </Link>
 
                     <Link
-                      href="/water-monitor"
+                      href={`/water-monitor?${riverQuery}`}
                       className="rounded-xl p-3.5 bg-[#031029]/75 border border-cyan-400/40 hover:border-cyan-300 hover:bg-cyan-500/15 transition flex flex-col items-center text-center gap-2.5 hover-lift"
                     >
                       <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center text-cyan-300 text-lg">
@@ -533,12 +714,12 @@ function DashboardContent() {
                 </section>
               </div>
 
-              {/* Right Panel: River Google Maps */}
+              {/* Right Panel: River / Station Google Maps */}
               <section className="rounded-2xl p-4 flex flex-col" style={glassCard}>
                 <div className="flex items-center justify-between mb-3">
                   <h2 className="text-sm font-bold text-white flex items-center gap-2">
                     <i className="fas fa-location-dot text-rose-400" />
-                    <span>{activeRiver.name} – Google Maps</span>
+                    <span>{mapTitle} – Google Maps</span>
                   </h2>
                   <a
                     href={mapsExternalUrl}
@@ -553,32 +734,34 @@ function DashboardContent() {
 
                 <div className="relative flex-1 min-h-[250px] rounded-xl overflow-hidden border border-cyan-400/40 bg-slate-950">
                   <iframe
-                    title={`${activeRiver.name} Map`}
+                    title={`${mapTitle} Map`}
                     src={mapsEmbedUrl}
                     className="w-full h-full min-h-[250px] border-0"
                     loading="lazy"
                     referrerPolicy="no-referrer-when-downgrade"
                   />
 
-                  {/* Map / Satellite toggle pill */}
                   <div className="absolute top-2.5 left-2.5 z-10 flex bg-white/95 rounded-lg p-0.5 shadow-lg text-[11px] font-bold">
                     <button
                       type="button"
                       onClick={() => setMapMode('m')}
-                      className={`px-2.5 py-1 rounded-md cursor-pointer transition ${mapMode === 'm' ? 'bg-[#0b76ef] text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+                      className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
+                        mapMode === 'm' ? 'bg-[#0b76ef] text-white' : 'text-slate-700 hover:bg-slate-100'
+                      }`}
                     >
                       Map
                     </button>
                     <button
                       type="button"
                       onClick={() => setMapMode('k')}
-                      className={`px-2.5 py-1 rounded-md cursor-pointer transition ${mapMode === 'k' ? 'bg-[#0b76ef] text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+                      className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
+                        mapMode === 'k' ? 'bg-[#0b76ef] text-white' : 'text-slate-700 hover:bg-slate-100'
+                      }`}
                     >
                       Satellite
                     </button>
                   </div>
 
-                  {/* Zoom controls */}
                   <div className="absolute bottom-2.5 right-2.5 z-10 flex flex-col bg-white/95 rounded-lg overflow-hidden shadow-lg text-slate-800 font-bold text-sm">
                     <button
                       type="button"
@@ -603,13 +786,13 @@ function DashboardContent() {
           </div>
         </div>
 
-        {/* ====== DETAILED 4-DAY FORECAST & 7-DAY TREND (when a GN zone is selected) ====== */}
+        {/* ====== DETAILED 4-DAY FORECAST & 7-DAY TREND (for selected GN zone's station) ====== */}
         {zoneData && zoneData.forecast.length > 0 && (
           <section className="rounded-2xl p-5 space-y-4" style={glassCard}>
             <div className="flex items-center gap-2">
               <i className="fas fa-chart-line text-cyan-400 text-sm" />
               <h2 className="text-xs font-bold font-mono uppercase tracking-wider text-slate-200">
-                Hydro‑Meteorological Predictive Models ({cur?.station_name ?? activeRiver.name})
+                Hydro-Meteorological Predictive Models ({cur?.station_name ?? activeRiver.name})
               </h2>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
@@ -618,7 +801,9 @@ function DashboardContent() {
                   <div className="text-[10px] font-mono text-cyan-300 mb-1">{d.forecast_date}</div>
                   <div className="text-[9px] uppercase font-mono tracking-wider text-slate-400">Rainfall Vol</div>
                   <div className="text-lg font-black text-teal-300 font-mono">{Number(d.expected_rainfall_mm).toFixed(1)} mm</div>
-                  <div className="text-[10px] text-slate-300 mt-1 font-mono">H: {d.expected_humidity}% | T: {d.expected_temp_c}°C</div>
+                  <div className="text-[10px] text-slate-300 mt-1 font-mono">
+                    H: {d.expected_humidity}% | T: {d.expected_temp_c}°C
+                  </div>
                 </div>
               ))}
             </div>
@@ -629,16 +814,37 @@ function DashboardContent() {
           <section className="rounded-2xl p-5 space-y-4" style={glassCard}>
             <div className="flex items-center gap-2">
               <i className="fas fa-chart-bar text-cyan-400 text-sm" />
-              <h2 className="text-xs font-bold font-mono uppercase tracking-wider text-slate-200">Past 7 Days Water Level Trends</h2>
+              <h2 className="text-xs font-bold font-mono uppercase tracking-wider text-slate-200">
+                Past 7 Days Water Level Trends ({cur?.station_name})
+              </h2>
             </div>
             <div className="relative w-full overflow-hidden h-[190px]">
               <Line
                 data={{
-                  labels: history.map((d) => new Date(d.recorded_at.replace(' ', 'T')).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })),
-                  datasets: [{ label: 'Water Level (m)', data: history.map((d) => parseFloat(d.scaled_depth_meters)), borderColor: '#22d3ee', backgroundColor: 'rgba(34,211,238,0.15)', fill: true, tension: 0.3, pointRadius: 2, borderWidth: 2 }],
+                  labels: history.map((d) =>
+                    new Date(d.recorded_at.replace(' ', 'T')).toLocaleString('en-GB', {
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                  ),
+                  datasets: [
+                    {
+                      label: 'Water Level (m)',
+                      data: history.map((d) => parseFloat(d.scaled_depth_meters)),
+                      borderColor: '#22d3ee',
+                      backgroundColor: 'rgba(34,211,238,0.15)',
+                      fill: true,
+                      tension: 0.3,
+                      pointRadius: 2,
+                      borderWidth: 2,
+                    },
+                  ],
                 }}
                 options={{
-                  responsive: true, maintainAspectRatio: false,
+                  responsive: true,
+                  maintainAspectRatio: false,
                   scales: {
                     y: { beginAtZero: true, grid: { color: '#1e293b' }, ticks: { color: '#94a3b8', font: { size: 9 } } },
                     x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 8 }, maxTicksLimit: 8 } },
@@ -650,27 +856,69 @@ function DashboardContent() {
           </section>
         )}
 
-        {/* ====== BASIN CRITICAL THRESHOLD MAPPING CHART ====== */}
+        {/* ====== BASIN CRITICAL THRESHOLD MAPPING CHART (Scoped to Selected River's Stations) ====== */}
         <section className="rounded-2xl p-5 space-y-2" style={glassCard}>
-          <div className="flex items-center gap-2">
-            <i className="fas fa-chart-pie text-cyan-400 text-sm" />
-            <h2 className="text-sm font-bold font-mono uppercase tracking-wider text-white">Hydrological Basin Critical Threshold Mapping</h2>
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <i className="fas fa-chart-pie text-cyan-400 text-sm" />
+              <h2 className="text-sm font-bold font-mono uppercase tracking-wider text-white">
+                {activeRiver.name} — Basin Critical Threshold Mapping ({stations.length} Stations)
+              </h2>
+            </div>
+            {assignedStation && (
+              <span className="text-[10px] font-mono text-emerald-300">
+                Highlighted station: {assignedStation.name}
+              </span>
+            )}
           </div>
-          <p className="text-xs text-slate-300">Live monitoring channels comparing streaming station gauges against safety tolerance configurations.</p>
+          <p className="text-xs text-slate-300">
+            Live monitoring channels comparing {activeRiver.name} gauging stations against safety tolerance configurations.
+          </p>
           <div className="relative w-full overflow-hidden h-[320px] pt-3">
             <Chart
               type="bar"
               data={{
                 labels: stations.map((s) => s.name),
                 datasets: [
-                  { type: 'bar', label: 'Current Gauge Level (m)', data: stations.map((s) => parseFloat(s.current_water_level)), backgroundColor: '#0ea5e9', order: 1, borderRadius: 6 },
-                  { type: 'line', label: 'Minor Threat (m)', data: stations.map((s) => parseFloat(s.minor_flood_m)), borderColor: '#eab308', pointRadius: 4, borderWidth: 2 },
-                  { type: 'line', label: 'Major Threat (m)', data: stations.map((s) => parseFloat(s.major_flood_m)), borderColor: '#f97316', pointRadius: 4, borderWidth: 2 },
-                  { type: 'line', label: 'Critical Threshold (m)', data: stations.map((s) => parseFloat(s.critical_flood_m)), borderColor: '#ef4444', pointRadius: 4, borderWidth: 2 },
+                  {
+                    type: 'bar',
+                    label: 'Current Gauge Level (m)',
+                    data: stations.map((s) => parseFloat(s.current_water_level)),
+                    backgroundColor: stations.map((s) =>
+                      assignedStation && s.id === assignedStation.id ? '#22d3ee' : '#0ea5e9',
+                    ),
+                    order: 1,
+                    borderRadius: 6,
+                  },
+                  {
+                    type: 'line',
+                    label: 'Minor Threat (m)',
+                    data: stations.map((s) => parseFloat(s.minor_flood_m)),
+                    borderColor: '#eab308',
+                    pointRadius: 4,
+                    borderWidth: 2,
+                  },
+                  {
+                    type: 'line',
+                    label: 'Major Threat (m)',
+                    data: stations.map((s) => parseFloat(s.major_flood_m)),
+                    borderColor: '#f97316',
+                    pointRadius: 4,
+                    borderWidth: 2,
+                  },
+                  {
+                    type: 'line',
+                    label: 'Critical Threshold (m)',
+                    data: stations.map((s) => parseFloat(s.critical_flood_m)),
+                    borderColor: '#ef4444',
+                    pointRadius: 4,
+                    borderWidth: 2,
+                  },
                 ],
               }}
               options={{
-                responsive: true, maintainAspectRatio: false,
+                responsive: true,
+                maintainAspectRatio: false,
                 scales: {
                   y: { beginAtZero: true, grid: { color: 'rgba(30,41,59,0.5)' }, ticks: { color: '#94a3b8', font: { family: 'monospace' } } },
                   x: { grid: { display: false }, ticks: { color: '#cbd5e1' } },

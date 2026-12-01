@@ -4,17 +4,11 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { api } from '@/lib/api';
-import type { LandingData } from '@/lib/types';
+import type { LandingData, RiverInfo } from '@/lib/types';
 import splashBg from '@/image/splash_bg.png';
 import riverIsland from '@/image/river_island.jpg';
 
 const DURATION = 6000;
-
-const RIVER_META: Record<string, { short: string; full: string }> = {
-  kelani: { short: 'Kelani', full: 'Kelani River' },
-  kalu: { short: 'Kalu', full: 'Kalu River' },
-  mahaweli: { short: 'Mahaweli', full: 'Mahaweli River' },
-};
 
 const FALLBACK: LandingData = {
   station_name: 'Kelani Ganga',
@@ -100,15 +94,21 @@ function SplashContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const riverKey = (searchParams.get('river') || 'kelani').toLowerCase();
-  const river = RIVER_META[riverKey] ?? RIVER_META.kelani;
+  const [riverInfo, setRiverInfo] = useState<RiverInfo | null>(null);
 
   const [data, setData] = useState<LandingData>(FALLBACK);
   const [progress, setProgress] = useState(0);
   const done = useRef(false);
 
   useEffect(() => {
-    api.landing().then(setData).catch(() => undefined);
-  }, []);
+    api.rivers().then((rows) => {
+      const match = rows.find((r) => r.key === riverKey) ?? rows[0] ?? null;
+      setRiverInfo(match);
+    }).catch(() => undefined);
+    api.landing(riverKey).then(setData).catch(() => undefined);
+  }, [riverKey]);
+
+  const river = { full: riverInfo?.name ?? 'Kelani River' };
 
   useEffect(() => {
     let raf = 0;

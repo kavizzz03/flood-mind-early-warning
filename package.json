@@ -1,0 +1,17 @@
+{
+  "name": "floodmind",
+  "version": "2.0.0",
+  "private": true,
+  "description": "FloodMind — Automated Flood Detection & Early Warning System for Sri Lanka's Main Rivers by Team Fable Four (DevFest AI Kasthiram 2026)",
+  "author": "Team Fable Four (Kavindu Bogahawatte, Sachini Kavindya, Ridmi Van Cuylenburg, Dineth Nethsara)",
+  "license": "MIT",
+  "scripts": {
+    "dev": "python scripts/dev.py",
+    "dev:backend": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir backend",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "migrate:firestore": "python backend/scripts/migrate_mysql_to_firebase.py",
+    "test": "python -m pytest backend/tests -v && node --test frontend/tests/alert_and_zone.test.mjs",
+    "test:backend": "python -m pytest backend/tests -v",
+    "test:frontend": "node --test frontend/tests/alert_and_zone.test.mjs"
+  }
+}

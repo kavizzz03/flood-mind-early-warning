@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Line } from 'react-chartjs-2';
 import '@/lib/chart';
 import { api } from '@/lib/api';
@@ -82,7 +83,9 @@ function StationCard({ data, range }: { data: MatrixStation; range: string }) {
   );
 }
 
-export default function HistoricalPage() {
+function HistoricalContent() {
+  const searchParams = useSearchParams();
+  const river = (searchParams.get('river') || 'kelani').toLowerCase();
   const [range, setRange] = useState('24h');
   const [data, setData] = useState<MatrixStation[] | null>(null);
   const [error, setError] = useState(false);
@@ -97,11 +100,11 @@ export default function HistoricalPage() {
 
   useEffect(() => {
     let cancelled = false;
-    api.historicalMatrix(range)
+    api.historicalMatrix(range, river)
       .then((d) => { if (!cancelled) { setError(false); setData(d); } })
       .catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
-  }, [range]);
+  }, [range, river]);
 
   return (
     <div className="relative">
@@ -118,7 +121,7 @@ export default function HistoricalPage() {
           <div className="flex items-center gap-4">
             <div className="bg-slate-950/60 border border-slate-800 px-4 py-2 rounded-xl text-slate-400 flex items-center gap-2 text-xs font-mono"><span className="live-dot" /> Pipeline: <span className="text-cyan-400 font-bold">ONLINE</span></div>
             <div className="bg-slate-950/60 border border-slate-800 px-4 py-2 rounded-xl text-slate-300 flex items-center gap-2 text-xs font-mono"><i className="far fa-clock text-cyan-400" /> <span>{clock}</span></div>
-            <Link href="/dashboard" className="text-[11px] font-mono font-bold tracking-wider uppercase border border-slate-800 bg-slate-900 text-slate-300 px-4 py-2 rounded-xl hover:bg-slate-800 transition-all flex items-center gap-2"><i className="fas fa-arrow-left" /> Dashboard</Link>
+            <Link href={`/dashboard?river=${encodeURIComponent(river)}`} className="text-[11px] font-mono font-bold tracking-wider uppercase border border-slate-800 bg-slate-900 text-slate-300 px-4 py-2 rounded-xl hover:bg-slate-800 transition-all flex items-center gap-2"><i className="fas fa-arrow-left" /> Dashboard</Link>
           </div>
         </div>
       </header>
@@ -157,5 +160,13 @@ export default function HistoricalPage() {
       </main>
       <Footer label="FloodMind Data System Engine Module." />
     </div>
+  );
+}
+
+export default function HistoricalPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+      <HistoricalContent />
+    </Suspense>
   );
 }

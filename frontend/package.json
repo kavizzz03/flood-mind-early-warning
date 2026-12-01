@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test tests/alert_and_zone.test.mjs"
   },
   "dependencies": {
     "chart.js": "^4.6.2",
