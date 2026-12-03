@@ -6,11 +6,11 @@ import { useSearchParams } from 'next/navigation';
 import { Line } from 'react-chartjs-2';
 import '@/lib/chart';
 import { api } from '@/lib/api';
-import type { StationPredictionNode } from '@/lib/types';
+import type { PredictionAccuracyReport, StationPredictionNode } from '@/lib/types';
 import Particles from '@/components/Particles';
 import Footer from '@/components/Footer';
 
-function riskMeta(level: number, minor: number, major: number, critical: number) {
+function riskMeta(level: number, alertLvl: number | null, minor: number, major: number, critical: number) {
   if (level >= critical) {
     return {
       label: 'CRITICAL',
@@ -32,6 +32,13 @@ function riskMeta(level: number, minor: number, major: number, critical: number)
       bar: 'bg-yellow-400',
     };
   }
+  if (alertLvl !== null && level >= alertLvl) {
+    return {
+      label: 'Alert',
+      badge: 'bg-sky-500/25 border-sky-400/45 text-sky-300 animate-pulse',
+      bar: 'bg-sky-400',
+    };
+  }
   return {
     label: 'Safe',
     badge: 'bg-emerald-500/20 border-emerald-500/30 text-emerald-400',
@@ -43,6 +50,7 @@ function PredictionsContent() {
   const searchParams = useSearchParams();
   const river = (searchParams.get('river') || 'kelani').toLowerCase();
   const [stations, setStations] = useState<StationPredictionNode[] | null>(null);
+  const [accuracy, setAccuracy] = useState<PredictionAccuracyReport | null>(null);
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -50,9 +58,11 @@ function PredictionsContent() {
 
   const load = useCallback(() => {
     setError('');
-    api
-      .predictions(river)
-      .then((rows) => setStations(rows))
+    Promise.all([api.predictions(river), api.predictionAccuracy(river)])
+      .then(([rows, acc]) => {
+        setStations(rows);
+        setAccuracy(acc);
+      })
       .catch(() => setError('Cannot reach the Python FastAPI backend (port 8000). Start python_backend and refresh.'));
   }, [river]);
 
@@ -80,9 +90,11 @@ function PredictionsContent() {
     setRunning(true);
     setStatusMsg('');
     try {
-      const res = await api.runPredictions();
+      const res = await api.runPredictions(river);
       if (res.success) {
-        setStatusMsg(`Generated ${res.predictions_generated} fresh XGBoost predictions at ${res.generated_at}.`);
+        setStatusMsg(
+          `Generated ${res.predictions_generated} fresh XGBoost predictions for ${res.river_key.toUpperCase()} at ${res.generated_at} (${res.timezone}).`,
+        );
         load();
       } else {
         setStatusMsg('Could not run ML forecast pipeline.');
@@ -175,6 +187,12 @@ function PredictionsContent() {
                 <span className="bg-slate-950/60 px-3 py-1.5 rounded-full border border-slate-800 text-[11px] text-slate-300 flex items-center gap-1.5">
                   <i className="fas fa-bolt text-yellow-400" /> Live Alerts
                 </span>
+                {accuracy && (
+                  <span className="bg-emerald-950/50 px-3 py-1.5 rounded-full border border-emerald-500/40 text-[11px] text-emerald-300 font-mono flex items-center gap-1.5">
+                    <i className="fas fa-bullseye text-emerald-400" />
+                    Live Accuracy: <strong>{accuracy.overall_live_accuracy_pct.toFixed(1)}%</strong> (Val: {accuracy.overall_validation_accuracy_pct.toFixed(1)}%)
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap gap-3 font-mono text-xs">
@@ -219,10 +237,11 @@ function PredictionsContent() {
         <main className="space-y-8">
           {stations?.map((st) => {
             const curLevel = st.current.scaled_depth_meters;
+            const alertLvl = st.alert_flood_m ?? null;
             const minor = st.minor_flood_m;
             const major = st.major_flood_m;
             const critical = st.critical_flood_m;
-            const r = riskMeta(curLevel, minor, major, critical);
+            const r = riskMeta(curLevel, alertLvl, minor, major, critical);
             const maxLevel = Math.max(critical, curLevel + 0.5);
             const progress = Math.min((curLevel / maxLevel) * 100, 100);
 
@@ -241,7 +260,7 @@ function PredictionsContent() {
                     </div>
                     <div>
                       <h2 className="text-base md:text-lg font-black tracking-tight text-white uppercase font-mono flex flex-wrap items-center gap-2">
-                        <span className="text-cyan-400">NODE_0{st.id}</span>
+                        <span className="text-cyan-400">NODE_{String(st.id).padStart(2, '0')}</span>
                         <span className="text-slate-500 font-normal">//</span>
                         <span>{st.name}</span>
                         <span className="text-[10px] font-normal text-slate-400 bg-slate-900/70 px-2.5 py-0.5 rounded-full">
@@ -253,6 +272,23 @@ function PredictionsContent() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                    {(() => {
+                      const accItem = accuracy?.stations.find((a) => a.station_id === st.id);
+                      if (!accItem) return null;
+                      return (
+                        <div className="bg-emerald-950/50 px-3 py-1.5 rounded-xl border border-emerald-500/40 text-emerald-300">
+                          <i className="fas fa-bullseye text-emerald-400 mr-1" />
+                          Accuracy: <span className="font-bold">{accItem.live_accuracy_pct.toFixed(1)}%</span>
+                          <span className="text-slate-400 ml-1">(Δ {accItem.abs_error_m.toFixed(2)}m)</span>
+                        </div>
+                      );
+                    })()}
+                    {alertLvl !== null && (
+                      <div className="bg-slate-950/70 px-3 py-1.5 rounded-xl border border-slate-800 text-slate-400">
+                        <i className="fas fa-bolt text-sky-400 mr-1" />
+                        Alert: <span className="text-sky-300 font-bold">{alertLvl.toFixed(2)}m</span>
+                      </div>
+                    )}
                     <div className="bg-slate-950/70 px-3 py-1.5 rounded-xl border border-slate-800 text-slate-400">
                       <i className="fas fa-flag-checkered text-yellow-400 mr-1" />
                       Minor: <span className="text-yellow-400 font-bold">{minor.toFixed(2)}m</span>
@@ -438,7 +474,7 @@ function PredictionsContent() {
                       {st.predictions.length > 0 ? (
                         st.predictions.map((p) => {
                           const delta = p.predicted_water_level - curLevel;
-                          const pr = riskMeta(p.predicted_water_level, minor, major, critical);
+                          const pr = riskMeta(p.predicted_water_level, alertLvl, minor, major, critical);
                           return (
                             <tr key={p.prediction_day} className="hover:bg-slate-900/40 transition-colors">
                               <td className="py-3 px-4 font-bold text-cyan-400">→ Day +{p.prediction_day}</td>
@@ -477,7 +513,7 @@ function PredictionsContent() {
           })}
         </main>
 
-        <Footer label="Kelani Basin Predictive Hydrology Engine • Python FastAPI + Firebase Firestore" />
+        <Footer label="FloodMind Multi-Basin Predictive Hydrology Engine • Python FastAPI + Firebase Firestore" />
       </div>
     </div>
   );

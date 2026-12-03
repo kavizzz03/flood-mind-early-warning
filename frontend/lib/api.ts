@@ -5,6 +5,9 @@ import type {
   HistoryPoint,
   LandingData,
   MatrixStation,
+  MLRunResult,
+  MLSchedulerStatus,
+  PredictionAccuracyReport,
   Profile,
   RiverInfo,
   StationInfo,
@@ -36,8 +39,13 @@ export const api = {
   rivers: () => get<RiverInfo[]>('rivers'),
   landing: (river = '') => get<LandingData>(river ? `landing?river=${encodeURIComponent(river)}` : 'landing'),
   locations: (river = '') => get<Zone[]>(river ? `locations?river=${encodeURIComponent(river)}` : 'locations'),
-  zoneData: (gn: string, river = '') =>
-    get<ZoneData>(`zone-data?gn_zone=${encodeURIComponent(gn)}${river ? `&river=${encodeURIComponent(river)}` : ''}`),
+  zoneData: (gn: string, river = '', district = '', localAuthority = '') => {
+    const params = new URLSearchParams({ gn_zone: gn });
+    if (river) params.set('river', river);
+    if (district) params.set('district', district);
+    if (localAuthority) params.set('local_authority', localAuthority);
+    return get<ZoneData>(`zone-data?${params.toString()}`);
+  },
   stationHistory: (id: number) => get<HistoryPoint[]>(`station-history?station_id=${id}`),
   stations: (river = '') => get<StationInfo[]>(river ? `stations?river=${encodeURIComponent(river)}` : 'stations'),
   analyticsSeries: (range: string, stationId: number | string) =>
@@ -46,7 +54,10 @@ export const api = {
     get<MatrixStation[]>(`historical-matrix?range=${range}${river ? `&river=${encodeURIComponent(river)}` : ''}`),
   predictions: (river = '') =>
     get<StationPredictionNode[]>(river ? `predictions?river=${encodeURIComponent(river)}` : 'predictions'),
-  runPredictions: () => send<{ success: boolean; predictions_generated: number; generated_at: string }>('POST', 'predictions/run'),
+  runPredictions: (riverKey = 'all') =>
+    send<MLRunResult>('POST', 'predictions/run', { river_key: riverKey }),
+  predictionAccuracy: (river = '') =>
+    get<PredictionAccuracyReport>(river ? `predictions/accuracy?river=${encodeURIComponent(river)}` : 'predictions/accuracy'),
   me: () => get<{ profile: Profile | null }>('auth'),
   auth: (action: 'register' | 'login' | 'update' | 'delete' | 'logout', fields: Record<string, string> = {}) =>
     send<AuthResult>('POST', 'auth', { action, ...fields }),
@@ -58,6 +69,9 @@ export const api = {
     send<{ success: boolean; message: string; admin: AdminProfile | null }>('POST', 'admin/login', { username, password }),
   adminLogout: () => send<{ success: boolean }>('POST', 'admin/logout'),
   adminStats: () => get<AdminStats>('admin/stats'),
+  adminGetScheduler: () => get<MLSchedulerStatus>('admin/ml-scheduler'),
+  adminUpdateScheduler: (payload: { enabled: boolean; interval_key: string; river_key: string }) =>
+    send<MLSchedulerStatus>('POST', 'admin/ml-scheduler', payload),
   adminSubscribers: () => get<Profile[]>('admin/subscribers'),
   adminAddSubscriber: (payload: Record<string, string>) =>
     send<{ success: boolean; message: string }>('POST', 'admin/subscribers', payload),

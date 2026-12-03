@@ -34,6 +34,7 @@ function AnalyticsContent() {
   }, [river, initialStationParam]);
 
   const station = stations.find((s) => s.id === stationId);
+  const alertLvl = station?.alert_flood_m ? parseFloat(station.alert_flood_m) : null;
   const minor = parseFloat(station?.minor_flood_m ?? '0') || 0;
   const major = parseFloat(station?.major_flood_m ?? '0') || 0;
   const critical = parseFloat(station?.critical_flood_m ?? '0') || 0;
@@ -91,6 +92,9 @@ function AnalyticsContent() {
 
           <div className="flex flex-wrap gap-4 mb-4 font-mono text-[11px] items-center px-2">
             <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-cyan-500 block" /><span className="text-slate-400">Live Reading (m)</span></div>
+            {alertLvl !== null && (
+              <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 border-t border-dashed border-sky-400/70 block" /><span className="text-sky-300">Alert: {alertLvl.toFixed(2)}m</span></div>
+            )}
             <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 border-t border-dashed border-amber-400/60 block" /><span className="text-amber-400/80">Minor: {minor.toFixed(2)}m</span></div>
             <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 border-t border-dashed border-orange-400/60 block" /><span className="text-orange-400/80">Major: {major.toFixed(2)}m</span></div>
             <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 border-t border-dashed border-rose-500/70 block" /><span className="text-rose-400/80">Critical: {critical.toFixed(2)}m</span></div>
@@ -102,6 +106,7 @@ function AnalyticsContent() {
                 labels: series.labels,
                 datasets: [
                   { label: 'Live Height (m)', data: series.values, borderColor: '#06b6d4', backgroundColor: 'rgba(6,182,212,0.04)', borderWidth: 2.5, tension: 0.15, fill: true, pointRadius: range === '24h' ? 2 : 0, order: 1 },
+                  ...(alertLvl !== null ? [{ label: 'Alert Threshold', data: flat(alertLvl), borderColor: 'rgba(56,189,248,0.65)', borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, fill: false, order: 2 }] : []),
                   { label: 'Minor Threshold', data: flat(minor), borderColor: 'rgba(251,191,36,0.6)', borderWidth: 1.5, borderDash: [5, 5], pointRadius: 0, fill: false, order: 2 },
                   { label: 'Major Threshold', data: flat(major), borderColor: 'rgba(249,115,22,0.6)', borderWidth: 1.5, borderDash: [5, 5], pointRadius: 0, fill: false, order: 2 },
                   { label: 'Critical Threshold', data: flat(critical), borderColor: 'rgba(244,63,94,0.7)', borderWidth: 2, borderDash: [6, 4], pointRadius: 0, fill: false, order: 2 },

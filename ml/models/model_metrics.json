@@ -1,0 +1,594 @@
+{
+  "trained_at": "2026-12-03 09:45:07",
+  "timezone": "Asia/Colombo",
+  "total_models": 48,
+  "summary": {
+    "overall": {
+      "stations": 12,
+      "avg_mae_m": 0.9359,
+      "avg_rmse_m": 1.2475,
+      "avg_r2": 0.1014,
+      "accuracy_pct": 87.23
+    },
+    "kelani": {
+      "stations": 7,
+      "avg_mae_m": 1.0508,
+      "avg_rmse_m": 1.3997,
+      "avg_r2": 0.33,
+      "accuracy_pct": 86.28
+    },
+    "kalu": {
+      "stations": 5,
+      "avg_mae_m": 0.775,
+      "avg_rmse_m": 1.0343,
+      "avg_r2": -0.2186,
+      "accuracy_pct": 88.57
+    }
+  },
+  "stations": {
+    "deraniyagala": {
+      "river_key": "kelani",
+      "station_name": "Deraniyagala",
+      "samples": 2020,
+      "avg_mae_m": 1.0385,
+      "avg_rmse_m": 1.3481,
+      "avg_r2": 0.3624,
+      "validation_accuracy_pct": 85.99,
+      "horizons": {
+        "day_1": {
+          "samples": 1630,
+          "val_samples": 326,
+          "mae_m": 1.0317,
+          "rmse_m": 1.3502,
+          "r2_score": 0.3135,
+          "accuracy_pct": 86.08,
+          "n_estimators": 146
+        },
+        "day_2": {
+          "samples": 1073,
+          "val_samples": 215,
+          "mae_m": 0.9762,
+          "rmse_m": 1.2999,
+          "r2_score": 0.3608,
+          "accuracy_pct": 86.83,
+          "n_estimators": 210
+        },
+        "day_3": {
+          "samples": 674,
+          "val_samples": 135,
+          "mae_m": 1.0945,
+          "rmse_m": 1.4296,
+          "r2_score": 0.2907,
+          "accuracy_pct": 85.23,
+          "n_estimators": 158
+        },
+        "day_4": {
+          "samples": 329,
+          "val_samples": 66,
+          "mae_m": 1.0516,
+          "rmse_m": 1.3127,
+          "r2_score": 0.4845,
+          "accuracy_pct": 85.81,
+          "n_estimators": 140
+        }
+      }
+    },
+    "glencourse": {
+      "river_key": "kelani",
+      "station_name": "Glencourse",
+      "samples": 2020,
+      "avg_mae_m": 1.836,
+      "avg_rmse_m": 2.4981,
+      "avg_r2": 0.3139,
+      "validation_accuracy_pct": 90.78,
+      "horizons": {
+        "day_1": {
+          "samples": 1630,
+          "val_samples": 326,
+          "mae_m": 1.9148,
+          "rmse_m": 2.5757,
+          "r2_score": 0.2549,
+          "accuracy_pct": 90.39,
+          "n_estimators": 224
+        },
+        "day_2": {
+          "samples": 1073,
+          "val_samples": 215,
+          "mae_m": 1.8258,
+          "rmse_m": 2.433,
+          "r2_score": 0.3094,
+          "accuracy_pct": 90.83,
+          "n_estimators": 139
+        },
+        "day_3": {
+          "samples": 674,
+          "val_samples": 135,
+          "mae_m": 1.8691,
+          "rmse_m": 2.6054,
+          "r2_score": 0.2391,
+          "accuracy_pct": 90.62,
+          "n_estimators": 175
+        },
+        "day_4": {
+          "samples": 329,
+          "val_samples": 66,
+          "mae_m": 1.7343,
+          "rmse_m": 2.3783,
+          "r2_score": 0.452,
+          "accuracy_pct": 91.29,
+          "n_estimators": 189
+        }
+      }
+    },
+    "hanwella": {
+      "river_key": "kelani",
+      "station_name": "Hanwella",
+      "samples": 2020,
+      "avg_mae_m": 1.3585,
+      "avg_rmse_m": 1.8544,
+      "avg_r2": 0.3061,
+      "validation_accuracy_pct": 86.98,
+      "horizons": {
+        "day_1": {
+          "samples": 1630,
+          "val_samples": 326,
+          "mae_m": 1.3341,
+          "rmse_m": 1.8001,
+          "r2_score": 0.3032,
+          "accuracy_pct": 87.22,
+          "n_estimators": 241
+        },
+        "day_2": {
+          "samples": 1073,
+          "val_samples": 215,
+          "mae_m": 1.4313,
+          "rmse_m": 1.8964,
+          "r2_score": 0.2732,
+          "accuracy_pct": 86.29,
+          "n_estimators": 151
+        },
+        "day_3": {
+          "samples": 674,
+          "val_samples": 135,
+          "mae_m": 1.4966,
+          "rmse_m": 2.0119,
+          "r2_score": 0.2286,
+          "accuracy_pct": 85.66,
+          "n_estimators": 169
+        },
+        "day_4": {
+          "samples": 329,
+          "val_samples": 66,
+          "mae_m": 1.1721,
+          "rmse_m": 1.7092,
+          "r2_score": 0.4194,
+          "accuracy_pct": 88.77,
+          "n_estimators": 199
+        }
+      }
+    },
+    "holombuwa": {
+      "river_key": "kelani",
+      "station_name": "Holombuwa",
+      "samples": 2020,
+      "avg_mae_m": 0.9109,
+      "avg_rmse_m": 1.1892,
+      "avg_r2": 0.323,
+      "validation_accuracy_pct": 84.53,
+      "horizons": {
+        "day_1": {
+          "samples": 1630,
+          "val_samples": 326,
+          "mae_m": 0.9089,
+          "rmse_m": 1.2083,
+          "r2_score": 0.2986,
+          "accuracy_pct": 84.57,
+          "n_estimators": 210
+        },
+        "day_2": {
+          "samples": 1073,
+          "val_samples": 215,
+          "mae_m": 0.891,
+          "rmse_m": 1.1712,
+          "r2_score": 0.3198,
+          "accuracy_pct": 84.87,
+          "n_estimators": 193
+        },
+        "day_3": {
+          "samples": 674,
+          "val_samples": 135,
+          "mae_m": 1.0188,
+          "rmse_m": 1.318,
+          "r2_score": 0.1876,
+          "accuracy_pct": 82.7,
+          "n_estimators": 231
+        },
+        "day_4": {
+          "samples": 329,
+          "val_samples": 66,
+          "mae_m": 0.8249,
+          "rmse_m": 1.0592,
+          "r2_score": 0.486,
+          "accuracy_pct": 85.99,
+          "n_estimators": 164
+        }
+      }
+    },
+    "kithulgala": {
+      "river_key": "kelani",
+      "station_name": "Kithulgala",
+      "samples": 2020,
+      "avg_mae_m": 1.015,
+      "avg_rmse_m": 1.3313,
+      "avg_r2": 0.3357,
+      "validation_accuracy_pct": 84.74,
+      "horizons": {
+        "day_1": {
+          "samples": 1630,
+          "val_samples": 326,
+          "mae_m": 0.988,
+          "rmse_m": 1.3004,
+          "r2_score": 0.3293,
+          "accuracy_pct": 85.14,
+          "n_estimators": 136
+        },
+        "day_2": {
+          "samples": 1073,
+          "val_samples": 215,
+          "mae_m": 1.0068,
+          "rmse_m": 1.3284,
+          "r2_score": 0.3195,
+          "accuracy_pct": 84.86,
+          "n_estimators": 379
+        },
+        "day_3": {
+          "samples": 674,
+          "val_samples": 135,
+          "mae_m": 1.0693,
+          "rmse_m": 1.4035,
+          "r2_score": 0.2594,
+          "accuracy_pct": 83.92,
+          "n_estimators": 209
+        },
+        "day_4": {
+          "samples": 329,
+          "val_samples": 66,
+          "mae_m": 0.9958,
+          "rmse_m": 1.2927,
+          "r2_score": 0.4345,
+          "accuracy_pct": 85.03,
+          "n_estimators": 119
+        }
+      }
+    },
+    "nagalagam_street": {
+      "river_key": "kelani",
+      "station_name": "Nagalagam Street",
+      "samples": 2020,
+      "avg_mae_m": 0.309,
+      "avg_rmse_m": 0.4074,
+      "avg_r2": 0.3507,
+      "validation_accuracy_pct": 87.34,
+      "horizons": {
+        "day_1": {
+          "samples": 1630,
+          "val_samples": 326,
+          "mae_m": 0.3028,
+          "rmse_m": 0.4059,
+          "r2_score": 0.3051,
+          "accuracy_pct": 87.59,
+          "n_estimators": 175
+        },
+        "day_2": {
+          "samples": 1073,
+          "val_samples": 215,
+          "mae_m": 0.3004,
+          "rmse_m": 0.4046,
+          "r2_score": 0.3597,
+          "accuracy_pct": 87.69,
+          "n_estimators": 153
+        },
+        "day_3": {
+          "samples": 674,
+          "val_samples": 135,
+          "mae_m": 0.3278,
+          "rmse_m": 0.4254,
+          "r2_score": 0.3329,
+          "accuracy_pct": 86.57,
+          "n_estimators": 241
+        },
+        "day_4": {
+          "samples": 329,
+          "val_samples": 66,
+          "mae_m": 0.3049,
+          "rmse_m": 0.3937,
+          "r2_score": 0.405,
+          "accuracy_pct": 87.5,
+          "n_estimators": 133
+        }
+      }
+    },
+    "norwood": {
+      "river_key": "kelani",
+      "station_name": "Norwood",
+      "samples": 2018,
+      "avg_mae_m": 0.8879,
+      "avg_rmse_m": 1.1697,
+      "avg_r2": 0.3182,
+      "validation_accuracy_pct": 83.59,
+      "horizons": {
+        "day_1": {
+          "samples": 1628,
+          "val_samples": 326,
+          "mae_m": 0.8517,
+          "rmse_m": 1.1232,
+          "r2_score": 0.3564,
+          "accuracy_pct": 84.26,
+          "n_estimators": 184
+        },
+        "day_2": {
+          "samples": 1071,
+          "val_samples": 215,
+          "mae_m": 0.8522,
+          "rmse_m": 1.1575,
+          "r2_score": 0.3211,
+          "accuracy_pct": 84.25,
+          "n_estimators": 81
+        },
+        "day_3": {
+          "samples": 672,
+          "val_samples": 135,
+          "mae_m": 0.9838,
+          "rmse_m": 1.2673,
+          "r2_score": 0.2058,
+          "accuracy_pct": 81.82,
+          "n_estimators": 167
+        },
+        "day_4": {
+          "samples": 328,
+          "val_samples": 66,
+          "mae_m": 0.8638,
+          "rmse_m": 1.1306,
+          "r2_score": 0.3896,
+          "accuracy_pct": 84.03,
+          "n_estimators": 152
+        }
+      }
+    },
+    "ellagawa": {
+      "river_key": "kalu",
+      "station_name": "Ellagawa",
+      "samples": 1079,
+      "avg_mae_m": 0.8936,
+      "avg_rmse_m": 1.182,
+      "avg_r2": 0.029,
+      "validation_accuracy_pct": 91.65,
+      "horizons": {
+        "day_1": {
+          "samples": 1040,
+          "val_samples": 208,
+          "mae_m": 0.375,
+          "rmse_m": 0.5874,
+          "r2_score": 0.8366,
+          "accuracy_pct": 96.5,
+          "n_estimators": 136
+        },
+        "day_2": {
+          "samples": 971,
+          "val_samples": 195,
+          "mae_m": 0.7522,
+          "rmse_m": 1.0427,
+          "r2_score": 0.3808,
+          "accuracy_pct": 92.97,
+          "n_estimators": 109
+        },
+        "day_3": {
+          "samples": 898,
+          "val_samples": 180,
+          "mae_m": 1.0891,
+          "rmse_m": 1.409,
+          "r2_score": -0.2909,
+          "accuracy_pct": 89.82,
+          "n_estimators": 80
+        },
+        "day_4": {
+          "samples": 831,
+          "val_samples": 167,
+          "mae_m": 1.3583,
+          "rmse_m": 1.6888,
+          "r2_score": -0.8105,
+          "accuracy_pct": 87.31,
+          "n_estimators": 60
+        }
+      }
+    },
+    "kalawellawa": {
+      "river_key": "kalu",
+      "station_name": "Kalawellawa (Millakanda)",
+      "samples": 1079,
+      "avg_mae_m": 0.8571,
+      "avg_rmse_m": 1.1435,
+      "avg_r2": -0.3162,
+      "validation_accuracy_pct": 87.61,
+      "horizons": {
+        "day_1": {
+          "samples": 1040,
+          "val_samples": 208,
+          "mae_m": 0.3639,
+          "rmse_m": 0.5217,
+          "r2_score": 0.8084,
+          "accuracy_pct": 94.74,
+          "n_estimators": 109
+        },
+        "day_2": {
+          "samples": 971,
+          "val_samples": 195,
+          "mae_m": 0.724,
+          "rmse_m": 0.9859,
+          "r2_score": 0.2179,
+          "accuracy_pct": 89.54,
+          "n_estimators": 89
+        },
+        "day_3": {
+          "samples": 898,
+          "val_samples": 180,
+          "mae_m": 1.0799,
+          "rmse_m": 1.4255,
+          "r2_score": -0.8722,
+          "accuracy_pct": 84.39,
+          "n_estimators": 60
+        },
+        "day_4": {
+          "samples": 831,
+          "val_samples": 167,
+          "mae_m": 1.2608,
+          "rmse_m": 1.641,
+          "r2_score": -1.4189,
+          "accuracy_pct": 81.78,
+          "n_estimators": 72
+        }
+      }
+    },
+    "magura": {
+      "river_key": "kalu",
+      "station_name": "Magura",
+      "samples": 1079,
+      "avg_mae_m": 0.7173,
+      "avg_rmse_m": 0.9267,
+      "avg_r2": -0.5975,
+      "validation_accuracy_pct": 88.05,
+      "horizons": {
+        "day_1": {
+          "samples": 1040,
+          "val_samples": 208,
+          "mae_m": 0.3966,
+          "rmse_m": 0.5756,
+          "r2_score": 0.4109,
+          "accuracy_pct": 93.39,
+          "n_estimators": 127
+        },
+        "day_2": {
+          "samples": 971,
+          "val_samples": 195,
+          "mae_m": 0.666,
+          "rmse_m": 0.8494,
+          "r2_score": -0.5038,
+          "accuracy_pct": 88.9,
+          "n_estimators": 292
+        },
+        "day_3": {
+          "samples": 898,
+          "val_samples": 180,
+          "mae_m": 0.8833,
+          "rmse_m": 1.1158,
+          "r2_score": -1.2832,
+          "accuracy_pct": 85.28,
+          "n_estimators": 187
+        },
+        "day_4": {
+          "samples": 831,
+          "val_samples": 167,
+          "mae_m": 0.9234,
+          "rmse_m": 1.1661,
+          "r2_score": -1.0141,
+          "accuracy_pct": 84.61,
+          "n_estimators": 135
+        }
+      }
+    },
+    "putupaula": {
+      "river_key": "kalu",
+      "station_name": "Putupaula",
+      "samples": 1079,
+      "avg_mae_m": 0.4866,
+      "avg_rmse_m": 0.6789,
+      "avg_r2": -0.0097,
+      "validation_accuracy_pct": 87.83,
+      "horizons": {
+        "day_1": {
+          "samples": 1040,
+          "val_samples": 208,
+          "mae_m": 0.2226,
+          "rmse_m": 0.3631,
+          "r2_score": 0.8041,
+          "accuracy_pct": 94.43,
+          "n_estimators": 203
+        },
+        "day_2": {
+          "samples": 971,
+          "val_samples": 195,
+          "mae_m": 0.4039,
+          "rmse_m": 0.5908,
+          "r2_score": 0.4147,
+          "accuracy_pct": 89.9,
+          "n_estimators": 85
+        },
+        "day_3": {
+          "samples": 898,
+          "val_samples": 180,
+          "mae_m": 0.5729,
+          "rmse_m": 0.7856,
+          "r2_score": -0.2382,
+          "accuracy_pct": 85.68,
+          "n_estimators": 92
+        },
+        "day_4": {
+          "samples": 831,
+          "val_samples": 167,
+          "mae_m": 0.7472,
+          "rmse_m": 0.9762,
+          "r2_score": -1.0195,
+          "accuracy_pct": 81.32,
+          "n_estimators": 71
+        }
+      }
+    },
+    "rathnapura": {
+      "river_key": "kalu",
+      "station_name": "Rathnapura",
+      "samples": 1079,
+      "avg_mae_m": 0.9204,
+      "avg_rmse_m": 1.2404,
+      "avg_r2": -0.1984,
+      "validation_accuracy_pct": 87.73,
+      "horizons": {
+        "day_1": {
+          "samples": 1040,
+          "val_samples": 208,
+          "mae_m": 0.6131,
+          "rmse_m": 0.8968,
+          "r2_score": 0.4428,
+          "accuracy_pct": 91.83,
+          "n_estimators": 109
+        },
+        "day_2": {
+          "samples": 971,
+          "val_samples": 195,
+          "mae_m": 0.9418,
+          "rmse_m": 1.3117,
+          "r2_score": -0.295,
+          "accuracy_pct": 87.44,
+          "n_estimators": 65
+        },
+        "day_3": {
+          "samples": 898,
+          "val_samples": 180,
+          "mae_m": 1.039,
+          "rmse_m": 1.3868,
+          "r2_score": -0.5389,
+          "accuracy_pct": 86.15,
+          "n_estimators": 84
+        },
+        "day_4": {
+          "samples": 831,
+          "val_samples": 167,
+          "mae_m": 1.0878,
+          "rmse_m": 1.3663,
+          "r2_score": -0.4023,
+          "accuracy_pct": 85.5,
+          "n_estimators": 138
+        }
+      }
+    }
+  }
+}

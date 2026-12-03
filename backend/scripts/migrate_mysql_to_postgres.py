@@ -12,6 +12,7 @@ if str(BACKEND_ROOT) not in sys.path:
 from scripts.migrate_mysql_to_firebase import parse_sql_dump  # noqa: E402
 
 TABLE_ORDER = [
+    "rivers",
     "stations",
     "admins",
     "administrative_zones",
@@ -27,6 +28,7 @@ TABLE_ORDER = [
 ]
 
 SERIAL_TABLES = [
+    "rivers",
     "stations",
     "admins",
     "administrative_zones",
@@ -57,11 +59,16 @@ def load_into_postgres(schema_file: Path, tables: Dict[str, List[Dict[str, Any]]
                 rows = tables.get(table, [])
                 if not rows:
                     continue
-                cols = list(rows[0].keys())
-                col_list = ", ".join(cols)
-                placeholders = ", ".join(["%s"] * len(cols))
+                # Support multiple INSERT blocks with different column subsets (e.g., Kelani + Kalu Ganga)
+                all_cols: List[str] = []
+                for r in rows:
+                    for k in r.keys():
+                        if k not in all_cols:
+                            all_cols.append(k)
+                col_list = ", ".join(all_cols)
+                placeholders = ", ".join(["%s"] * len(all_cols))
                 insert_sql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders}) ON CONFLICT DO NOTHING;"
-                values = [tuple(row[c] for c in cols) for row in rows]
+                values = [tuple(row.get(c) for c in all_cols) for row in rows]
                 cur.executemany(insert_sql, values)
                 summary.append((table, len(rows)))
 

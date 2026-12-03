@@ -8,7 +8,7 @@ import smtplib
 import ssl
 from typing import Any, Dict, List, Optional, Union
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
@@ -36,6 +36,11 @@ from app.models.schemas import (
     HistoryPointOut,
     LandingDataOut,
     MatrixStationOut,
+    MLRunRequestIn,
+    MLRunResultOut,
+    MLSchedulerConfigIn,
+    MLSchedulerStatusOut,
+    PredictionAccuracyReportOut,
     ProfileOut,
     RiverCreateIn,
     RiverOut,
@@ -151,11 +156,13 @@ def get_stations(
 def get_zone_data(
     gn_zone: str = Query(default=""),
     river: str = Query(default=""),
+    district: str = Query(default=""),
+    local_authority: str = Query(default=""),
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
     if not gn_zone.strip():
         raise HTTPException(status_code=400, detail="gn_zone required")
-    return repo.get_zone_data(gn_zone, river or None)
+    return repo.get_zone_data(gn_zone, river or None, district or None, local_authority or None)
 
 
 @router.get("/station-history", response_model=List[HistoryPointOut])
@@ -196,13 +203,27 @@ def get_predictions(
     return repo.get_predictions_overview(river or None)
 
 
-@router.post("/predictions/run")
-def trigger_ml_forecast(repo: FirestoreRepository = Depends(get_firestore_repo)) -> Dict[str, Any]:
-    """Execute the Python 4-day XGBoost forecast pipeline against Firestore logs."""
+@router.post("/predictions/run", response_model=MLRunResultOut)
+def trigger_ml_forecast(
+    river: str = Query(default=""),
+    body: Optional[MLRunRequestIn] = Body(default=None),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Execute the Python 4-day XGBoost forecast pipeline for a selected river or all rivers."""
+    river_scope = (body.river_key if body and body.river_key else river) or "all"
     try:
-        return repo.run_ml_forecast()
+        return repo.run_ml_forecast(river_key=river_scope, trigger="manual")
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Forecast pipeline error: {exc}") from exc
+
+
+@router.get("/predictions/accuracy", response_model=PredictionAccuracyReportOut)
+def get_prediction_accuracy(
+    river: str = Query(default=""),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Compare predicted water levels vs current actual DB water levels and validation metrics."""
+    return repo.get_prediction_accuracy_report(river or None)
 
 
 @router.post("/readings", status_code=201)
@@ -278,6 +299,7 @@ def auth_action(
             "full_name": name,
             "email": email,
             "address": address,
+            "river_key": (body.river_key or "kelani").strip().lower(),
             "district": district,
             "local_authority": authority,
             "gn_zone": gn,
@@ -419,6 +441,32 @@ def admin_stats(
 ) -> Dict[str, int]:
     _require_admin(request, repo)
     return repo.get_admin_stats()
+
+
+@router.get("/admin/ml-scheduler", response_model=MLSchedulerStatusOut)
+def admin_get_ml_scheduler(
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    _require_admin(request, repo)
+    return repo.get_ml_scheduler_status()
+
+
+@router.post("/admin/ml-scheduler", response_model=MLSchedulerStatusOut)
+def admin_update_ml_scheduler(
+    body: MLSchedulerConfigIn,
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    _require_admin(request, repo)
+    try:
+        return repo.update_ml_scheduler(
+            enabled=body.enabled,
+            interval_key=body.interval_key,
+            river_key=body.river_key,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/admin/subscribers", response_model=List[ProfileOut])

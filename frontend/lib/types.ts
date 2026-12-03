@@ -4,6 +4,9 @@ export interface RiverInfo {
   name: string;
   name_si?: string | null;
   name_ta?: string | null;
+  basin_code?: string | null;
+  length_km?: number | null;
+  catchment_km2?: number | null;
   latitude: number;
   longitude: number;
   is_active: boolean;
@@ -11,6 +14,7 @@ export interface RiverInfo {
 
 export interface Zone {
   district: string;
+  ds_division?: string | null;
   local_authority: string;
   gn_zone: string;
   station_id?: number | null;
@@ -21,8 +25,10 @@ export interface StationInfo {
   id: number;
   name: string;
   river_key?: string;
+  tributary?: string | null;
   latitude: string;
   longitude: string;
+  alert_flood_m?: string | null;
   minor_flood_m: string;
   major_flood_m: string;
   critical_flood_m: string;
@@ -32,11 +38,22 @@ export interface StationInfo {
 }
 
 export interface ZoneCurrent {
-  district: string; local_authority: string; gn_zone: string;
-  station_id: number | null; station_name: string | null;
-  scaled_depth_meters: string | null; rainfall: string | null;
-  humidity: number | null; temperature: string | null; recorded_at: string | null;
-  minor_flood_m: string; major_flood_m: string; critical_flood_m: string;
+  district: string;
+  ds_division?: string | null;
+  local_authority: string;
+  gn_zone: string;
+  station_id: number | null;
+  station_name: string | null;
+  scaled_depth_meters: string | null;
+  alert_status?: string | null;
+  rainfall: string | null;
+  humidity: number | null;
+  temperature: string | null;
+  recorded_at: string | null;
+  alert_flood_m?: string | null;
+  minor_flood_m: string;
+  major_flood_m: string;
+  critical_flood_m: string;
 }
 
 export interface ForecastDay {
@@ -74,7 +91,7 @@ export interface MatrixLog {
   humidity: string | null; temperature: string | null;
 }
 export interface MatrixStation {
-  station_metadata: { id: number; name: string; minor_flood_m: string; major_flood_m: string; critical_flood_m: string };
+  station_metadata: { id: number; name: string; alert_flood_m?: string | null; minor_flood_m: string; major_flood_m: string; critical_flood_m: string };
   timeline_logs: MatrixLog[];
 }
 
@@ -103,6 +120,7 @@ export interface StationPredictionNode {
   name: string;
   latitude: string;
   longitude: string;
+  alert_flood_m?: number | null;
   minor_flood_m: number;
   major_flood_m: number;
   critical_flood_m: number;
@@ -125,3 +143,71 @@ export interface AdminStats {
   total_predictions: number;
   total_logs: number;
 }
+
+export interface MLRunResult {
+  success: boolean;
+  river_key: string;
+  stations_processed: number;
+  predictions_generated: number;
+  generated_at: string;
+  timezone: string;
+}
+
+export interface MLSchedulerLogItem {
+  executed_at: string;
+  river_key: string;
+  trigger: string;
+  predictions_generated: number;
+  status: string;
+}
+
+export interface MLSchedulerStatus {
+  enabled: boolean;
+  interval_key: string;
+  interval_label: string;
+  interval_minutes: number;
+  river_key: string;
+  timezone: string;
+  current_sl_time: string;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  last_run_status: string | null;
+  last_predictions_generated: number;
+  history: MLSchedulerLogItem[];
+}
+
+export interface StationAccuracyItem {
+  station_id: number;
+  station_name: string;
+  station_slug: string;
+  river_key: string;
+  actual_level_m: number;
+  actual_recorded_at: string;
+  actual_status: string;
+  predicted_level_m: number;
+  prediction_target_date: string;
+  prediction_day: number;
+  predicted_status: string;
+  abs_error_m: number;
+  live_accuracy_pct: number;
+  validation_accuracy_pct: number;
+  mae_m: number;
+  rmse_m: number;
+  r2_score: number;
+  status_match: boolean;
+  model_name: string;
+}
+
+export interface PredictionAccuracyReport {
+  river_key: string;
+  timezone: string;
+  evaluated_at: string;
+  model_trained_at: string | null;
+  overall_live_accuracy_pct: number;
+  overall_validation_accuracy_pct: number;
+  kelani_accuracy_pct: number;
+  kalu_accuracy_pct: number;
+  stations_evaluated: number;
+  stations: StationAccuracyItem[];
+}
+
