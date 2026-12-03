@@ -11,7 +11,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 INSERT_RE = re.compile(
-    r"INSERT\s+INTO\s+`(?P<table>\w+)`\s*\((?P<cols>[^)]+)\)\s*VALUES\s*(?P<values>.+?);",
+    r"INSERT\s+INTO\s+`(?P<table>\w+)`\s*\((?P<cols>[^)]+)\)\s*VALUES\s*(?P<values>(?:[^';]|'(?:\\.|[^'\\])*')+);",
     re.DOTALL | re.IGNORECASE,
 )
 

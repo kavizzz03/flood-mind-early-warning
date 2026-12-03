@@ -10,6 +10,9 @@ class RiverOut(BaseModel):
     name: str
     name_si: Optional[str] = None
     name_ta: Optional[str] = None
+    basin_code: Optional[str] = None
+    length_km: Optional[float] = None
+    catchment_km2: Optional[float] = None
     latitude: float
     longitude: float
     is_active: bool = True
@@ -20,12 +23,14 @@ class RiverCreateIn(BaseModel):
     name: str
     name_si: str = ""
     name_ta: str = ""
+    basin_code: str = ""
     latitude: float = 6.9481
     longitude: float = 79.96
 
 
 class ZoneOut(BaseModel):
     district: str
+    ds_division: Optional[str] = None
     local_authority: str
     gn_zone: str
     station_id: Optional[int] = None
@@ -36,8 +41,10 @@ class StationInfoOut(BaseModel):
     id: int
     name: str
     river_key: str = "kelani"
+    tributary: Optional[str] = None
     latitude: str
     longitude: str
+    alert_flood_m: Optional[str] = None
     minor_flood_m: str
     major_flood_m: str
     critical_flood_m: str
@@ -48,15 +55,18 @@ class StationInfoOut(BaseModel):
 
 class ZoneCurrentOut(BaseModel):
     district: str
+    ds_division: Optional[str] = None
     local_authority: str
     gn_zone: str
     station_id: Optional[int] = None
     station_name: Optional[str] = None
     scaled_depth_meters: Optional[str] = None
+    alert_status: Optional[str] = None
     rainfall: Optional[str] = None
     humidity: Optional[int] = None
     temperature: Optional[str] = None
     recorded_at: Optional[str] = None
+    alert_flood_m: Optional[str] = None
     minor_flood_m: str
     major_flood_m: str
     critical_flood_m: str
@@ -152,6 +162,7 @@ class MatrixLogOut(BaseModel):
 class MatrixStationMetaOut(BaseModel):
     id: int
     name: str
+    alert_flood_m: Optional[str] = None
     minor_flood_m: str
     major_flood_m: str
     critical_flood_m: str
@@ -199,6 +210,7 @@ class StationPredictionNodeOut(BaseModel):
     name: str
     latitude: str
     longitude: str
+    alert_flood_m: Optional[float] = None
     minor_flood_m: float
     major_flood_m: float
     critical_flood_m: float
@@ -259,3 +271,81 @@ class BroadcastIn(BaseModel):
     recipients: List[BroadcastRecipientIn]
     subject: str
     body: str
+
+
+class MLRunRequestIn(BaseModel):
+    river_key: Optional[str] = None
+
+
+class MLRunResultOut(BaseModel):
+    success: bool
+    river_key: str = "all"
+    stations_processed: int = 0
+    predictions_generated: int
+    generated_at: str
+    timezone: str = "Asia/Colombo"
+
+
+class MLSchedulerConfigIn(BaseModel):
+    enabled: bool
+    interval_key: str
+    river_key: str = "all"
+
+
+class MLSchedulerLogItemOut(BaseModel):
+    executed_at: str
+    river_key: str
+    trigger: str
+    predictions_generated: int
+    status: str
+
+
+class MLSchedulerStatusOut(BaseModel):
+    enabled: bool
+    interval_key: str
+    interval_label: str
+    interval_minutes: int
+    river_key: str
+    timezone: str = "Asia/Colombo"
+    current_sl_time: str
+    last_run_at: Optional[str] = None
+    next_run_at: Optional[str] = None
+    last_run_status: Optional[str] = None
+    last_predictions_generated: int = 0
+    history: List[MLSchedulerLogItemOut] = Field(default_factory=list)
+
+
+class StationAccuracyItemOut(BaseModel):
+    station_id: int
+    station_name: str
+    station_slug: str
+    river_key: str
+    actual_level_m: float
+    actual_recorded_at: str
+    actual_status: str
+    predicted_level_m: float
+    prediction_target_date: str
+    prediction_day: int
+    predicted_status: str
+    abs_error_m: float
+    live_accuracy_pct: float
+    validation_accuracy_pct: float
+    mae_m: float
+    rmse_m: float
+    r2_score: float
+    status_match: bool
+    model_name: str
+
+
+class PredictionAccuracyReportOut(BaseModel):
+    river_key: str
+    timezone: str = "Asia/Colombo"
+    evaluated_at: str
+    model_trained_at: Optional[str] = None
+    overall_live_accuracy_pct: float
+    overall_validation_accuracy_pct: float
+    kelani_accuracy_pct: float
+    kalu_accuracy_pct: float
+    stations_evaluated: int
+    stations: List[StationAccuracyItemOut] = Field(default_factory=list)
+

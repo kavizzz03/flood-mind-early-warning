@@ -15,10 +15,11 @@ const RANGES = ['6h', '24h', '2d', '4d', '7d', '2w', '1m', '6m', '1y'];
 function risk(values: number[], m: MatrixStation['station_metadata']) {
   const total = values.length;
   let critical = 0, major = 0, minor = 0;
+  const alertOrMinor = parseFloat(m.alert_flood_m || m.minor_flood_m);
   values.forEach((v) => {
     if (v >= parseFloat(m.critical_flood_m)) critical++;
     else if (v >= parseFloat(m.major_flood_m)) major++;
-    else if (v >= parseFloat(m.minor_flood_m)) minor++;
+    else if (v >= alertOrMinor) minor++;
   });
   if (critical > total * 0.2) return { label: 'Critical Hazard', icon: 'fa-exclamation-triangle', badge: 'bg-rose-950/60 text-rose-400 border-rose-800 animate-pulse', outline: 'border-rose-900/60 shadow-lg shadow-rose-950/20' };
   if (major > total * 0.2) return { label: 'High Risk', icon: 'fa-exclamation-circle', badge: 'bg-orange-950/50 text-orange-400 border-orange-800/60', outline: 'border-orange-900/50' };
@@ -49,6 +50,11 @@ function StationCard({ data, range }: { data: MatrixStation; range: string }) {
         <div>
           <h3 className="text-base font-black text-slate-100 flex items-center gap-2"><i className="fas fa-tower-broadcast text-cyan-400" /> {meta.name} Station</h3>
           <p className="text-[10px] font-mono text-slate-500 uppercase mt-0.5">
+            {meta.alert_flood_m && (
+              <>
+                <i className="fas fa-bolt text-sky-400 mr-1" />Alert: {meta.alert_flood_m}m <span className="mx-1">|</span>
+              </>
+            )}
             <i className="fas fa-flag-checkered text-yellow-400 mr-1" />Minor: {meta.minor_flood_m}m <span className="mx-1">|</span>
             <i className="fas fa-flag text-amber-400 mr-1" />Major: {meta.major_flood_m}m <span className="mx-1">|</span>
             <i className="fas fa-skull-crossbones text-rose-400 mr-1" />Crit: {meta.critical_flood_m}m

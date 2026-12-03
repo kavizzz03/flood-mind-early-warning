@@ -1,17 +1,50 @@
 """FastAPI application entrypoint for FloodMind."""
 
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_router
 from app.core.config import get_settings
+from app.core.firebase import get_firestore_client
+from app.repositories.firestore_repo import FirestoreRepository
 
 settings = get_settings()
+
+
+async def _ml_scheduler_loop() -> None:
+    """Periodically check if a scheduled ML forecast is due in Asia/Colombo timezone."""
+    while True:
+        try:
+            await asyncio.sleep(30)
+            repo = FirestoreRepository(get_firestore_client())
+            await asyncio.to_thread(repo.run_due_scheduled_forecast)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(30)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(_ml_scheduler_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 
 app = FastAPI(
     title="FloodMind Python API",
     description="Automated flood detection, 4-day AI forecasting, and early warning API for Sri Lanka's main rivers (Firebase Firestore).",
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

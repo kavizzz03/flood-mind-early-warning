@@ -156,6 +156,19 @@ erDiagram
 | `6` | Station 6 - Deraniyagala | `6.9238000, 80.3375000` | `4.80` | `6.00` | `9.00` |
 | `7` | Station 7 - Norwood | `6.8378000, 80.6133000` | `1.50` | `3.00` | `4.50` |
 
+### Seeded Kalu Ganga (`RB 03`) Gauging Stations & Official Irrigation Thresholds
+
+* **Basin Code:** `RB 03` (Department of Irrigation, Sri Lanka) · **Length:** ~129 km · **Catchment:** ~2,766 km²
+* **Coverage:** 2 Districts (**Ratnapura**, **Kalutara**), 20 Local Authorities (MCs, UCs, PSs), and 138 Flood-Prone GN Zones.
+
+| Station ID | River / Tributary | Station Name | Coordinates (`Lat, Lon`) | Alert (`m`) | Minor (`m`) | Major (`m`) | Critical (`m`) |
+|---:|---|---|---|---:|---:|---:|---:|
+| `8` | Maguru Ganga | Magura (Maguru Ganga) | `6.5136000, 80.2433000` | `4.00` | `6.00` | `7.50` | `9.00` |
+| `9` | Kuda Ganga | Kalawellawa / Millakanda (Kuda Ganga) | `6.6322000, 80.1897000` | `5.00` | `6.50` | `8.00` | `9.50` |
+| `10` | Kalu Ganga | Rathnapura (Kalu Ganga) | `6.6787000, 80.3972000` | `5.20` | `7.50` | `9.50` | `11.00` |
+| `11` | Kalu Ganga | Ellagawa (Kalu Ganga) | `6.7319000, 80.2100000` | `10.00` | `10.70` | `12.20` | `14.00` |
+| `12` | Kalu Ganga | Putupaula (Kalu Ganga) | `6.6017000, 80.0572000` | `3.00` | `4.00` | `5.00` | `6.50` |
+
 ---
 
 ## 4. Machine Learning Pipeline Specification

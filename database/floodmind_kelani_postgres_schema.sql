@@ -1,4 +1,4 @@
--- PostgreSQL schema converted from MySQL dump `floodmind_kelani`
+-- PostgreSQL schema for FloodMind (Multi-River: Kelani Ganga & Kalu Ganga RB 03)
 -- Compatible with PostgreSQL 14+ (local, Cloud SQL, Supabase, Neon)
 
 BEGIN;
@@ -12,26 +12,50 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- 0. rivers
+CREATE TABLE IF NOT EXISTS rivers (
+    id SERIAL PRIMARY KEY,
+    key VARCHAR(50) NOT NULL UNIQUE,
+    name VARCHAR(120) NOT NULL,
+    name_si VARCHAR(150),
+    name_ta VARCHAR(150),
+    basin_code VARCHAR(30),
+    length_km NUMERIC(6, 2),
+    catchment_km2 NUMERIC(8, 2),
+    latitude NUMERIC(10, 7) NOT NULL,
+    longitude NUMERIC(10, 7) NOT NULL,
+    is_active SMALLINT NOT NULL DEFAULT 1
+);
+
 -- 1. stations
 CREATE TABLE IF NOT EXISTS stations (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
+    river_id INTEGER NOT NULL DEFAULT 1 REFERENCES rivers(id) ON DELETE CASCADE,
+    river_key VARCHAR(50) NOT NULL DEFAULT 'kelani',
+    tributary VARCHAR(100),
+    name VARCHAR(120) NOT NULL,
     latitude NUMERIC(10, 7) NOT NULL,
     longitude NUMERIC(10, 7) NOT NULL,
+    alert_flood_m NUMERIC(5, 2),
     minor_flood_m NUMERIC(5, 2) NOT NULL,
     major_flood_m NUMERIC(5, 2) NOT NULL,
     critical_flood_m NUMERIC(5, 2) NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_stations_river_key ON stations (river_key);
 
 -- 2. administrative_zones
 CREATE TABLE IF NOT EXISTS administrative_zones (
     id SERIAL PRIMARY KEY,
+    river_id INTEGER NOT NULL DEFAULT 1 REFERENCES rivers(id) ON DELETE CASCADE,
+    river_key VARCHAR(50) NOT NULL DEFAULT 'kelani',
     district VARCHAR(100) NOT NULL,
-    local_authority VARCHAR(100) NOT NULL,
-    gn_zone VARCHAR(100) NOT NULL,
+    ds_division VARCHAR(100),
+    local_authority VARCHAR(120) NOT NULL,
+    gn_zone VARCHAR(120) NOT NULL,
     station_id INTEGER NOT NULL REFERENCES stations(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_az_station_id ON administrative_zones (station_id);
+CREATE INDEX IF NOT EXISTS idx_az_river_lookup ON administrative_zones (river_key, district, local_authority, gn_zone);
 
 -- 3. admins
 CREATE TABLE IF NOT EXISTS admins (
@@ -61,7 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_fp_target_lookup ON flood_predictions (target_dat
 -- 5. future_predictions
 CREATE TABLE IF NOT EXISTS future_predictions (
     id BIGSERIAL PRIMARY KEY,
-    station_id INTEGER NOT NULL REFERENCES stations(id),
+    station_id INTEGER NOT NULL REFERENCES stations(id) ON DELETE CASCADE,
     prediction_date DATE NOT NULL,
     prediction_day INTEGER NOT NULL,
     predicted_water_level NUMERIC(6, 2) NOT NULL,
@@ -97,7 +121,7 @@ CREATE INDEX IF NOT EXISTS idx_iz_threshold_id ON impact_zones (threshold_id);
 -- 8. predictions
 CREATE TABLE IF NOT EXISTS predictions (
     id SERIAL PRIMARY KEY,
-    station_id INTEGER NOT NULL REFERENCES stations(id),
+    station_id INTEGER NOT NULL REFERENCES stations(id) ON DELETE CASCADE,
     target_date DATE NOT NULL,
     prediction_day INTEGER NOT NULL,
     predicted_level NUMERIC(6, 2) NOT NULL,
@@ -123,13 +147,14 @@ CREATE TABLE IF NOT EXISTS user_subscribers (
     full_name VARCHAR(150) NOT NULL,
     email VARCHAR(150) NOT NULL,
     address TEXT NOT NULL,
+    river_key VARCHAR(50) NOT NULL DEFAULT 'kelani',
     district VARCHAR(100) NOT NULL,
     local_authority VARCHAR(100) NOT NULL,
     gn_zone VARCHAR(100) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_sub_geo_targeting ON user_subscribers (district, local_authority, gn_zone);
+CREATE INDEX IF NOT EXISTS idx_sub_geo_targeting ON user_subscribers (river_key, district, local_authority, gn_zone);
 CREATE INDEX IF NOT EXISTS idx_sub_email ON user_subscribers (email);
 CREATE INDEX IF NOT EXISTS idx_sub_search ON user_subscribers USING GIN (
     to_tsvector('english', COALESCE(full_name, '') || ' ' || COALESCE(email, '') || ' ' || COALESCE(address, ''))

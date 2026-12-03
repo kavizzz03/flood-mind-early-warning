@@ -124,9 +124,9 @@ function DashboardContent() {
     rivers[0] ??
     DEFAULT_RIVER;
 
-  const loadZone = useCallback(async (gn: string, rKey: string) => {
+  const loadZone = useCallback(async (gn: string, rKey: string, district = '', localAuthority = '') => {
     try {
-      const data = await api.zoneData(gn, rKey);
+      const data = await api.zoneData(gn, rKey, district, localAuthority);
       setZoneData(data);
       if (data.current) {
         const a = evaluateAlert(data.current);
@@ -167,11 +167,11 @@ function DashboardContent() {
 
         if (me.profile?.gn_zone) {
           const p = me.profile;
-          const matchesRiver = locs.some((z) => z.gn_zone === p.gn_zone);
+          const matchesRiver = locs.some((z) => z.gn_zone === p.gn_zone && (!p.local_authority || z.local_authority === p.local_authority));
           if (matchesRiver) {
             setSel({ district: p.district, local_authority: p.local_authority, gn_zone: p.gn_zone });
             setAutoLoaded(true);
-            loadZone(p.gn_zone, rKey);
+            loadZone(p.gn_zone, rKey, p.district, p.local_authority);
             return;
           }
         }
@@ -180,15 +180,16 @@ function DashboardContent() {
         setHistory([]);
       })
       .catch(() =>
-        setError('Cannot reach the Python FastAPI backend (port 8000). Start python_backend with uvicorn and refresh.'),
+        setError('Cannot reach the Python FastAPI backend (port 8000). Start backend with npm run dev and refresh.'),
       );
   }, [activeRiver.key, loadZone]);
 
   const onSelect = (v: ZoneSelection) => {
     setSel(v);
     setAutoLoaded(false);
+    setAlert(null);
     if (v.gn_zone) {
-      loadZone(v.gn_zone, activeRiver.key);
+      loadZone(v.gn_zone, activeRiver.key, v.district, v.local_authority);
       setMapZoom(13);
     } else {
       setZoneData(null);
@@ -203,7 +204,7 @@ function DashboardContent() {
     if (p && locations.some((z) => z.gn_zone === p.gn_zone)) {
       setSel({ district: p.district, local_authority: p.local_authority, gn_zone: p.gn_zone });
       setAutoLoaded(true);
-      loadZone(p.gn_zone, activeRiver.key);
+      loadZone(p.gn_zone, activeRiver.key, p.district, p.local_authority);
     }
   };
 
@@ -254,12 +255,14 @@ function DashboardContent() {
     if (!hasZoneSelected || waterLevel === null || !cur) {
       return { text: 'Select GN Zone below', color: 'text-cyan-300' };
     }
+    const alertLvl = cur.alert_flood_m ? parseFloat(cur.alert_flood_m) : Infinity;
     const minor = parseFloat(cur.minor_flood_m);
     const major = parseFloat(cur.major_flood_m);
     const crit = parseFloat(cur.critical_flood_m);
     if (waterLevel >= crit) return { text: '🚨 CRITICAL FLOOD', color: 'text-rose-400' };
     if (waterLevel >= major) return { text: '⚠️ MAJOR FLOOD', color: 'text-orange-400' };
     if (waterLevel >= minor) return { text: '⚠️ MINOR FLOOD', color: 'text-amber-300' };
+    if (waterLevel >= alertLvl) return { text: `⚡ ${cur.alert_status || 'ALERT LEVEL'}`, color: 'text-yellow-300' };
     return { text: '✅ NORMAL LEVEL', color: 'text-emerald-400' };
   })();
 
@@ -644,7 +647,13 @@ function DashboardContent() {
                     </span>
                   </h2>
                   {cur ? (
-                    <div className="grid grid-cols-3 gap-3 font-mono text-xs">
+                    <div className={`grid ${cur.alert_flood_m ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-3 font-mono text-xs`}>
+                      {cur.alert_flood_m && (
+                        <div className="bg-[#030e24]/85 border border-sky-400/35 rounded-xl p-3 text-center">
+                          <div className="text-[10px] text-slate-400 uppercase">Alert Level</div>
+                          <div className="text-base font-black text-sky-300 mt-0.5">{parseFloat(cur.alert_flood_m).toFixed(2)} m</div>
+                        </div>
+                      )}
                       <div className="bg-[#030e24]/85 border border-yellow-400/35 rounded-xl p-3 text-center">
                         <div className="text-[10px] text-slate-400 uppercase">Minor Flood</div>
                         <div className="text-base font-black text-yellow-300 mt-0.5">{parseFloat(cur.minor_flood_m).toFixed(2)} m</div>

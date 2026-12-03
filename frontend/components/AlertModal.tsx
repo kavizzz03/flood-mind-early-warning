@@ -4,12 +4,16 @@ export interface FloodAlert { title: string; message: string; action: string }
 
 interface Current {
   scaled_depth_meters: string | null;
-  minor_flood_m: string; major_flood_m: string; critical_flood_m: string;
+  alert_flood_m?: string | null;
+  minor_flood_m: string;
+  major_flood_m: string;
+  critical_flood_m: string;
   station_name: string | null;
 }
 
 export function evaluateAlert(c: Current): FloodAlert | null {
   const level = parseFloat(c.scaled_depth_meters ?? '') || 0;
+  const alertLvl = c.alert_flood_m ? parseFloat(c.alert_flood_m) || Infinity : Infinity;
   const minor = parseFloat(c.minor_flood_m) || Infinity;
   const major = parseFloat(c.major_flood_m) || Infinity;
   const critical = parseFloat(c.critical_flood_m) || Infinity;
@@ -27,8 +31,13 @@ export function evaluateAlert(c: Current): FloodAlert | null {
   };
   if (level >= minor) return {
     title: 'ℹ️ MINOR FLOOD ADVISORY',
-    message: `Water level at ${station} is approaching the MINOR threshold (${minor.toFixed(2)} m). Caution advised.`,
+    message: `Water level at ${station} has crossed the MINOR flood threshold (${minor.toFixed(2)} m). Caution advised.`,
     action: 'Stay alert for further rise. Avoid low‑lying areas. Keep emergency kit ready.',
+  };
+  if (level >= alertLvl) return {
+    title: '⚡ FLOOD ALERT — RISING WATER LEVEL',
+    message: `Water level at ${station} (${level.toFixed(2)} m) has crossed the official ALERT threshold (${alertLvl.toFixed(2)} m).`,
+    action: 'Stay vigilant along low-lying causeways, culverts, and riverbanks. Monitor DDMCU and Divisional Secretariat advisories.',
   };
   return null;
 }

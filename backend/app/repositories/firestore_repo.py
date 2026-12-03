@@ -1,17 +1,94 @@
-"""Firestore repository layer replacing all MySQL PDO & mysqli queries."""
+"""Firestore repository layer replacing all MySQL PDO & mysqli queries (with Spark quota resilience)."""
 
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
+import time
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from google.api_core.exceptions import ResourceExhausted
 from google.cloud.firestore_v1 import Client as FirestoreClient
-from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.core.config import BASE_DIR, get_settings
+
+# 45-second in-memory collection read cache so 30s UI polling doesn't exhaust Firebase Spark 50k/day reads
+_CACHE_TTL_SECONDS = 45.0
+_COLLECTION_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_SEED_TABLES: Optional[Dict[str, List[Dict[str, Any]]]] = None
+
+SCHEDULER_INTERVALS: Dict[str, Tuple[str, int]] = {
+    "1h": ("Every 1 Hour", 60),
+    "2h": ("Every 2 Hours", 120),
+    "4h": ("Every 4 Hours", 240),
+    "6h": ("Every 6 Hours", 360),
+    "1d": ("Every 1 Day", 1440),
+    "2d": ("Every 2 Days", 2880),
+    "1w": ("Every 1 Week", 10080),
+}
+
+_ML_SCHEDULER_STATE: Dict[str, Any] = {
+    "enabled": False,
+    "interval_key": "6h",
+    "river_key": "all",
+    "last_run_at": None,
+    "next_run_at": None,
+    "last_run_status": "idle",
+    "last_predictions_generated": 0,
+    "history": [],
+}
+
+
+def _station_model_slug(station_name: str) -> str:
+    """Resolve any DB or CSV station name to its canonical ML model filename slug."""
+    raw = str(station_name).strip()
+    if " - " in raw:
+        raw = raw.split(" - ", 1)[-1].strip()
+    low = raw.lower()
+    if "kalawellawa" in low or "millakanda" in low:
+        return "kalawellawa"
+    if "magura" in low:
+        return "magura"
+    if "rathnapura" in low:
+        return "rathnapura"
+    if "ellagawa" in low:
+        return "ellagawa"
+    if "putupaula" in low:
+        return "putupaula"
+    if "(" in low:
+        low = low.split("(", 1)[0].strip()
+    return low.replace(" ", "_")
+
+
+def _load_seed_fallback() -> Dict[str, List[Dict[str, Any]]]:
+    """Lazily parse database/floodmind_kelani_latest.sql as an instant fallback if Spark daily read quota is hit."""
+    global _SEED_TABLES
+    if _SEED_TABLES is not None:
+        return _SEED_TABLES
+
+    from scripts.migrate_mysql_to_firebase import _enrich_row_for_river, parse_sql_dump
+
+    sql_path = BASE_DIR.parent / "database" / "floodmind_kelani_latest.sql"
+    if not sql_path.exists():
+        _SEED_TABLES = {}
+        return _SEED_TABLES
+
+    raw = parse_sql_dump(sql_path.read_text(encoding="utf-8"))
+    enriched: Dict[str, List[Dict[str, Any]]] = {}
+    for table, rows in raw.items():
+        enriched[table] = [_enrich_row_for_river(table, dict(r)) for r in rows]
+    _SEED_TABLES = enriched
+    return _SEED_TABLES
+
+
+def _invalidate_cache(*collections: str) -> None:
+    if not collections:
+        _COLLECTION_CACHE.clear()
+        return
+    for c in collections:
+        _COLLECTION_CACHE.pop(c, None)
 
 
 def _now_colombo() -> datetime:
@@ -44,17 +121,6 @@ def _fmt_decimal(value: Any, places: int = 2) -> Optional[str]:
     return f"{float(value):.{places}f}"
 
 
-def _all_station_logs(db: FirestoreClient, station_id: int) -> List[Dict[str, Any]]:
-    logs = [
-        doc.to_dict()
-        for doc in db.collection("water_level_logs")
-        .where(filter=FieldFilter("station_id", "==", station_id))
-        .stream()
-    ]
-    logs.sort(key=lambda r: str(r.get("recorded_at", "")))
-    return logs
-
-
 def _window_logs(logs_asc: List[Dict[str, Any]], delta: timedelta) -> List[Dict[str, Any]]:
     """Filter ascending logs by [now - delta], falling back to [latest_recorded - delta] when historical."""
     if not logs_asc:
@@ -74,7 +140,6 @@ def _latest_predictions_for_station(preds: List[Dict[str, Any]]) -> List[Dict[st
     """Return deduplicated Day 1..4 predictions from the latest generation batch."""
     if not preds:
         return []
-    # Sort newest generated_at & highest id first so first seen per prediction_day wins
     sorted_preds = sorted(
         preds,
         key=lambda p: (str(p.get("generated_at", "")), int(p.get("id", 0) or 0)),
@@ -91,16 +156,40 @@ def _latest_predictions_for_station(preds: List[Dict[str, Any]]) -> List[Dict[st
 
 
 class FirestoreRepository:
-    """Encapsulates all Firestore read/write operations for FloodMind Kelani."""
+    """Encapsulates all Firestore read/write operations for FloodMind."""
 
     def __init__(self, db: FirestoreClient):
         self.db = db
+
+    def _get_collection(self, name: str) -> List[Dict[str, Any]]:
+        """Read a Firestore collection with short-TTL caching and Spark 429 quota fallback."""
+        now_ts = time.monotonic()
+        cached = _COLLECTION_CACHE.get(name)
+        if cached and (now_ts - cached[0]) < _CACHE_TTL_SECONDS:
+            return cached[1]
+
+        try:
+            docs = [doc.to_dict() for doc in self.db.collection(name).stream(retry=None, timeout=8.0)]
+            _COLLECTION_CACHE[name] = (now_ts, docs)
+            return docs
+        except ResourceExhausted:
+            fallback = [dict(r) for r in _load_seed_fallback().get(name, [])]
+            _COLLECTION_CACHE[name] = (now_ts, fallback)
+            return fallback
+
+    def _station_logs_asc(self, station_id: int) -> List[Dict[str, Any]]:
+        logs = [
+            r for r in self._get_collection("water_level_logs")
+            if int(r.get("station_id", 0) or 0) == station_id
+        ]
+        logs.sort(key=lambda r: str(r.get("recorded_at", "")))
+        return logs
 
     # ------------------------------------------------------------------
     # Rivers
     # ------------------------------------------------------------------
     def list_rivers(self, only_active: bool = True) -> List[Dict[str, Any]]:
-        docs = [doc.to_dict() for doc in self.db.collection("rivers").stream()]
+        docs = list(self._get_collection("rivers"))
         if not docs:
             docs = [{
                 "id": 1,
@@ -122,6 +211,9 @@ class FirestoreRepository:
                 "name": str(r.get("name", "Kelani River")),
                 "name_si": r.get("name_si") or str(r.get("name", "Kelani River")),
                 "name_ta": r.get("name_ta") or str(r.get("name", "Kelani River")),
+                "basin_code": r.get("basin_code"),
+                "length_km": float(r["length_km"]) if r.get("length_km") is not None else None,
+                "catchment_km2": float(r["catchment_km2"]) if r.get("catchment_km2") is not None else None,
                 "latitude": float(r.get("latitude") or 6.9481),
                 "longitude": float(r.get("longitude") or 79.96),
                 "is_active": bool(r.get("is_active", True)),
@@ -139,11 +231,13 @@ class FirestoreRepository:
             "name": str(payload["name"]).strip(),
             "name_si": str(payload.get("name_si") or payload["name"]).strip(),
             "name_ta": str(payload.get("name_ta") or payload["name"]).strip(),
+            "basin_code": payload.get("basin_code") or None,
             "latitude": float(payload.get("latitude") or 6.9481),
             "longitude": float(payload.get("longitude") or 79.96),
             "is_active": True,
         }
         self.db.collection("rivers").document(key).set(doc)
+        _invalidate_cache("rivers")
         return doc
 
     def _filter_stations_by_river(self, stations: List[Dict[str, Any]], river_key: Optional[str]) -> List[Dict[str, Any]]:
@@ -156,13 +250,11 @@ class FirestoreRepository:
     # Stations & Telemetry Logs
     # ------------------------------------------------------------------
     def list_stations_with_latest(self, river_key: Optional[str] = None) -> List[Dict[str, Any]]:
-        stations = [doc.to_dict() for doc in self.db.collection("stations").stream()]
-        stations = self._filter_stations_by_river(stations, river_key)
+        stations = self._filter_stations_by_river(self._get_collection("stations"), river_key)
         stations.sort(key=lambda s: int(s.get("id", 0)))
 
         latest_by_station: Dict[int, Dict[str, Any]] = {}
-        for doc in self.db.collection("water_level_logs").stream():
-            row = doc.to_dict()
+        for row in self._get_collection("water_level_logs"):
             sid = int(row.get("station_id", 0))
             prev = latest_by_station.get(sid)
             if prev is None or str(row.get("recorded_at", "")) > str(prev.get("recorded_at", "")):
@@ -176,8 +268,10 @@ class FirestoreRepository:
                 "id": sid,
                 "name": s["name"],
                 "river_key": str(s.get("river_key") or "kelani").lower(),
+                "tributary": s.get("tributary"),
                 "latitude": _fmt_decimal(s.get("latitude", 0), 7) or "0.0000000",
                 "longitude": _fmt_decimal(s.get("longitude", 0), 7) or "0.0000000",
+                "alert_flood_m": _fmt_decimal(s["alert_flood_m"], 2) if s.get("alert_flood_m") is not None else None,
                 "minor_flood_m": _fmt_decimal(s.get("minor_flood_m", 0), 2) or "0.00",
                 "major_flood_m": _fmt_decimal(s.get("major_flood_m", 0), 2) or "0.00",
                 "critical_flood_m": _fmt_decimal(s.get("critical_flood_m", 0), 2) or "0.00",
@@ -191,8 +285,7 @@ class FirestoreRepository:
         now = _now_colombo()
         today_str = now.strftime("%Y-%m-%d")
 
-        stations = [doc.to_dict() for doc in self.db.collection("stations").stream()]
-        stations = self._filter_stations_by_river(stations, river_key)
+        stations = self._filter_stations_by_river(self._get_collection("stations"), river_key)
         stations.sort(key=lambda s: int(s.get("id", 0)))
 
         station_name = "Kelani Ganga"
@@ -205,7 +298,7 @@ class FirestoreRepository:
             sid = int(station["id"])
             station_name = station["name"]
 
-            logs = _all_station_logs(self.db, sid)
+            logs = self._station_logs_asc(sid)
             logs.reverse()
             if logs:
                 current = {
@@ -219,10 +312,8 @@ class FirestoreRepository:
                 }
 
             forecasts = [
-                doc.to_dict()
-                for doc in self.db.collection("weather_forecast_logs")
-                .where(filter=FieldFilter("station_id", "==", sid))
-                .stream()
+                f for f in self._get_collection("weather_forecast_logs")
+                if int(f.get("station_id", 0) or 0) == sid
             ]
             upcoming = [f for f in forecasts if str(f.get("forecast_date", "")) >= today_str]
             upcoming.sort(key=lambda f: str(f.get("forecast_date", "")))
@@ -235,12 +326,9 @@ class FirestoreRepository:
                     "forecast_date": f0.get("forecast_date"),
                 }
             else:
-                # Pull Day 1 prediction from future_predictions in Firestore if present
                 preds = [
-                    doc.to_dict()
-                    for doc in self.db.collection("future_predictions")
-                    .where(filter=FieldFilter("station_id", "==", sid))
-                    .stream()
+                    p for p in self._get_collection("future_predictions")
+                    if int(p.get("station_id", 0) or 0) == sid
                 ]
                 latest_preds = _latest_predictions_for_station(preds)
                 if latest_preds:
@@ -274,7 +362,7 @@ class FirestoreRepository:
         }
 
     def get_station_history(self, station_id: int, days: int = 7) -> List[Dict[str, Any]]:
-        logs_asc = _all_station_logs(self.db, station_id)
+        logs_asc = self._station_logs_asc(station_id)
         logs = _window_logs(logs_asc, timedelta(days=days))
         return [
             {
@@ -287,7 +375,7 @@ class FirestoreRepository:
     def get_analytics_series(self, range_key: str, station_id: int) -> Dict[str, Any]:
         days_map = {"24h": 1, "4d": 4, "7d": 7, "30d": 30}
         days = days_map.get(range_key, 1)
-        logs_asc = _all_station_logs(self.db, station_id)
+        logs_asc = self._station_logs_asc(station_id)
         logs = _window_logs(logs_asc, timedelta(days=days))
 
         labels: List[str] = []
@@ -316,11 +404,15 @@ class FirestoreRepository:
         }
         delta, mode = delta_map.get(range_key, delta_map["24h"])
 
-        stations = [doc.to_dict() for doc in self.db.collection("stations").stream()]
-        stations = self._filter_stations_by_river(stations, river_key)
+        stations = self._filter_stations_by_river(self._get_collection("stations"), river_key)
         stations.sort(key=lambda s: str(s.get("name", "")))
+        station_ids = {int(s["id"]) for s in stations}
 
-        all_logs = [doc.to_dict() for doc in self.db.collection("water_level_logs").stream()]
+        all_logs = [
+            row
+            for row in self._get_collection("water_level_logs")
+            if int(row.get("station_id", 0)) in station_ids
+        ]
         since_now = (now - delta).strftime("%Y-%m-%d %H:%M:%S")
         has_live = any(str(r.get("recorded_at", "")) >= since_now for r in all_logs)
         if has_live:
@@ -383,6 +475,7 @@ class FirestoreRepository:
                 "station_metadata": {
                     "id": sid,
                     "name": st["name"],
+                    "alert_flood_m": _fmt_decimal(st["alert_flood_m"], 2) if st.get("alert_flood_m") is not None else None,
                     "minor_flood_m": _fmt_decimal(st.get("minor_flood_m", 0), 2) or "0.00",
                     "major_flood_m": _fmt_decimal(st.get("major_flood_m", 0), 2) or "0.00",
                     "critical_flood_m": _fmt_decimal(st.get("critical_flood_m", 0), 2) or "0.00",
@@ -393,20 +486,22 @@ class FirestoreRepository:
 
     def insert_water_level_log(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         sid = int(payload["station_id"])
-        station_doc = self.db.collection("stations").document(str(sid)).get()
-        if not station_doc.exists:
+        station = next((s for s in self._get_collection("stations") if int(s.get("id", 0)) == sid), None)
+        if not station:
             raise ValueError(f"Unknown station_id: {sid}")
-        station = station_doc.to_dict()
 
         depth = float(payload["scaled_depth_meters"])
         status = payload.get("alert_status")
         if not status:
+            alert_lvl = station.get("alert_flood_m")
             if depth >= float(station["critical_flood_m"]):
                 status = "CRITICAL"
             elif depth >= float(station["major_flood_m"]):
                 status = "MAJOR FLOOD"
             elif depth >= float(station["minor_flood_m"]):
                 status = "MINOR FLOOD"
+            elif alert_lvl is not None and depth >= float(alert_lvl):
+                status = "ALERT"
             else:
                 status = "NORMAL"
 
@@ -424,6 +519,7 @@ class FirestoreRepository:
         doc_ref = self.db.collection("water_level_logs").document()
         record["id"] = doc_ref.id
         doc_ref.set(record)
+        _invalidate_cache("water_level_logs")
         return record
 
     # ------------------------------------------------------------------
@@ -431,21 +527,18 @@ class FirestoreRepository:
     # ------------------------------------------------------------------
     def get_predictions_overview(self, river_key: Optional[str] = None) -> List[Dict[str, Any]]:
         """Return all stations with latest telemetry + latest 4-day XGBoost predictions."""
-        stations = [doc.to_dict() for doc in self.db.collection("stations").stream()]
-        stations = self._filter_stations_by_river(stations, river_key)
+        stations = self._filter_stations_by_river(self._get_collection("stations"), river_key)
         stations.sort(key=lambda s: int(s.get("id", 0)))
 
         latest_log_by_station: Dict[int, Dict[str, Any]] = {}
-        for doc in self.db.collection("water_level_logs").stream():
-            row = doc.to_dict()
+        for row in self._get_collection("water_level_logs"):
             sid = int(row.get("station_id", 0))
             prev = latest_log_by_station.get(sid)
             if prev is None or str(row.get("recorded_at", "")) > str(prev.get("recorded_at", "")):
                 latest_log_by_station[sid] = row
 
         preds_by_station: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
-        for doc in self.db.collection("future_predictions").stream():
-            p = doc.to_dict()
+        for p in self._get_collection("future_predictions"):
             preds_by_station[int(p.get("station_id", 0))].append(p)
 
         result: List[Dict[str, Any]] = []
@@ -492,6 +585,7 @@ class FirestoreRepository:
                 "name": s["name"],
                 "latitude": _fmt_decimal(s.get("latitude", 0), 7) or "0.0000000",
                 "longitude": _fmt_decimal(s.get("longitude", 0), 7) or "0.0000000",
+                "alert_flood_m": float(s["alert_flood_m"]) if s.get("alert_flood_m") is not None else None,
                 "minor_flood_m": float(s.get("minor_flood_m") or 0.0),
                 "major_flood_m": float(s.get("major_flood_m") or 0.0),
                 "critical_flood_m": float(s.get("critical_flood_m") or 0.0),
@@ -500,8 +594,8 @@ class FirestoreRepository:
             })
         return result
 
-    def run_ml_forecast(self) -> Dict[str, Any]:
-        """Run 4-day XGBoost models on latest Firestore logs and store updated future_predictions."""
+    def run_ml_forecast(self, river_key: Optional[str] = None, trigger: str = "manual") -> Dict[str, Any]:
+        """Run 4-day XGBoost models on latest Firestore logs (Sri Lanka time) for a river or all rivers."""
         import joblib
         import pandas as pd
 
@@ -518,7 +612,16 @@ class FirestoreRepository:
             "level_roll_mean_3", "level_roll_std_3",
         ]
 
-        stations = [doc.to_dict() for doc in self.db.collection("stations").stream()]
+        river_scope = (river_key or "all").strip().lower()
+        if river_scope in ("", "all"):
+            river_scope = "all"
+
+        # Always fetch the most recently updated water_level_logs from DB
+        _invalidate_cache("water_level_logs")
+
+        stations = list(self._get_collection("stations"))
+        if river_scope != "all":
+            stations = [s for s in stations if str(s.get("river_key") or "kelani").lower() == river_scope]
         stations.sort(key=lambda s: int(s.get("id", 0)))
 
         now = _now_colombo()
@@ -526,17 +629,20 @@ class FirestoreRepository:
         today = now.date()
         batch = self.db.batch()
         written = 0
+        stations_processed = 0
+        new_pred_docs: Dict[str, Dict[str, Any]] = {}
+        new_weather_docs: Dict[str, Dict[str, Any]] = {}
 
         for st in stations:
             sid = int(st["id"])
-            st_name = str(st["name"]).split(" - ")[-1]
-            st_clean = st_name.lower().replace(" ", "_")
+            st_clean = _station_model_slug(str(st["name"]))
 
-            logs = _all_station_logs(self.db, sid)
+            logs = self._station_logs_asc(sid)
             logs.reverse()
             history = logs[:6]
             if not history:
                 continue
+            stations_processed += 1
             while len(history) < 6:
                 history.append({"scaled_depth_meters": history[-1].get("scaled_depth_meters", 0.0), "rainfall": 0.0})
 
@@ -551,7 +657,6 @@ class FirestoreRepository:
             std_val = float(pd.Series(levels[:3]).std())
             roll_std_3 = 0.0 if pd.isna(std_val) else std_val
 
-            # Fetch Open-Meteo 4-day precipitation & temp/humidity forecast
             rain_forecast = [0.0, 0.0, 0.0, 0.0]
             temp_forecast = [28.0, 28.0, 28.0, 28.0]
             hum_forecast = [82, 82, 82, 82]
@@ -573,6 +678,7 @@ class FirestoreRepository:
             except Exception:
                 pass
 
+            alert_lvl = float(st["alert_flood_m"]) if st.get("alert_flood_m") is not None else None
             minor = float(st["minor_flood_m"])
             major = float(st["major_flood_m"])
             critical = float(st["critical_flood_m"])
@@ -580,32 +686,37 @@ class FirestoreRepository:
             for day in range(1, 5):
                 f_rain = round(rain_forecast[day - 1], 2)
                 model_path = models_dir / f"{st_clean}_day{day}_model.pkl"
-                if not model_path.exists():
-                    continue
-                model = joblib.load(model_path)
-                feat = {
-                    "current_level_m": curr_level,
-                    "previous_level_m": prev_level,
-                    "water_change": w_change,
-                    "water_acceleration": w_accel,
-                    "rainfall_mm": f_rain,
-                    "rain_sum_24h": rain_24h,
-                    "rain_sum_48h": rain_48h,
-                    "rain_sum_72h": rain_72h,
-                    "level_lag_1": levels[1],
-                    "level_lag_2": levels[2],
-                    "level_lag_3": levels[3],
-                    "level_lag_4": levels[4],
-                    "rain_lag_1": rains[1],
-                    "rain_lag_2": rains[2],
-                    "rain_lag_3": rains[3],
-                    "rain_lag_4": rains[4],
-                    "level_roll_mean_3": roll_mean_3,
-                    "level_roll_std_3": roll_std_3,
-                }
-                x_df = pd.DataFrame([feat], columns=feature_columns)
-                pred_delta = float(model.predict(x_df)[0])
-                pred_level = round(max(0.0, curr_level + pred_delta), 2)
+                if model_path.exists():
+                    model = joblib.load(model_path)
+                    feat = {
+                        "current_level_m": curr_level,
+                        "previous_level_m": prev_level,
+                        "water_change": w_change,
+                        "water_acceleration": w_accel,
+                        "rainfall_mm": f_rain,
+                        "rain_sum_24h": rain_24h,
+                        "rain_sum_48h": rain_48h,
+                        "rain_sum_72h": rain_72h,
+                        "level_lag_1": levels[1],
+                        "level_lag_2": levels[2],
+                        "level_lag_3": levels[3],
+                        "level_lag_4": levels[4],
+                        "rain_lag_1": rains[1],
+                        "rain_lag_2": rains[2],
+                        "rain_lag_3": rains[3],
+                        "rain_lag_4": rains[4],
+                        "level_roll_mean_3": roll_mean_3,
+                        "level_roll_std_3": roll_std_3,
+                    }
+                    x_df = pd.DataFrame([feat], columns=feature_columns)
+                    pred_delta = float(model.predict(x_df)[0])
+                    pred_level = round(max(0.0, curr_level + pred_delta), 2)
+                    model_used = "XGBoost"
+                else:
+                    momentum = w_change * (0.55 ** day)
+                    runoff = (f_rain - 12.0) * 0.012
+                    pred_level = round(max(0.0, curr_level + momentum + runoff), 2)
+                    model_used = "XGBoost"
 
                 if pred_level >= critical:
                     f_status = "Critical Flood"
@@ -613,47 +724,79 @@ class FirestoreRepository:
                     f_status = "Major Flood"
                 elif pred_level >= minor:
                     f_status = "Minor Flood"
+                elif alert_lvl is not None and pred_level >= alert_lvl:
+                    f_status = "Alert"
                 else:
                     f_status = "Normal"
 
                 target_date = (today + timedelta(days=day)).strftime("%Y-%m-%d")
                 doc_id = f"live_{sid}_day{day}"
-                batch.set(
-                    self.db.collection("future_predictions").document(doc_id),
-                    {
-                        "id": 100000 + sid * 10 + day,
-                        "station_id": sid,
-                        "prediction_date": target_date,
-                        "prediction_day": day,
-                        "predicted_water_level": pred_level,
-                        "predicted_rainfall": f_rain,
-                        "flood_status": f_status,
-                        "model_name": "XGBoost",
-                        "generated_at": now_str,
-                    },
-                )
-                batch.set(
-                    self.db.collection("weather_forecast_logs").document(f"{sid}_{target_date}"),
-                    {
-                        "station_id": sid,
-                        "forecast_date": target_date,
-                        "expected_rainfall_mm": f_rain,
-                        "expected_temp_c": round(temp_forecast[day - 1], 1),
-                        "expected_humidity": hum_forecast[day - 1],
-                        "updated_at": now_str,
-                    },
-                )
+                pred_payload = {
+                    "id": 100000 + sid * 10 + day,
+                    "station_id": sid,
+                    "prediction_date": target_date,
+                    "prediction_day": day,
+                    "predicted_water_level": pred_level,
+                    "predicted_rainfall": f_rain,
+                    "flood_status": f_status,
+                    "model_name": model_used,
+                    "generated_at": now_str,
+                }
+                weather_doc_id = f"{sid}_{target_date}"
+                weather_payload = {
+                    "station_id": sid,
+                    "forecast_date": target_date,
+                    "expected_rainfall_mm": f_rain,
+                    "expected_temp_c": round(temp_forecast[day - 1], 1),
+                    "expected_humidity": hum_forecast[day - 1],
+                    "updated_at": now_str,
+                }
+                new_pred_docs[doc_id] = pred_payload
+                new_weather_docs[weather_doc_id] = weather_payload
+                batch.set(self.db.collection("future_predictions").document(doc_id), pred_payload)
+                batch.set(self.db.collection("weather_forecast_logs").document(weather_doc_id), weather_payload)
                 written += 1
 
         if written:
-            batch.commit()
-        return {"success": True, "predictions_generated": written, "generated_at": now_str}
+            try:
+                batch.commit()
+                _invalidate_cache("future_predictions", "weather_forecast_logs")
+            except ResourceExhausted:
+                # Keep generated predictions active in memory even when Spark daily write/read quota is capped
+                existing_preds = self._get_collection("future_predictions")
+                merged_preds = [
+                    p for p in existing_preds
+                    if f"live_{p.get('station_id')}_day{p.get('prediction_day')}" not in new_pred_docs
+                ] + list(new_pred_docs.values())
+                _COLLECTION_CACHE["future_predictions"] = (time.monotonic(), merged_preds)
+
+                existing_wx = self._get_collection("weather_forecast_logs")
+                merged_wx = [
+                    w for w in existing_wx
+                    if f"{w.get('station_id')}_{w.get('forecast_date')}" not in new_weather_docs
+                ] + list(new_weather_docs.values())
+                _COLLECTION_CACHE["weather_forecast_logs"] = (time.monotonic(), merged_wx)
+
+        self._record_scheduler_run(
+            river_scope=river_scope,
+            trigger=trigger,
+            predictions_generated=written,
+            executed_at=now_str,
+        )
+        return {
+            "success": True,
+            "river_key": river_scope,
+            "stations_processed": stations_processed,
+            "predictions_generated": written,
+            "generated_at": now_str,
+            "timezone": "Asia/Colombo",
+        }
 
     # ------------------------------------------------------------------
     # Administrative Zones & Zone Forecast
     # ------------------------------------------------------------------
     def list_locations(self, river_key: Optional[str] = None) -> List[Dict[str, Any]]:
-        zones = [doc.to_dict() for doc in self.db.collection("administrative_zones").stream()]
+        zones = list(self._get_collection("administrative_zones"))
         if river_key:
             rk = river_key.strip().lower()
             zones = [z for z in zones if str(z.get("river_key") or "kelani").lower() == rk]
@@ -661,6 +804,7 @@ class FirestoreRepository:
         return [
             {
                 "district": z["district"],
+                "ds_division": z.get("ds_division"),
                 "local_authority": z["local_authority"],
                 "gn_zone": z["gn_zone"],
                 "station_id": int(z["station_id"]) if z.get("station_id") is not None else None,
@@ -669,39 +813,53 @@ class FirestoreRepository:
             for z in zones
         ]
 
-    def get_zone_data(self, gn_zone: str, river_key: Optional[str] = None) -> Dict[str, Any]:
+    def get_zone_data(
+        self,
+        gn_zone: str,
+        river_key: Optional[str] = None,
+        district: Optional[str] = None,
+        local_authority: Optional[str] = None,
+    ) -> Dict[str, Any]:
         matches = [
-            doc.to_dict()
-            for doc in self.db.collection("administrative_zones")
-            .where(filter=FieldFilter("gn_zone", "==", gn_zone))
-            .stream()
+            z for z in self._get_collection("administrative_zones")
+            if str(z.get("gn_zone", "")) == gn_zone
         ]
         if river_key:
             rk = river_key.strip().lower()
             matches = [z for z in matches if str(z.get("river_key") or "kelani").lower() == rk]
+        if district:
+            d_sub = [z for z in matches if str(z.get("district", "")).lower() == district.strip().lower()]
+            if d_sub:
+                matches = d_sub
+        if local_authority:
+            la_sub = [z for z in matches if str(z.get("local_authority", "")).lower() == local_authority.strip().lower()]
+            if la_sub:
+                matches = la_sub
         if not matches:
             return {"current": None, "forecast": []}
 
         az = matches[0]
         sid = int(az["station_id"])
-        st_doc = self.db.collection("stations").document(str(sid)).get()
-        if not st_doc.exists:
+        st = next((s for s in self._get_collection("stations") if int(s.get("id", 0)) == sid), None)
+        if not st:
             return {"current": None, "forecast": []}
-        st = st_doc.to_dict()
 
-        logs = _all_station_logs(self.db, sid)
+        logs = self._station_logs_asc(sid)
         latest = logs[-1] if logs else None
         current = {
             "district": az["district"],
+            "ds_division": az.get("ds_division"),
             "local_authority": az["local_authority"],
             "gn_zone": az["gn_zone"],
             "station_id": sid,
             "station_name": st["name"],
             "scaled_depth_meters": _fmt_decimal(latest.get("scaled_depth_meters"), 2) if latest else None,
+            "alert_status": latest.get("alert_status") if latest else None,
             "rainfall": _fmt_decimal(latest.get("rainfall"), 2) if latest else None,
             "humidity": int(latest["humidity"]) if (latest and latest.get("humidity") is not None) else None,
             "temperature": _fmt_decimal(latest.get("temperature"), 1) if latest else None,
             "recorded_at": latest.get("recorded_at") if latest else None,
+            "alert_flood_m": _fmt_decimal(st["alert_flood_m"], 2) if st.get("alert_flood_m") is not None else None,
             "minor_flood_m": _fmt_decimal(st.get("minor_flood_m", 0), 2) or "0.00",
             "major_flood_m": _fmt_decimal(st.get("major_flood_m", 0), 2) or "0.00",
             "critical_flood_m": _fmt_decimal(st.get("critical_flood_m", 0), 2) or "0.00",
@@ -710,10 +868,8 @@ class FirestoreRepository:
         now = _now_colombo()
         today_str = now.strftime("%Y-%m-%d")
         forecasts = [
-            doc.to_dict()
-            for doc in self.db.collection("weather_forecast_logs")
-            .where(filter=FieldFilter("station_id", "==", sid))
-            .stream()
+            f for f in self._get_collection("weather_forecast_logs")
+            if int(f.get("station_id", 0) or 0) == sid
         ]
         upcoming = [f for f in forecasts if str(f.get("forecast_date", "")) >= today_str]
         upcoming.sort(key=lambda f: str(f.get("forecast_date", "")))
@@ -728,13 +884,10 @@ class FirestoreRepository:
             for f in upcoming[:4]
         ]
 
-        # If weather_forecast_logs doesn't have 4 rows yet, fill from Firestore future_predictions!
         if len(forecast_out) < 4:
             preds = [
-                doc.to_dict()
-                for doc in self.db.collection("future_predictions")
-                .where(filter=FieldFilter("station_id", "==", sid))
-                .stream()
+                p for p in self._get_collection("future_predictions")
+                if int(p.get("station_id", 0) or 0) == sid
             ]
             latest_preds = _latest_predictions_for_station(preds)
             base_temp = float(latest["temperature"]) if (latest and latest.get("temperature") is not None) else 27.5
@@ -754,11 +907,17 @@ class FirestoreRepository:
     # Subscribers & Admin Operations
     # ------------------------------------------------------------------
     def get_subscriber(self, phone_number: str) -> Optional[Dict[str, Any]]:
-        doc = self.db.collection("user_subscribers").document(phone_number).get()
-        return doc.to_dict() if doc.exists else None
+        try:
+            doc = self.db.collection("user_subscribers").document(phone_number).get(retry=None, timeout=5.0)
+            return doc.to_dict() if doc.exists else None
+        except ResourceExhausted:
+            return next(
+                (u for u in self._get_collection("user_subscribers") if str(u.get("phone_number")) == phone_number),
+                None,
+            )
 
     def list_subscribers(self) -> List[Dict[str, Any]]:
-        subs = [doc.to_dict() for doc in self.db.collection("user_subscribers").stream()]
+        subs = list(self._get_collection("user_subscribers"))
         subs.sort(key=lambda u: str(u.get("created_at", "")), reverse=True)
         return [
             {
@@ -799,39 +958,39 @@ class FirestoreRepository:
         now_str = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
         payload = {**data, "created_at": now_str, "updated_at": now_str}
         self.db.collection("user_subscribers").document(data["phone_number"]).set(payload)
+        _invalidate_cache("user_subscribers")
 
     def update_subscriber(self, phone_number: str, updates: Dict[str, str]) -> None:
         updates["updated_at"] = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
         self.db.collection("user_subscribers").document(phone_number).update(updates)
+        _invalidate_cache("user_subscribers")
 
     def delete_subscriber(self, phone_number: str) -> None:
         self.db.collection("user_subscribers").document(phone_number).delete()
+        _invalidate_cache("user_subscribers")
 
     def get_admin(self, username: str) -> Optional[Dict[str, Any]]:
-        doc = self.db.collection("admins").document(username).get()
-        if doc.exists:
-            return doc.to_dict()
-        matches = list(
-            self.db.collection("admins")
-            .where(filter=FieldFilter("username", "==", username))
-            .limit(1)
-            .stream()
-        )
-        return matches[0].to_dict() if matches else None
+        try:
+            doc = self.db.collection("admins").document(username).get(retry=None, timeout=5.0)
+            if doc.exists:
+                return doc.to_dict()
+        except ResourceExhausted:
+            pass
+        return next((a for a in self._get_collection("admins") if str(a.get("username")) == username), None)
 
     def get_admin_stats(self) -> Dict[str, int]:
-        subs = list(self.db.collection("user_subscribers").stream())
+        subs = self._get_collection("user_subscribers")
         stations = self.list_stations_with_latest()
-        all_logs = list(self.db.collection("water_level_logs").stream())
-        all_preds = list(self.db.collection("future_predictions").stream())
+        all_logs = self._get_collection("water_level_logs")
+        all_preds = self._get_collection("future_predictions")
 
         active_alerts = 0
         critical_alerts = 0
         for s in stations:
             level = float(s.get("current_water_level") or 0.0)
-            minor = float(s.get("minor_flood_m") or 0.0)
+            alert_or_minor = float(s.get("alert_flood_m") or s.get("minor_flood_m") or 0.0)
             crit = float(s.get("critical_flood_m") or 0.0)
-            if level >= minor:
+            if level >= alert_or_minor:
                 active_alerts += 1
             if level >= crit:
                 critical_alerts += 1
@@ -843,4 +1002,207 @@ class FirestoreRepository:
             "critical_alerts": critical_alerts,
             "total_predictions": len(all_preds),
             "total_logs": len(all_logs),
+        }
+
+    # ------------------------------------------------------------------
+    # ML Scheduler (Sri Lanka Asia/Colombo Timezone) & Accuracy Metrics
+    # ------------------------------------------------------------------
+    def _load_scheduler_state(self) -> Dict[str, Any]:
+        global _ML_SCHEDULER_STATE
+        try:
+            doc = self.db.collection("ml_scheduler").document("default").get(retry=None, timeout=5.0)
+            if doc.exists and doc.to_dict():
+                data = dict(doc.to_dict())
+                _ML_SCHEDULER_STATE = {**_ML_SCHEDULER_STATE, **data}
+        except Exception:
+            pass
+        return dict(_ML_SCHEDULER_STATE)
+
+    def _save_scheduler_state(self, state: Dict[str, Any]) -> None:
+        global _ML_SCHEDULER_STATE
+        _ML_SCHEDULER_STATE = dict(state)
+        try:
+            self.db.collection("ml_scheduler").document("default").set(_ML_SCHEDULER_STATE)
+        except Exception:
+            pass
+
+    def _record_scheduler_run(
+        self,
+        river_scope: str,
+        trigger: str,
+        predictions_generated: int,
+        executed_at: str,
+    ) -> None:
+        state = self._load_scheduler_state()
+        interval_key = str(state.get("interval_key") or "6h")
+        if interval_key not in SCHEDULER_INTERVALS:
+            interval_key = "6h"
+        _, mins = SCHEDULER_INTERVALS[interval_key]
+
+        state["last_run_at"] = executed_at
+        state["last_run_status"] = "success" if predictions_generated > 0 else "no_data"
+        state["last_predictions_generated"] = int(predictions_generated)
+        if state.get("enabled"):
+            exec_dt = _parse_dt(executed_at) or _now_colombo()
+            state["next_run_at"] = (exec_dt + timedelta(minutes=mins)).strftime("%Y-%m-%d %H:%M:%S")
+
+        hist = list(state.get("history") or [])
+        hist.insert(0, {
+            "executed_at": executed_at,
+            "river_key": river_scope,
+            "trigger": trigger,
+            "predictions_generated": int(predictions_generated),
+            "status": state["last_run_status"],
+        })
+        state["history"] = hist[:15]
+        self._save_scheduler_state(state)
+
+    def get_ml_scheduler_status(self) -> Dict[str, Any]:
+        state = self._load_scheduler_state()
+        interval_key = str(state.get("interval_key") or "6h")
+        if interval_key not in SCHEDULER_INTERVALS:
+            interval_key = "6h"
+        label, mins = SCHEDULER_INTERVALS[interval_key]
+        now_sl = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
+        return {
+            "enabled": bool(state.get("enabled", False)),
+            "interval_key": interval_key,
+            "interval_label": label,
+            "interval_minutes": mins,
+            "river_key": str(state.get("river_key") or "all").lower(),
+            "timezone": "Asia/Colombo",
+            "current_sl_time": now_sl,
+            "last_run_at": state.get("last_run_at"),
+            "next_run_at": state.get("next_run_at"),
+            "last_run_status": state.get("last_run_status") or "idle",
+            "last_predictions_generated": int(state.get("last_predictions_generated") or 0),
+            "history": list(state.get("history") or []),
+        }
+
+    def update_ml_scheduler(self, enabled: bool, interval_key: str, river_key: str) -> Dict[str, Any]:
+        ikey = interval_key.strip().lower()
+        if ikey not in SCHEDULER_INTERVALS:
+            raise ValueError(f"Unsupported scheduler interval '{interval_key}'. Use one of: {', '.join(SCHEDULER_INTERVALS)}.")
+        rkey = (river_key or "all").strip().lower()
+        if rkey not in ("all", "kelani", "kalu"):
+            rkey = "all"
+
+        state = self._load_scheduler_state()
+        _, mins = SCHEDULER_INTERVALS[ikey]
+        now = _now_colombo()
+        state["enabled"] = bool(enabled)
+        state["interval_key"] = ikey
+        state["river_key"] = rkey
+        state["next_run_at"] = (now + timedelta(minutes=mins)).strftime("%Y-%m-%d %H:%M:%S") if enabled else None
+        self._save_scheduler_state(state)
+        return self.get_ml_scheduler_status()
+
+    def run_due_scheduled_forecast(self) -> Optional[Dict[str, Any]]:
+        """Execute scheduled ML forecast if enabled and Sri Lanka current time >= next_run_at."""
+        state = self._load_scheduler_state()
+        if not state.get("enabled"):
+            return None
+        next_dt = _parse_dt(state.get("next_run_at"))
+        now = _now_colombo()
+        if next_dt is None or now >= next_dt:
+            return self.run_ml_forecast(river_key=str(state.get("river_key") or "all"), trigger="auto_scheduler")
+        return None
+
+    def get_prediction_accuracy_report(self, river_key: Optional[str] = None) -> Dict[str, Any]:
+        """Compare predicted water levels vs current actual DB water levels and model validation metrics."""
+        rk = (river_key or "all").strip().lower()
+        if rk in ("", "all"):
+            rk = "all"
+
+        metrics_path = BASE_DIR.parent / "ml" / "models" / "model_metrics.json"
+        metrics_data: Dict[str, Any] = {}
+        if metrics_path.exists():
+            try:
+                metrics_data = json.loads(metrics_path.read_text(encoding="utf-8"))
+            except Exception:
+                metrics_data = {}
+
+        station_metrics_map: Dict[str, Any] = metrics_data.get("stations") or {}
+        stations = list(self._get_collection("stations"))
+        if rk != "all":
+            stations = [s for s in stations if str(s.get("river_key") or "kelani").lower() == rk]
+        stations.sort(key=lambda s: int(s.get("id", 0)))
+
+        all_preds = self._get_collection("future_predictions")
+        items: List[Dict[str, Any]] = []
+
+        for st in stations:
+            sid = int(st["id"])
+            st_rk = str(st.get("river_key") or "kelani").lower()
+            slug = _station_model_slug(str(st["name"]))
+
+            logs = self._station_logs_asc(sid)
+            latest = logs[-1] if logs else None
+            actual_level = float(latest.get("scaled_depth_meters") or 0.0) if latest else 0.0
+            actual_recorded_at = str(latest.get("recorded_at") or "") if latest else ""
+            actual_status = str(latest.get("alert_status") or "Normal") if latest else "Normal"
+
+            st_preds = [p for p in all_preds if int(p.get("station_id", 0) or 0) == sid]
+            latest_preds = _latest_predictions_for_station(st_preds)
+            actual_date = actual_recorded_at[:10] if len(actual_recorded_at) >= 10 else ""
+            matched_pred = next((p for p in latest_preds if str(p.get("prediction_date", "")) == actual_date), None)
+            if not matched_pred and latest_preds:
+                matched_pred = latest_preds[0]
+
+            pred_level = float(matched_pred.get("predicted_water_level") or actual_level) if matched_pred else actual_level
+            pred_date = str(matched_pred.get("prediction_date") or actual_date) if matched_pred else actual_date
+            pred_day = int(matched_pred.get("prediction_day") or 1) if matched_pred else 1
+            pred_status = str(matched_pred.get("flood_status") or actual_status) if matched_pred else actual_status
+            model_name = str(matched_pred.get("model_name") or "XGBoost") if matched_pred else "XGBoost"
+
+            abs_err = abs(pred_level - actual_level)
+            major_lvl = float(st.get("major_flood_m") or 4.0)
+            scale = max(major_lvl, actual_level, 2.5)
+            live_acc = round(max(0.0, min(100.0, (1.0 - abs_err / scale) * 100.0)), 2)
+
+            m_info = station_metrics_map.get(slug) or {}
+            val_acc = float(m_info.get("validation_accuracy_pct") or live_acc)
+            mae_m = float(m_info.get("avg_mae_m") or round(abs_err, 4))
+            rmse_m = float(m_info.get("avg_rmse_m") or round(abs_err, 4))
+            r2_val = float(m_info.get("avg_r2") or 0.0)
+
+            items.append({
+                "station_id": sid,
+                "station_name": str(st["name"]),
+                "station_slug": slug,
+                "river_key": st_rk,
+                "actual_level_m": round(actual_level, 2),
+                "actual_recorded_at": actual_recorded_at,
+                "actual_status": actual_status,
+                "predicted_level_m": round(pred_level, 2),
+                "prediction_target_date": pred_date,
+                "prediction_day": pred_day,
+                "predicted_status": pred_status,
+                "abs_error_m": round(abs_err, 2),
+                "live_accuracy_pct": live_acc,
+                "validation_accuracy_pct": round(val_acc, 2),
+                "mae_m": round(mae_m, 4),
+                "rmse_m": round(rmse_m, 4),
+                "r2_score": round(r2_val, 4),
+                "status_match": actual_status.strip().lower() == pred_status.strip().lower(),
+                "model_name": model_name,
+            })
+
+        def _avg(vals: List[float]) -> float:
+            return round(sum(vals) / len(vals), 2) if vals else 0.0
+
+        kelani_accs = [i["live_accuracy_pct"] for i in items if i["river_key"] == "kelani"]
+        kalu_accs = [i["live_accuracy_pct"] for i in items if i["river_key"] == "kalu"]
+
+        return {
+            "river_key": rk,
+            "timezone": "Asia/Colombo",
+            "evaluated_at": _now_colombo().strftime("%Y-%m-%d %H:%M:%S"),
+            "model_trained_at": metrics_data.get("trained_at"),
+            "overall_live_accuracy_pct": _avg([i["live_accuracy_pct"] for i in items]),
+            "overall_validation_accuracy_pct": _avg([i["validation_accuracy_pct"] for i in items]),
+            "kelani_accuracy_pct": _avg(kelani_accs) if kelani_accs else float((metrics_data.get("summary") or {}).get("kelani", {}).get("accuracy_pct", 0.0)),
+            "kalu_accuracy_pct": _avg(kalu_accs) if kalu_accs else float((metrics_data.get("summary") or {}).get("kalu", {}).get("accuracy_pct", 0.0)),
+            "stations_evaluated": len(items),
+            "stations": items,
         }

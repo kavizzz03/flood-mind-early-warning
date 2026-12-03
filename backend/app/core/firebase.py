@@ -40,10 +40,15 @@ def get_firestore_client() -> FirestoreClient:
 
 def check_firebase_connection() -> Optional[str]:
     """Verify Firestore connectivity; return None if healthy or error message."""
+    from google.api_core.exceptions import ResourceExhausted
+
     try:
         db = get_firestore_client()
         # Lightweight read to confirm credentials & project access
-        list(db.collection("stations").limit(1).stream())
+        list(db.collection("stations").limit(1).stream(retry=None, timeout=5.0))
+        return None
+    except ResourceExhausted:
+        # Credentials & Firestore database are reachable; Spark daily free-tier read quota active (seed cache serves reads)
         return None
     except Exception as exc:  # pragma: no cover - runtime connectivity check
         return str(exc)

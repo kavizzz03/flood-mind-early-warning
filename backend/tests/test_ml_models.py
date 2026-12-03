@@ -1,5 +1,6 @@
-"""Tests verifying ML datasets and all 28 station-specific XGBoost .pkl models."""
+"""Tests verifying ML datasets, metrics, and all 48 station-day XGBoost .pkl models (Kelani + Kalu Ganga)."""
 
+import json
 import math
 from pathlib import Path
 import pytest
@@ -8,7 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = PROJECT_ROOT / "ml" / "models"
 DATASETS_DIR = PROJECT_ROOT / "ml" / "datasets"
 
-EXPECTED_STATIONS = [
+KELANI_STATIONS = [
     "nagalagam_street",
     "hanwella",
     "glencourse",
@@ -18,26 +19,54 @@ EXPECTED_STATIONS = [
     "norwood",
 ]
 
+KALU_STATIONS = [
+    "magura",
+    "kalawellawa",
+    "rathnapura",
+    "ellagawa",
+    "putupaula",
+]
+
+ALL_STATIONS = KELANI_STATIONS + KALU_STATIONS
+
 
 def test_ml_datasets_exist_and_non_empty() -> None:
-    for fname in ("kelani_ganga_raw.csv", "accurate_flood_dataset.csv", "river_data.csv", "forecast_input.json"):
+    for fname in (
+        "kelani_ganga_raw.csv",
+        "accurate_flood_dataset.csv",
+        "river_data.csv",
+        "kalu_river_data.csv",
+        "forecast_input.json",
+    ):
         fpath = DATASETS_DIR / fname
         assert fpath.exists(), f"Missing dataset file: {fpath}"
         assert fpath.stat().st_size > 0
 
 
-def test_all_28_station_day_models_exist() -> None:
-    for st in EXPECTED_STATIONS:
+def test_all_48_station_day_models_exist() -> None:
+    for st in ALL_STATIONS:
         for day in range(1, 5):
             mpath = MODELS_DIR / f"{st}_day{day}_model.pkl"
             assert mpath.exists(), f"Missing trained ML model: {mpath}"
 
 
-def test_xgboost_model_inference_produces_valid_prediction() -> None:
+def test_model_metrics_json_has_both_rivers_and_colombo_tz() -> None:
+    metrics_path = MODELS_DIR / "model_metrics.json"
+    assert metrics_path.exists(), f"Missing metrics file: {metrics_path}"
+    data = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert data["timezone"] == "Asia/Colombo"
+    assert data["total_models"] == 48
+    assert data["summary"]["kelani"]["stations"] == 7
+    assert data["summary"]["kalu"]["stations"] == 5
+    assert data["summary"]["overall"]["accuracy_pct"] >= 80.0
+
+
+@pytest.mark.parametrize("model_file", ["hanwella_day1_model.pkl", "magura_day1_model.pkl", "ellagawa_day4_model.pkl"])
+def test_xgboost_model_inference_produces_valid_prediction(model_file: str) -> None:
     joblib = pytest.importorskip("joblib")
     pd = pytest.importorskip("pandas")
 
-    model_path = MODELS_DIR / "hanwella_day1_model.pkl"
+    model_path = MODELS_DIR / model_file
     model = joblib.load(model_path)
 
     features = {

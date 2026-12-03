@@ -6,10 +6,11 @@ import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import type { StationInfo } from '@/lib/types';
 
-function status(level: number, minor: number, major: number, critical: number) {
+function status(level: number, alertLvl: number | null, minor: number, major: number, critical: number, rawStatus?: string | null) {
   if (level >= critical) return { text: '🚨 CRITICAL FLOOD', color: 'text-rose-400 bg-rose-950/60 border-rose-500', bar: 'bg-rose-500 animate-pulse' };
   if (level >= major) return { text: '🚨 MAJOR FLOOD', color: 'text-orange-400 bg-orange-950/60 border-orange-500', bar: 'bg-orange-500' };
   if (level >= minor) return { text: '⚠️ MINOR FLOOD', color: 'text-amber-400 bg-amber-950/60 border-amber-500', bar: 'bg-amber-500' };
+  if (alertLvl !== null && level >= alertLvl) return { text: `⚡ ${rawStatus || 'ALERT LEVEL'}`, color: 'text-yellow-300 bg-yellow-950/60 border-yellow-500', bar: 'bg-yellow-400 animate-pulse' };
   return { text: '✅ NORMAL LEVEL', color: 'text-emerald-400 bg-emerald-950/60 border-emerald-500', bar: 'bg-emerald-500' };
 }
 
@@ -43,8 +44,9 @@ function WaterMonitorContent() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 font-mono">
           {stations?.map((n) => {
             const level = parseFloat(n.current_water_level) || 0;
+            const alertLvl = n.alert_flood_m ? parseFloat(n.alert_flood_m) : null;
             const minor = parseFloat(n.minor_flood_m), major = parseFloat(n.major_flood_m), critical = parseFloat(n.critical_flood_m);
-            const st = status(level, minor, major, critical);
+            const st = status(level, alertLvl, minor, major, critical, n.alert_status);
             const pct = Math.min((level / critical) * 100, 100);
             return (
               <div key={n.id} className="bg-slate-900 border border-slate-800/80 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
@@ -52,7 +54,9 @@ function WaterMonitorContent() {
                   <div className="flex justify-between items-start gap-2">
                     <div>
                       <h4 className="text-sm font-black text-slate-200">{n.name}</h4>
-                      <p className="text-[10px] text-slate-500 mt-0.5">Limits (m): Mi:{minor.toFixed(2)} | Ma:{major.toFixed(2)} | Cr:{critical.toFixed(2)}</p>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        Limits (m): {alertLvl !== null ? `Al:${alertLvl.toFixed(2)} | ` : ''}Mi:{minor.toFixed(2)} | Ma:{major.toFixed(2)} | Cr:{critical.toFixed(2)}
+                      </p>
                     </div>
                     <span className={`text-[9px] px-2.5 py-1 rounded-md border font-black tracking-wider ${st.color}`}>{st.text}</span>
                   </div>

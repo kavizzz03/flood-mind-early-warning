@@ -3,23 +3,55 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import type { AdminProfile, AdminStats, Profile, RiverInfo, StationInfo, Zone } from '@/lib/types';
+import type {
+  AdminProfile,
+  AdminStats,
+  MLSchedulerStatus,
+  PredictionAccuracyReport,
+  Profile,
+  RiverInfo,
+  StationInfo,
+  Zone,
+} from '@/lib/types';
 import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
 import Footer from '@/components/Footer';
 
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
 
+const SCHEDULER_OPTIONS = [
+  { key: '1h', label: '1 Hour' },
+  { key: '2h', label: '2 Hours' },
+  { key: '4h', label: '4 Hours' },
+  { key: '6h', label: '6 Hours' },
+  { key: '1d', label: '1 Day' },
+  { key: '2d', label: '2 Days' },
+  { key: '1w', label: '1 Week' },
+] as const;
+
 export default function AdminPortalPage() {
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState('');
-  const [tab, setTab] = useState<'overview' | 'rivers' | 'subscribers' | 'broadcast'>('overview');
+  const [tab, setTab] = useState<'overview' | 'ml' | 'rivers' | 'subscribers' | 'broadcast'>('overview');
 
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [rivers, setRivers] = useState<RiverInfo[]>([]);
   const [stations, setStations] = useState<StationInfo[]>([]);
   const [subscribers, setSubscribers] = useState<Profile[]>([]);
   const [locations, setLocations] = useState<Zone[]>([]);
+  const [scheduler, setScheduler] = useState<MLSchedulerStatus | null>(null);
+  const [accuracyReport, setAccuracyReport] = useState<PredictionAccuracyReport | null>(null);
+  const [slClock, setSlClock] = useState('');
+
+  // ML Runner & Scheduler form state
+  const [mlRunRiver, setMlRunRiver] = useState('all');
+  const [mlRunning, setMlRunning] = useState(false);
+  const [schedEnabled, setSchedEnabled] = useState(false);
+  const [schedInterval, setSchedInterval] = useState('6h');
+  const [schedRiver, setSchedRiver] = useState('all');
+  const [schedSaving, setSchedSaving] = useState(false);
+  const [accRiverFilter, setAccRiverFilter] = useState('all');
+
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -47,18 +79,45 @@ export default function AdminPortalPage() {
   const [rvLon, setRvLon] = useState('79.9600');
 
   const refreshAdminData = useCallback(async () => {
-    const [st, rvs, sta, subs, locs] = await Promise.all([
+    const [st, rvs, sta, subs, locs, sched, acc] = await Promise.all([
       api.adminStats(),
       api.rivers(),
       api.stations(),
       api.adminSubscribers(),
       api.locations(),
+      api.adminGetScheduler(),
+      api.predictionAccuracy('all'),
     ]);
     setStats(st);
     setRivers(rvs);
     setStations(sta);
     setSubscribers(subs);
     setLocations(locs);
+    setScheduler(sched);
+    setSchedEnabled(sched.enabled);
+    setSchedInterval(sched.interval_key);
+    setSchedRiver(sched.river_key || 'all');
+    setAccuracyReport(acc);
+  }, []);
+
+  useEffect(() => {
+    const tick = () => {
+      setSlClock(
+        new Date().toLocaleString('en-CA', {
+          timeZone: 'Asia/Colombo',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        }),
+      );
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -251,7 +310,8 @@ export default function AdminPortalPage() {
               <span>FloodMind Command Center</span>
             </h1>
             <p className="text-[11px] font-mono text-slate-400">
-              Signed in as {admin.full_name} ({admin.username}) &bull; Firebase Firestore Live
+              Signed in as {admin.full_name} ({admin.username}) &bull; Firebase Firestore Live &bull; SLT (Asia/Colombo):{' '}
+              <span className="text-cyan-300">{slClock}</span>
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs font-mono">
@@ -281,8 +341,8 @@ export default function AdminPortalPage() {
               ['Stations', stats.total_stations, 'text-sky-400'],
               ['Active Alerts', stats.active_alerts, 'text-amber-400'],
               ['Critical Alerts', stats.critical_alerts, 'text-rose-400'],
-              ['Telemetry Logs', stats.total_logs, 'text-emerald-400'],
-              ['ML Forecasts', stats.total_predictions, 'text-indigo-400'],
+              ['ML Accuracy', accuracyReport ? `${accuracyReport.overall_live_accuracy_pct.toFixed(1)}%` : '--', 'text-emerald-400'],
+              ['Auto-Scheduler', scheduler?.enabled ? `ON (${scheduler.interval_key})` : 'PAUSED', scheduler?.enabled ? 'text-emerald-400' : 'text-slate-400'],
             ].map(([lbl, val, clr]) => (
               <div key={String(lbl)} className="bg-slate-900/70 border border-slate-800 p-4 rounded-2xl">
                 <div className="text-[10px] uppercase text-slate-400">{lbl}</div>
@@ -306,6 +366,7 @@ export default function AdminPortalPage() {
         <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3 text-xs font-bold">
           {[
             ['overview', 'Station Telemetry'],
+            ['ml', 'ML Forecast & Auto-Scheduler'],
             ['rivers', `Rivers Table (${rivers.length})`],
             ['subscribers', `Subscriber Directory (${subscribers.length})`],
             ['broadcast', 'Emergency Email Broadcast'],
@@ -322,6 +383,326 @@ export default function AdminPortalPage() {
             </button>
           ))}
         </div>
+
+        {/* Tab: ML Forecast Runner, Auto-Scheduler & Prediction vs Actual Accuracy */}
+        {tab === 'ml' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Manual River-Scoped ML Runner */}
+              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <i className="fas fa-robot text-cyan-400" />
+                      Run 4-Day XGBoost Flood Forecast
+                    </h3>
+                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                      Uses latest DB water levels &amp; Sri Lanka time (Asia/Colombo)
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                    48 Station-Day Models
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Select River Scope</label>
+                  <select
+                    value={mlRunRiver}
+                    onChange={(e) => setMlRunRiver(e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="all">All Rivers (Kelani River &amp; Kalu Ganga)</option>
+                    <option value="kelani">Kelani River (7 Gauging Stations)</option>
+                    <option value="kalu">Kalu Ganga (5 Gauging Stations)</option>
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={mlRunning}
+                  onClick={async () => {
+                    setMlRunning(true);
+                    setNotice(null);
+                    try {
+                      const res = await api.runPredictions(mlRunRiver);
+                      if (res.success) {
+                        setNotice({
+                          text: `ML Forecast complete (${res.river_key.toUpperCase()}): ${res.predictions_generated} predictions generated across ${res.stations_processed} stations at ${res.generated_at} (${res.timezone}).`,
+                          ok: true,
+                        });
+                        await refreshAdminData();
+                      } else {
+                        setNotice({ text: 'ML forecast failed to generate predictions.', ok: false });
+                      }
+                    } catch {
+                      setNotice({ text: 'Error triggering ML forecast on Python backend.', ok: false });
+                    } finally {
+                      setMlRunning(false);
+                    }
+                  }}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-xs font-black uppercase tracking-wider text-white cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  <i className={`fas ${mlRunning ? 'fa-spinner fa-spin' : 'fa-play'}`} />
+                  <span>{mlRunning ? 'Running XGBoost Pipeline...' : 'Run 4-Day Forecast Now'}</span>
+                </button>
+
+                {scheduler && scheduler.history.length > 0 && (
+                  <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                    <div className="text-[10px] font-mono uppercase text-slate-400">Recent Forecast Runs (SLT)</div>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {scheduler.history.slice(0, 5).map((h, idx) => (
+                        <div
+                          key={`${h.executed_at}-${idx}`}
+                          className="flex items-center justify-between text-[11px] font-mono bg-slate-950/60 border border-slate-800/70 px-3 py-1.5 rounded-lg"
+                        >
+                          <span className="text-slate-300">{h.executed_at}</span>
+                          <span className="text-cyan-300 uppercase">{h.river_key}</span>
+                          <span className="text-slate-400">{h.trigger}</span>
+                          <span className="text-emerald-400 font-bold">{h.predictions_generated} preds</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Automated Scheduler */}
+              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <i className="fas fa-clock text-amber-400" />
+                      Automated ML Model Scheduler
+                    </h3>
+                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                      Runs automatically in Sri Lanka Time (Asia/Colombo)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSchedEnabled((prev) => !prev)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold border cursor-pointer transition ${
+                      schedEnabled
+                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                        : 'bg-slate-800 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    {schedEnabled ? 'AUTO-RUN ENABLED' : 'AUTO-RUN PAUSED'}
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Scheduled River Basin</label>
+                  <select
+                    value={schedRiver}
+                    onChange={(e) => setSchedRiver(e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="all">All Rivers (Kelani &amp; Kalu Ganga)</option>
+                    <option value="kelani">Kelani River Only</option>
+                    <option value="kalu">Kalu Ganga Only</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Run Interval</label>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 font-mono">
+                    {SCHEDULER_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setSchedInterval(opt.key)}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition ${
+                          schedInterval === opt.key
+                            ? 'bg-cyan-600 border-cyan-400 text-white'
+                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-[11px] font-mono bg-slate-950/60 border border-slate-800/80 p-3 rounded-xl">
+                  <div>
+                    <div className="text-slate-500 uppercase text-[9px]">Last Executed (SLT)</div>
+                    <div className="text-slate-200 mt-0.5">{scheduler?.last_run_at || 'Not run yet'}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 uppercase text-[9px]">Next Scheduled Run (SLT)</div>
+                    <div className="text-cyan-300 mt-0.5">{scheduler?.next_run_at || 'Paused'}</div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={schedSaving}
+                  onClick={async () => {
+                    setSchedSaving(true);
+                    setNotice(null);
+                    try {
+                      const updated = await api.adminUpdateScheduler({
+                        enabled: schedEnabled,
+                        interval_key: schedInterval,
+                        river_key: schedRiver,
+                      });
+                      setScheduler(updated);
+                      setNotice({
+                        text: `Scheduler saved: ${updated.enabled ? 'ENABLED' : 'PAUSED'} (${updated.interval_label}, ${updated.river_key.toUpperCase()}) in ${updated.timezone}.`,
+                        ok: true,
+                      });
+                    } catch {
+                      setNotice({ text: 'Failed to update ML scheduler.', ok: false });
+                    } finally {
+                      setSchedSaving(false);
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold uppercase text-white cursor-pointer disabled:opacity-60"
+                >
+                  {schedSaving ? 'Saving Schedule...' : 'Save Automated Schedule'}
+                </button>
+              </div>
+            </div>
+
+            {/* Prediction vs Current Actual Water Level Accuracy */}
+            {accuracyReport && (
+              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <i className="fas fa-bullseye text-emerald-400" />
+                      Prediction vs Current Actual Water Level Accuracy
+                    </h3>
+                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                      Evaluated at {accuracyReport.evaluated_at} (Asia/Colombo) &bull; Models trained:{' '}
+                      {accuracyReport.model_trained_at || 'Latest'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                    {[
+                      ['all', 'All Rivers'],
+                      ['kelani', 'Kelani River'],
+                      ['kalu', 'Kalu Ganga'],
+                    ].map(([rk, lbl]) => (
+                      <button
+                        key={rk}
+                        type="button"
+                        onClick={() => setAccRiverFilter(rk)}
+                        className={`px-3 py-1.5 rounded-xl border cursor-pointer ${
+                          accRiverFilter === rk
+                            ? 'bg-cyan-600 border-cyan-400 text-white'
+                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono">
+                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
+                    <div className="text-[10px] text-slate-400 uppercase">Live Prediction Accuracy</div>
+                    <div className="text-2xl font-black text-emerald-400 mt-1">
+                      {accuracyReport.overall_live_accuracy_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
+                    <div className="text-[10px] text-slate-400 uppercase">Holdout Validation Accuracy</div>
+                    <div className="text-2xl font-black text-cyan-400 mt-1">
+                      {accuracyReport.overall_validation_accuracy_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
+                    <div className="text-[10px] text-slate-400 uppercase">Kelani Basin Accuracy</div>
+                    <div className="text-2xl font-black text-sky-400 mt-1">
+                      {accuracyReport.kelani_accuracy_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
+                    <div className="text-[10px] text-slate-400 uppercase">Kalu Ganga Accuracy</div>
+                    <div className="text-2xl font-black text-indigo-400 mt-1">
+                      {accuracyReport.kalu_accuracy_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs font-mono border-collapse min-w-[780px]">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-slate-400 text-[10px] uppercase">
+                        <th className="py-2.5 px-3">Station</th>
+                        <th className="py-2.5 px-3">River</th>
+                        <th className="py-2.5 px-3">Current Actual (DB)</th>
+                        <th className="py-2.5 px-3">ML Predicted</th>
+                        <th className="py-2.5 px-3">Variance (|Δ|)</th>
+                        <th className="py-2.5 px-3">Live Accuracy %</th>
+                        <th className="py-2.5 px-3">Model Validation %</th>
+                        <th className="py-2.5 px-3">Status Match</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {accuracyReport.stations
+                        .filter((s) => accRiverFilter === 'all' || s.river_key === accRiverFilter)
+                        .map((s) => (
+                          <tr key={s.station_id} className="hover:bg-slate-800/30">
+                            <td className="py-2.5 px-3 font-sans font-semibold text-white">
+                              <div>{s.station_name}</div>
+                              <div className="text-[10px] font-mono text-slate-500">
+                                DB Sync: {s.actual_recorded_at || 'N/A'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 uppercase text-cyan-300">{s.river_key}</td>
+                            <td className="py-2.5 px-3 font-bold text-white">{s.actual_level_m.toFixed(2)} m</td>
+                            <td className="py-2.5 px-3 font-bold text-cyan-300">
+                              {s.predicted_level_m.toFixed(2)} m
+                              <span className="text-[10px] text-slate-500 ml-1">(D+{s.prediction_day})</span>
+                            </td>
+                            <td className="py-2.5 px-3 text-amber-300">{s.abs_error_m.toFixed(2)} m</td>
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-2">
+                                <div className="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full ${
+                                      s.live_accuracy_pct >= 90
+                                        ? 'bg-emerald-400'
+                                        : s.live_accuracy_pct >= 75
+                                        ? 'bg-cyan-400'
+                                        : 'bg-amber-400'
+                                    }`}
+                                    style={{ width: `${Math.min(100, s.live_accuracy_pct)}%` }}
+                                  />
+                                </div>
+                                <span className="font-bold text-emerald-300">{s.live_accuracy_pct.toFixed(1)}%</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-300">
+                              {s.validation_accuracy_pct.toFixed(1)}%
+                              <span className="text-[10px] text-slate-500 ml-1">(MAE {s.mae_m.toFixed(2)}m)</span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] border ${
+                                  s.status_match
+                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                                    : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                }`}
+                              >
+                                {s.status_match ? `MATCH (${s.actual_status})` : `${s.actual_status} vs ${s.predicted_status}`}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Tab: Rivers Table */}
         {tab === 'rivers' && (
@@ -409,7 +790,7 @@ export default function AdminPortalPage() {
                 </div>
                 <div className="text-3xl font-black text-cyan-400">{parseFloat(s.current_water_level).toFixed(2)} m</div>
                 <div className="text-[11px] text-slate-400">
-                  Minor: {s.minor_flood_m}m | Major: {s.major_flood_m}m | Critical: {s.critical_flood_m}m
+                  {s.alert_flood_m ? `Alert: ${s.alert_flood_m}m | ` : ''}Minor: {s.minor_flood_m}m | Major: {s.major_flood_m}m | Critical: {s.critical_flood_m}m
                 </div>
                 <div className="text-[10px] text-slate-500">Last sync: {s.recorded_at || 'N/A'}</div>
               </div>
