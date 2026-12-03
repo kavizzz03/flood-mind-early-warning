@@ -15,6 +15,7 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-inter), 'Inter', sans-serif;
+  font-size: 16px;
 }
 
 /* Floating particles background */
@@ -83,7 +84,17 @@ body {
 .hero-bg {
   background: linear-gradient(135deg, rgba(15,23,42,0.85) 0%, rgba(15,23,42,0.92) 100%),
     url('https://newsarenaindia.com/_next/image?url=https%3A%2F%2Fimages.newsarenaindia.com%2Ffloodedjpg_1764426024098.jpg&w=828&q=75');
-  background-size: cover; background-position: center; background-attachment: fixed;
+  background-size: cover; background-position: center; background-attachment: scroll;
+}
+@media (min-width: 768px) {
+  .hero-bg { background-attachment: fixed; }
+}
+@media (max-width: 767px) {
+  .particles { display: none; }
+  .glass-panel, .glass-card-dark, .splash-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
 }
 .splash-card {
   background: rgba(30, 41, 59, 0.55); backdrop-filter: blur(16px) saturate(180%);
@@ -113,3 +124,22 @@ body {
 .gauge-bar { width: 20px; background: #1e293b; border-radius: 4px 4px 0 0; transition: height 1s ease; }
 .gauge-bar.fill { background: linear-gradient(180deg, #3b82f6, #14b8a6); border: 1px solid rgba(59,130,246,0.3); }
 @media (min-width: 768px) { .gauge-container { height: 160px; } .gauge-bar { width: 28px; } }
+
+.lazy-fade-in {
+  animation: lazyFadeIn 0.35s ease-out both;
+}
+@keyframes lazyFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .particles { display: none !important; }
+  .lazy-fade-in,
+  .animate-fadeIn,
+  .float-island,
+  .live-dot,
+  .modal-box {
+    animation: none !important;
+    transition: none !important;
+  }
+}

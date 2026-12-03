@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -21,7 +22,29 @@ def _stream_output(proc: subprocess.Popen, prefix: str) -> None:
         print(f"[{prefix}] {line}", end="", flush=True)
 
 
+def _ensure_port_free(host: str, port: int) -> bool:
+    """Return True if host:port can be bound; otherwise print a diagnostic message."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind((host, port))
+        return True
+    except OSError as exc:
+        print(f"[LAUNCHER] ERROR: Cannot bind {host}:{port} ({exc}).")
+        if os.name == "nt":
+            print(
+                "[LAUNCHER] A previous backend process may still be running, or Windows/Hyper-V reserved this port.\n"
+                f"           Check with: netstat -ano | findstr :{port}\n"
+                "           If a PID is listed, run: taskkill /F /PID <PID>"
+            )
+        return False
+    finally:
+        sock.close()
+
+
 def main() -> int:
+    if not _ensure_port_free("127.0.0.1", 8000):
+        return 1
+
     npm_bin = "npm.cmd" if os.name == "nt" else "npm"
 
     backend_cmd = [

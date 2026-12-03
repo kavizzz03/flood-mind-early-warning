@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
-from app.core.firebase import check_firebase_connection, get_firestore_client
+from app.core.firebase import check_firebase_connection, get_firestore_client, verify_google_id_token
 from app.core.postgres import check_postgres_connection
 from app.core.security import (
     create_admin_token,
@@ -169,9 +169,11 @@ def get_zone_data(
 @router.get("/station_history.php", response_model=List[HistoryPointOut], include_in_schema=False)
 def get_station_history(
     station_id: int = Query(default=0),
+    days: int = Query(default=7, ge=1, le=365),
+    end: Optional[str] = Query(default=None),
     repo: RepoType = Depends(get_repo),
 ) -> List[Dict[str, Any]]:
-    return repo.get_station_history(station_id, days=7)
+    return repo.get_station_history(station_id, days=days, end_before=end)
 
 
 @router.get("/analytics-series", response_model=AnalyticsSeriesOut)
@@ -276,6 +278,41 @@ def auth_action(
             "profile": repo.get_public_profile(target_phone),
         }
 
+    if action == "google_login":
+        if not body.google_id_token.strip():
+            return fail("Missing Google authentication token.")
+        try:
+            claims = verify_google_id_token(body.google_id_token.strip())
+        except Exception:
+            return fail("Google authentication failed: invalid or expired token.")
+
+        google_uid = str(claims.get("uid") or claims.get("sub") or "")
+        email = str(claims.get("email") or "").strip()
+        name = str(claims.get("name") or "").strip()
+
+        user = repo.get_subscriber_by_google_uid(google_uid) if hasattr(repo, "get_subscriber_by_google_uid") else None
+        if not user and email and hasattr(repo, "get_subscriber_by_email"):
+            user = repo.get_subscriber_by_email(email)
+            if user and google_uid:
+                repo.update_subscriber(user["phone_number"], {"google_uid": google_uid, "auth_provider": "google"})
+
+        if user:
+            _set_session_cookie(response, user["phone_number"])
+            return ok("Signed in with Google.", user["phone_number"])
+
+        return {
+            "success": False,
+            "type": "error",
+            "message": "Google account verified! Complete your phone number, address, and GN zone to finish registration.",
+            "profile": None,
+            "needs_registration": True,
+            "google_prefill": {
+                "full_name": name,
+                "email": email,
+                "google_uid": google_uid,
+            },
+        }
+
     if action == "register":
         phone = re.sub(r"\s+", "", body.phone_number.strip())
         name = body.full_name.strip()
@@ -286,16 +323,30 @@ def auth_action(
         gn = body.gn_zone.strip()
         password = body.password
 
+        google_uid = ""
+        auth_provider = "password"
+        if body.google_id_token.strip():
+            try:
+                claims = verify_google_id_token(body.google_id_token.strip())
+            except Exception:
+                return fail("Google authentication failed: invalid or expired token.")
+            google_uid = str(claims.get("uid") or claims.get("sub") or "")
+            email = email or str(claims.get("email") or "").strip()
+            name = name or str(claims.get("name") or "").strip()
+            auth_provider = "google"
+
         if not PHONE_REGEX.match(phone):
             return fail("Phone number invalid. Use format 947XXXXXXXX.")
-        if not all([name, email, district, authority, gn, password]):
+        if not all([name, email, district, authority, gn]):
             return fail("Missing required fields or location selection.")
+        if auth_provider == "password" and not password:
+            return fail("Password is required.")
         if repo.get_subscriber(phone):
             return fail("This phone number is already registered.")
 
-        repo.create_subscriber({
+        subscriber_payload: Dict[str, Any] = {
             "phone_number": phone,
-            "password_hash": hash_password(password),
+            "password_hash": hash_password(password) if password else "",
             "full_name": name,
             "email": email,
             "address": address,
@@ -303,7 +354,12 @@ def auth_action(
             "district": district,
             "local_authority": authority,
             "gn_zone": gn,
-        })
+            "auth_provider": auth_provider,
+        }
+        if google_uid:
+            subscriber_payload["google_uid"] = google_uid
+
+        repo.create_subscriber(subscriber_payload)
         _set_session_cookie(response, phone)
         return ok("Account registration complete. Early warning alerts are now active.", phone)
 

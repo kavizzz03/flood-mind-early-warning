@@ -46,7 +46,12 @@ export const api = {
     if (localAuthority) params.set('local_authority', localAuthority);
     return get<ZoneData>(`zone-data?${params.toString()}`);
   },
-  stationHistory: (id: number) => get<HistoryPoint[]>(`station-history?station_id=${id}`),
+  stationHistory: (id: number, opts?: { days?: number; end?: string }) => {
+    const params = new URLSearchParams({ station_id: String(id) });
+    if (opts?.days) params.set('days', String(opts.days));
+    if (opts?.end) params.set('end', opts.end);
+    return get<HistoryPoint[]>(`station-history?${params.toString()}`);
+  },
   stations: (river = '') => get<StationInfo[]>(river ? `stations?river=${encodeURIComponent(river)}` : 'stations'),
   analyticsSeries: (range: string, stationId: number | string) =>
     get<{ labels: string[]; values: number[] }>(`analytics-series?range=${range}&station_id=${stationId}`),
@@ -59,8 +64,10 @@ export const api = {
   predictionAccuracy: (river = '') =>
     get<PredictionAccuracyReport>(river ? `predictions/accuracy?river=${encodeURIComponent(river)}` : 'predictions/accuracy'),
   me: () => get<{ profile: Profile | null }>('auth'),
-  auth: (action: 'register' | 'login' | 'update' | 'delete' | 'logout', fields: Record<string, string> = {}) =>
-    send<AuthResult>('POST', 'auth', { action, ...fields }),
+  auth: (
+    action: 'register' | 'login' | 'google_login' | 'update' | 'delete' | 'logout',
+    fields: Record<string, string> = {}
+  ) => send<AuthResult>('POST', 'auth', { action, ...fields }),
 
   adminMe: () => get<{ admin: AdminProfile | null }>('admin/me'),
   adminCreateRiver: (payload: { key: string; name: string; name_si?: string; name_ta?: string; latitude?: number; longitude?: number }) =>

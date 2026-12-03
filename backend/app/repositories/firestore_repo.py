@@ -361,9 +361,26 @@ class FirestoreRepository:
             "forecast": forecast,
         }
 
-    def get_station_history(self, station_id: int, days: int = 7) -> List[Dict[str, Any]]:
+    def get_station_history(
+        self,
+        station_id: int,
+        days: int = 7,
+        end_before: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         logs_asc = self._station_logs_asc(station_id)
-        logs = _window_logs(logs_asc, timedelta(days=days))
+        if end_before:
+            end_dt = _parse_dt(end_before)
+            if end_dt is not None:
+                start_dt = end_dt - timedelta(days=days)
+                logs = [
+                    r
+                    for r in logs_asc
+                    if (dt := _parse_dt(r.get("recorded_at"))) is not None and start_dt <= dt < end_dt
+                ]
+            else:
+                logs = _window_logs(logs_asc, timedelta(days=days))
+        else:
+            logs = _window_logs(logs_asc, timedelta(days=days))
         return [
             {
                 "recorded_at": str(r.get("recorded_at", "")),
@@ -916,6 +933,28 @@ class FirestoreRepository:
                 None,
             )
 
+    def get_subscriber_by_google_uid(self, google_uid: str) -> Optional[Dict[str, Any]]:
+        if not google_uid:
+            return None
+        matches = list(
+            self.db.collection("user_subscribers")
+            .where(filter=FieldFilter("google_uid", "==", google_uid))
+            .limit(1)
+            .stream()
+        )
+        return matches[0].to_dict() if matches else None
+
+    def get_subscriber_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        if not email:
+            return None
+        matches = list(
+            self.db.collection("user_subscribers")
+            .where(filter=FieldFilter("email", "==", email))
+            .limit(1)
+            .stream()
+        )
+        return matches[0].to_dict() if matches else None
+
     def list_subscribers(self) -> List[Dict[str, Any]]:
         subs = list(self._get_collection("user_subscribers"))
         subs.sort(key=lambda u: str(u.get("created_at", "")), reverse=True)
@@ -929,6 +968,7 @@ class FirestoreRepository:
                 "district": str(u.get("district", "")),
                 "local_authority": str(u.get("local_authority", "")),
                 "gn_zone": str(u.get("gn_zone", "")),
+                "auth_provider": u.get("auth_provider"),
                 "created_at": str(u.get("created_at", "")),
                 "updated_at": str(u.get("updated_at", "")),
             }
@@ -950,17 +990,18 @@ class FirestoreRepository:
             "district": user["district"],
             "local_authority": user["local_authority"],
             "gn_zone": user["gn_zone"],
+            "auth_provider": user.get("auth_provider"),
             "created_at": user.get("created_at"),
             "updated_at": user.get("updated_at"),
         }
 
-    def create_subscriber(self, data: Dict[str, str]) -> None:
+    def create_subscriber(self, data: Dict[str, Any]) -> None:
         now_str = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
         payload = {**data, "created_at": now_str, "updated_at": now_str}
         self.db.collection("user_subscribers").document(data["phone_number"]).set(payload)
         _invalidate_cache("user_subscribers")
 
-    def update_subscriber(self, phone_number: str, updates: Dict[str, str]) -> None:
+    def update_subscriber(self, phone_number: str, updates: Dict[str, Any]) -> None:
         updates["updated_at"] = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
         self.db.collection("user_subscribers").document(phone_number).update(updates)
         _invalidate_cache("user_subscribers")

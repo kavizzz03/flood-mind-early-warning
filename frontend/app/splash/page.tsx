@@ -157,13 +157,14 @@ function SplashContent() {
   };
 
   return (
-    <main className="relative min-h-screen w-full overflow-hidden flex flex-col items-center justify-between px-4 sm:px-8 py-4 sm:py-6 text-white">
+    <main className="relative min-h-dvh w-full overflow-hidden flex flex-col items-center justify-between px-4 sm:px-8 py-4 sm:py-6 pb-[calc(1rem+env(safe-area-inset-bottom))] text-white">
       {/* Moonlit river night background (splash_bg.png) */}
       <Image
         src={splashBg}
         alt=""
         fill
         priority
+        sizes="100vw"
         className="object-cover object-center -z-20"
       />
       {/* Soft cyan center aura behind the floating 3D island */}
@@ -195,8 +196,8 @@ function SplashContent() {
       <section className="relative z-10 w-full max-w-6xl flex-1 flex flex-col md:flex-row items-center justify-center gap-4 my-1">
         {/* Left Card: Current Water Level */}
         <div
-          className="rounded-2xl p-5 w-full md:w-[255px] shrink-0 relative z-20"
-          style={{ ...glassCardStyle, transform: 'perspective(900px) rotateY(10deg)' }}
+          className="rounded-2xl p-5 w-full md:w-[255px] shrink-0 relative z-20 md:[transform:perspective(900px)_rotateY(10deg)]"
+          style={glassCardStyle}
         >
           <div className="flex items-start gap-3.5">
             <div className="flex flex-col items-center gap-2.5 pt-0.5">
@@ -228,8 +229,7 @@ function SplashContent() {
         {/* Center: 3D Floating River Basin (river_island.jpg) + Floating Badge */}
         <div className="relative flex-1 min-w-0 w-full flex flex-col items-center justify-center">
           <div
-            className="relative w-full max-w-[820px] float-island flex items-center justify-center"
-            style={{ height: 'clamp(300px, 54vh, 520px)' }}
+            className="relative w-full max-w-[820px] float-island flex items-center justify-center h-[240px] sm:h-[340px] md:h-[clamp(300px,54dvh,520px)]"
           >
             <Image
               src={riverIsland}
@@ -266,8 +266,8 @@ function SplashContent() {
 
         {/* Right Card: 24h Forecast */}
         <div
-          className="rounded-2xl p-5 w-full md:w-[255px] shrink-0 relative z-20"
-          style={{ ...glassCardStyle, transform: 'perspective(900px) rotateY(-10deg)' }}
+          className="rounded-2xl p-5 w-full md:w-[255px] shrink-0 relative z-20 md:[transform:perspective(900px)_rotateY(-10deg)]"
+          style={glassCardStyle}
         >
           <div className="flex items-start gap-3">
             <svg viewBox="0 0 48 44" width={42} height={38} className="shrink-0 drop-shadow-[0_0_12px_rgba(56,189,248,0.55)]" fill="none">
@@ -324,7 +324,7 @@ function SplashContent() {
           <button
             type="button"
             onClick={skip}
-            className="text-[11px] font-mono px-3 py-1 rounded-lg text-cyan-200/85 hover:text-white bg-cyan-400/10 hover:bg-cyan-400/20 border border-cyan-400/30 transition cursor-pointer"
+            className="text-xs font-mono px-4 min-h-[44px] rounded-xl text-cyan-200/85 hover:text-white bg-cyan-400/10 hover:bg-cyan-400/20 border border-cyan-400/30 transition cursor-pointer"
           >
             Skip →
           </button>

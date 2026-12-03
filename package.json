@@ -10,6 +10,8 @@
     "dev:backend": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir backend",
     "dev:frontend": "npm --prefix frontend run dev",
     "migrate:firestore": "python backend/scripts/migrate_mysql_to_firebase.py",
+    "emulators": "npx --yes firebase-tools@latest emulators:start --only firestore --project demo-floodmind --import .emulator-data --export-on-exit .emulator-data",
+    "seed:emulator": "python backend/scripts/seed_firestore_emulator.py",
     "test": "python -m pytest backend/tests -v && node --test frontend/tests/alert_and_zone.test.mjs",
     "test:backend": "python -m pytest backend/tests -v",
     "test:frontend": "node --test frontend/tests/alert_and_zone.test.mjs"

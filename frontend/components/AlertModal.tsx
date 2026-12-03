@@ -20,19 +20,19 @@ export function evaluateAlert(c: Current): FloodAlert | null {
   const station = c.station_name || 'Unknown Station';
 
   if (level >= critical) return {
-    title: '🚨 CRITICAL FLOOD WARNING',
-    message: `Water level at ${station} has exceeded the CRITICAL threshold (${critical.toFixed(2)} m). Immediate life‑threatening danger.`,
+    title: 'CRITICAL FLOOD WARNING',
+    message: `Water level at ${station} has exceeded the CRITICAL threshold (${critical.toFixed(2)} m). Immediate life-threatening danger.`,
     action: 'Evacuate to higher ground immediately. Do not attempt to cross flooded roads. Seek shelter on upper floors.',
   };
   if (level >= major) return {
-    title: '⚠️ MAJOR FLOOD ALERT',
+    title: 'MAJOR FLOOD ALERT',
     message: `Water level at ${station} has surpassed the MAJOR threshold (${major.toFixed(2)} m). Significant flooding expected.`,
     action: 'Prepare for evacuation. Move valuables to higher levels. Monitor official updates.',
   };
   if (level >= minor) return {
-    title: 'ℹ️ MINOR FLOOD ADVISORY',
-    message: `Water level at ${station} has crossed the MINOR flood threshold (${minor.toFixed(2)} m). Caution advised.`,
-    action: 'Stay alert for further rise. Avoid low‑lying areas. Keep emergency kit ready.',
+    title: 'MINOR FLOOD ADVISORY',
+    message: `Water level at ${station} is approaching the MINOR threshold (${minor.toFixed(2)} m). Caution advised.`,
+    action: 'Stay alert for further rise. Avoid low-lying areas. Keep emergency kit ready.',
   };
   if (level >= alertLvl) return {
     title: '⚡ FLOOD ALERT — RISING WATER LEVEL',
@@ -44,28 +44,48 @@ export function evaluateAlert(c: Current): FloodAlert | null {
 
 export default function AlertModal({ alert, onClose }: { alert: FloodAlert; onClose: () => void }) {
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true">
-      <div className="modal-box">
+    <div
+      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg max-h-[100dvh] sm:max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white border border-[#E5989B] shadow-2xl p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-[#111827] animate-fadeIn">
         <div className="flex items-start gap-4">
-          <div className="text-4xl"><i className="fas fa-exclamation-triangle text-rose-400" /></div>
-          <div className="flex-1">
-            <h3 className="text-xl font-bold text-rose-400">{alert.title}</h3>
-            <p className="text-sm text-slate-300 mt-1 leading-relaxed">{alert.message}</p>
-            <div className="mt-3 bg-slate-900/60 p-3 rounded-xl border border-slate-700 text-xs text-slate-200">
-              <strong>Recommended Actions:</strong><br />
+          <div className="w-11 h-11 rounded-xl bg-[#FDF2F2] border border-[#E5989B] flex items-center justify-center shrink-0 text-xl text-[#C82333]">
+            <i className="fas fa-exclamation-triangle" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="text-lg font-extrabold text-[#991B1B]">{alert.title}</h3>
+            <p className="text-sm text-[#374151] mt-1 leading-relaxed">{alert.message}</p>
+            <div className="mt-3 bg-[#FAF8F4] p-3.5 rounded-xl border border-[#E6E1D6] text-xs text-[#374151] leading-relaxed">
+              <strong className="text-[#111827]">Recommended Actions:</strong><br />
               <span>{alert.action}</span>
             </div>
             <div className="mt-4 space-y-1.5">
-              <p className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Emergency Contacts</p>
+              <p className="text-[10px] font-mono uppercase tracking-wider text-[#6B7280]">Emergency Contacts</p>
               <div className="flex flex-wrap gap-2">
-                <span className="contact-badge text-emerald-400 border-emerald-800"><i className="fas fa-phone-alt" /> Suwasariya 1990</span>
-                <span className="contact-badge text-blue-400 border-blue-800"><i className="fas fa-phone-alt" /> DMC 117</span>
-                <span className="contact-badge text-amber-400 border-amber-800"><i className="fas fa-phone-alt" /> Police 119</span>
-                <span className="contact-badge text-red-400 border-red-800"><i className="fas fa-phone-alt" /> Fire 110</span>
+                <a href="tel:1990" className="px-2.5 py-1 rounded-full bg-[#F0F7F4] border border-[#B7DEC9] text-[#14532D] font-mono text-xs font-semibold inline-flex items-center gap-1.5">
+                  <i className="fas fa-phone-alt" /> Suwasariya 1990
+                </a>
+                <a href="tel:117" className="px-2.5 py-1 rounded-full bg-[#FDF2F2] border border-[#E5989B] text-[#991B1B] font-mono text-xs font-semibold inline-flex items-center gap-1.5">
+                  <i className="fas fa-phone-alt" /> DMC 117
+                </a>
+                <a href="tel:119" className="px-2.5 py-1 rounded-full bg-[#F5F2EB] border border-[#DDD7C9] text-[#111827] font-mono text-xs font-semibold inline-flex items-center gap-1.5">
+                  <i className="fas fa-phone-alt" /> Police 119
+                </a>
+                <a href="tel:110" className="px-2.5 py-1 rounded-full bg-[#FFFBEB] border border-[#FCD34D] text-[#92400E] font-mono text-xs font-semibold inline-flex items-center gap-1.5">
+                  <i className="fas fa-phone-alt" /> Fire 110
+                </a>
               </div>
-              <p className="text-[9px] text-slate-500 mt-2">For additional support, contact your local Disaster Management Unit.</p>
             </div>
-            <button onClick={onClose} className="mt-4 w-full bg-slate-800 hover:bg-slate-700 text-xs font-bold py-2.5 rounded-xl border border-slate-700 text-slate-300 transition-all cursor-pointer tracking-wider uppercase">
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-5 w-full bg-[#0E5A64] hover:bg-[#0B4A53] text-xs font-bold py-2.5 rounded-xl text-white transition-all cursor-pointer tracking-wider uppercase"
+            >
               <i className="fas fa-check-circle mr-1" /> Acknowledge &amp; Close
             </button>
           </div>
