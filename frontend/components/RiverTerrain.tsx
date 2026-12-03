@@ -122,7 +122,7 @@ export default function RiverTerrain() {
     if (!mount) return;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -372,7 +372,12 @@ export default function RiverTerrain() {
 
     const clock = new THREE.Clock();
     let raf = 0;
+    let inView = true;
     const animate = () => {
+      if (!inView) {
+        raf = 0;
+        return;
+      }
       const t = clock.getElapsedTime();
       riverMat.uniforms.uTime.value = t;
       waterfallMat.uniforms.uTime.value = t;
@@ -388,10 +393,19 @@ export default function RiverTerrain() {
       renderer.render(scene, camera);
       raf = requestAnimationFrame(animate);
     };
+    const io = new IntersectionObserver(
+      (entries) => {
+        inView = entries.some((entry) => entry.isIntersecting);
+        if (inView && !raf) animate();
+      },
+      { threshold: 0.01 }
+    );
+    io.observe(mount);
     animate();
 
     return () => {
       cancelAnimationFrame(raf);
+      io.disconnect();
       ro.disconnect();
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -407,5 +421,5 @@ export default function RiverTerrain() {
     };
   }, []);
 
-  return <div ref={mountRef} className="w-full h-full" aria-label="3D Sri Lankan river basin visualization" />;
+  return <div ref={mountRef} className="w-full h-full overflow-hidden hidden md:block" aria-label="3D Sri Lankan river basin visualization" />;
 }

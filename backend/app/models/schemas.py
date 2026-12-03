@@ -1,6 +1,6 @@
 """Pydantic response and request models aligned with frontend/lib/types.ts."""
 
-from typing import List, Optional, Union
+from typing import Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 
 
@@ -104,6 +104,7 @@ class ProfileOut(BaseModel):
     district: str
     local_authority: str
     gn_zone: str
+    auth_provider: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 
@@ -113,6 +114,8 @@ class AuthResultOut(BaseModel):
     type: str
     message: str
     profile: Optional[ProfileOut] = None
+    needs_registration: bool = False
+    google_prefill: Optional[Dict[str, str]] = None
 
 
 class AuthMeOut(BaseModel):
@@ -130,6 +133,7 @@ class AuthActionIn(BaseModel):
     district: str = ""
     local_authority: str = ""
     gn_zone: str = ""
+    google_id_token: str = ""
 
 
 class LandingCurrentOut(BaseModel):

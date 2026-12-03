@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { KELANI_ZONES } from '@/lib/kelaniZones';
 import type {
   AdminProfile,
   AdminStats,
@@ -84,7 +85,7 @@ export default function AdminPortalPage() {
       api.rivers(),
       api.stations(),
       api.adminSubscribers(),
-      api.locations(),
+      api.locations().catch(() => KELANI_ZONES),
       api.adminGetScheduler(),
       api.predictionAccuracy('all'),
     ]);
@@ -92,7 +93,7 @@ export default function AdminPortalPage() {
     setRivers(rvs);
     setStations(sta);
     setSubscribers(subs);
-    setLocations(locs);
+    setLocations(locs.length > 0 ? locs : KELANI_ZONES);
     setScheduler(sched);
     setSchedEnabled(sched.enabled);
     setSchedInterval(sched.interval_key);
@@ -231,7 +232,7 @@ export default function AdminPortalPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#090d16] text-slate-300 flex items-center justify-center font-mono text-xs">
+      <div className="min-h-dvh bg-[#090d16] text-slate-300 flex items-center justify-center font-mono text-xs">
         Checking administrator session...
       </div>
     );
@@ -239,14 +240,14 @@ export default function AdminPortalPage() {
 
   if (!admin) {
     return (
-      <main className="min-h-screen bg-[#090d16] text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-slate-900/80 border border-cyan-500/30 p-7 shadow-2xl space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-mono uppercase tracking-widest text-cyan-400">FloodMind Sri Lanka EWS</span>
-              <h1 className="text-2xl font-black mt-0.5">Admin Command Center</h1>
+      <main className="min-h-dvh bg-[#090d16] text-white flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-slate-900/80 border border-cyan-500/30 p-5 sm:p-7 shadow-2xl space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-xs font-mono uppercase tracking-widest text-cyan-400">FloodMind Sri Lanka EWS</span>
+              <h1 className="text-xl sm:text-2xl font-black mt-0.5">Admin Command Center</h1>
             </div>
-            <Link href="/dashboard" className="text-xs text-slate-400 hover:text-cyan-300 font-mono">
+            <Link href="/dashboard" className="text-xs text-slate-400 hover:text-cyan-300 font-mono min-h-[44px] flex items-center shrink-0">
               ← Dashboard
             </Link>
           </div>
@@ -264,7 +265,7 @@ export default function AdminPortalPage() {
                 name="username"
                 defaultValue="admin"
                 required
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-cyan-400"
               />
             </div>
             <div>
@@ -274,10 +275,10 @@ export default function AdminPortalPage() {
                 type="password"
                 required
                 placeholder="••••••••"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-cyan-400"
               />
             </div>
-            <button className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-xs font-black uppercase tracking-wider cursor-pointer">
+            <button className="w-full min-h-[44px] py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-xs font-black uppercase tracking-wider cursor-pointer">
               Authenticate Command Session
             </button>
           </form>
@@ -298,14 +299,14 @@ export default function AdminPortalPage() {
   });
 
   const districts = Array.from(new Set(locations.map((l) => l.district))).sort();
-  const inputCls = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-cyan-400';
+  const inputCls = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-3 min-h-[44px] py-2 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-cyan-400';
 
   return (
-    <div className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col">
-      <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
+    <div className="min-h-dvh bg-[#090d16] text-slate-100 flex flex-col overflow-x-hidden">
+      <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md sticky top-0 z-40 pt-[env(safe-area-inset-top)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-black tracking-tight text-white flex items-center gap-2">
               <i className="fas fa-shield-halved text-cyan-400" />
               <span>FloodMind Command Center</span>
             </h1>
@@ -314,17 +315,17 @@ export default function AdminPortalPage() {
               <span className="text-cyan-300">{slClock}</span>
             </p>
           </div>
-          <div className="flex items-center gap-3 text-xs font-mono">
-            <Link href="/predictions" className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-cyan-300">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-mono">
+            <Link href="/predictions" className="px-3.5 min-h-[44px] flex items-center rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-cyan-300">
               ML Predictions
             </Link>
-            <Link href="/dashboard" className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-200">
+            <Link href="/dashboard" className="px-3.5 min-h-[44px] flex items-center rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-200">
               Public Dashboard
             </Link>
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3.5 py-2 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 hover:bg-rose-950 cursor-pointer"
+              className="px-3.5 min-h-[44px] rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 hover:bg-rose-950 cursor-pointer"
             >
               Sign Out
             </button>
@@ -332,10 +333,10 @@ export default function AdminPortalPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl w-full mx-auto px-6 py-6 space-y-6 flex-1">
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 flex-1">
         {/* KPI Row */}
         {stats && (
-          <div className="grid grid-cols-2 md:grid-cols-6 gap-4 font-mono">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 font-mono">
             {[
               ['Subscribers', stats.total_subscribers, 'text-cyan-400'],
               ['Stations', stats.total_stations, 'text-sky-400'],
@@ -354,9 +355,8 @@ export default function AdminPortalPage() {
 
         {notice && (
           <div
-            className={`p-3.5 rounded-xl border text-xs font-mono ${
-              notice.ok ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-rose-950/50 border-rose-500/40 text-rose-300'
-            }`}
+            className={`p-3.5 rounded-xl border text-xs font-mono ${notice.ok ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-rose-950/50 border-rose-500/40 text-rose-300'
+              }`}
           >
             {notice.text}
           </div>
@@ -375,9 +375,8 @@ export default function AdminPortalPage() {
               key={key}
               type="button"
               onClick={() => setTab(key as typeof tab)}
-              className={`px-4 py-2 rounded-xl cursor-pointer transition ${
-                tab === key ? 'bg-cyan-600 text-white' : 'bg-slate-900 text-slate-400 hover:text-white'
-              }`}
+              className={`px-4 py-2 rounded-xl cursor-pointer transition ${tab === key ? 'bg-cyan-600 text-white' : 'bg-slate-900 text-slate-400 hover:text-white'
+                }`}
             >
               {label}
             </button>
@@ -839,14 +838,40 @@ export default function AdminPortalPage() {
               </button>
             </form>
 
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4 overflow-x-auto">
+            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 overflow-x-auto">
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by name, phone, email, or GN zone..."
                 className={inputCls}
               />
-              <table className="w-full text-left text-xs font-mono border-collapse min-w-[640px]">
+
+              {/* Mobile stacked subscriber cards */}
+              <div className="md:hidden space-y-3">
+                {filteredSubs.map((u) => (
+                  <div key={u.phone_number} className="rounded-xl bg-slate-950/80 border border-slate-800 p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white break-words">{u.full_name}</div>
+                        <div className="font-mono text-cyan-300">+{u.phone_number}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button type="button" onClick={() => startEdit(u)} className="px-3 min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 text-cyan-400 cursor-pointer">
+                          Edit
+                        </button>
+                        <button type="button" onClick={() => removeSubscriber(u.phone_number)} className="px-3 min-h-[44px] rounded-lg bg-rose-950/50 border border-rose-500/40 text-rose-400 cursor-pointer">
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-slate-400 break-all">{u.email}</div>
+                    <div className="text-slate-300 break-words">{u.district} &bull; {u.gn_zone}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop subscriber table */}
+              <table className="hidden md:table w-full text-left text-xs font-mono border-collapse min-w-[640px]">
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-400 text-[10px] uppercase">
                     <th className="py-2.5 px-3">Phone</th>
@@ -914,7 +939,7 @@ export default function AdminPortalPage() {
             </div>
             <button
               disabled={sending}
-              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 text-white text-xs font-bold uppercase cursor-pointer disabled:opacity-60"
+              className="w-full sm:w-auto px-6 min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 text-white text-xs font-bold uppercase cursor-pointer disabled:opacity-60"
             >
               {sending ? 'Dispatching...' : 'Send Broadcast Alert'}
             </button>
@@ -922,7 +947,7 @@ export default function AdminPortalPage() {
         )}
       </main>
 
-      <Footer label="FloodMind Administrative Command Subsystem" />
+      <Footer variant="dark" />
     </div>
   );
 }

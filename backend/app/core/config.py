@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     firebase_database_id: str = "default"
     firebase_database_url: str = ""
 
+    # Local development only: route Firestore (not Auth) to the Firebase Emulator.
+    use_firestore_emulator: bool = False
+    firestore_emulator_host: str = "127.0.0.1:8080"
+
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
     smtp_user: str = ""

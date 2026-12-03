@@ -142,7 +142,12 @@ class PostgresRepository:
             "forecast": forecast,
         }
 
-    def get_station_history(self, station_id: int, days: int = 7) -> List[Dict[str, Any]]:
+    def get_station_history(
+        self,
+        station_id: int,
+        days: int = 7,
+        end_before: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         since = _now_colombo() - timedelta(days=days)
         with get_pg_conn() as conn, conn.cursor() as cur:
             cur.execute(

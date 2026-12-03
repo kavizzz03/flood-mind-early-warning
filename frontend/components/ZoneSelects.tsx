@@ -20,7 +20,7 @@ interface Props {
 export default function ZoneSelects({
   locations, value, onChange, required, disabled,
   placeholders = ['Select District', 'Select Local Authority', 'Select GN Zone'],
-  selectClass = 'w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-300 focus:outline-none',
+  selectClass = 'w-full bg-slate-900 border border-slate-800 rounded-lg px-3 min-h-[48px] h-12 text-base sm:text-xs text-slate-300 focus:outline-none',
 }: Props) {
   const districts = uniq(locations.map((l) => l.district));
   const authorities = uniq(locations.filter((l) => l.district === value.district).map((l) => l.local_authority));

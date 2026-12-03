@@ -71,12 +71,15 @@ export interface HistoryPoint { recorded_at: string; scaled_depth_meters: string
 export interface Profile {
   phone_number: string; full_name: string; email: string; address: string;
   district: string; local_authority: string; gn_zone: string;
+  auth_provider?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
 
 export interface AuthResult {
   success: boolean; type: 'success' | 'error'; message: string; profile: Profile | null;
+  needs_registration?: boolean;
+  google_prefill?: { full_name?: string; email?: string; google_uid?: string } | null;
 }
 
 export interface LandingData {

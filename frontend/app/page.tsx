@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { api } from '@/lib/api';
+import { useLanguage } from '@/components/LanguageContext';
 import type { RiverInfo } from '@/lib/types';
 import homeBg from '@/image/home_bg.webp';
 import floodMindLogo from '@/image/FloodMind  logo.png';
@@ -43,7 +44,7 @@ const COPY: Record<Lang, {
 
 export default function HomePage() {
   const router = useRouter();
-  const [lang, setLang] = useState<Lang>('en');
+  const { lang, setLang } = useLanguage();
   const [rivers, setRivers] = useState<RiverInfo[]>([]);
   const [river, setRiver] = useState('');
   const [showError, setShowError] = useState(false);
@@ -84,13 +85,14 @@ export default function HomePage() {
   };
 
   return (
-    <main className="relative min-h-screen w-full overflow-hidden flex items-center justify-center px-4 py-10">
+    <main className="relative min-h-dvh w-full overflow-hidden flex items-center justify-center px-4 py-10">
       {/* Full-screen river background */}
       <Image
         src={homeBg}
         alt="Sri Lanka River Basin"
         fill
         priority
+        sizes="100vw"
         className="object-cover object-center -z-20"
       />
       {/* Subtle bright-sky top wash so dark navy typography remains crisp */}
@@ -108,6 +110,7 @@ export default function HomePage() {
           src={sriLankaMap}
           alt="Sri Lanka River Map"
           priority
+          sizes="(max-width: 1280px) 210px, 250px"
           className="w-full h-auto object-contain"
         />
       </div>
@@ -115,43 +118,44 @@ export default function HomePage() {
       {/* Main Centered Hero Stack */}
       <div className="relative z-10 w-full max-w-2xl flex flex-col items-center text-center">
         {/* Brand Logo */}
-        <div className="flex items-center justify-center">
+        <div className="flex items-center justify-center w-full">
           <Image
             src={floodMindLogo}
             alt="FloodMind"
             priority
-            className="w-[270px] sm:w-[390px] h-auto object-contain drop-shadow-[0_6px_18px_rgba(12,35,77,0.22)]"
+            sizes="(max-width: 640px) 260px, 390px"
+            className="w-[260px] sm:w-[390px] max-w-full h-auto object-contain drop-shadow-[0_6px_18px_rgba(12,35,77,0.22)]"
           />
         </div>
 
         {/* Subtitle Pill */}
-        <div className="mt-3 px-6 py-2 rounded-full bg-white/88 backdrop-blur-md shadow-[0_6px_24px_rgba(15,23,42,0.12)] border border-white/80">
-          <p className="text-xs sm:text-base font-bold text-[#0c234d] tracking-tight">
+        <div className="mt-3 px-4 sm:px-6 py-2 rounded-2xl sm:rounded-full bg-white/88 backdrop-blur-md shadow-[0_6px_24px_rgba(15,23,42,0.12)] border border-white/80 max-w-full">
+          <p className="text-sm sm:text-base font-bold text-[#0c234d] tracking-tight break-words">
             {t.subtitle}
           </p>
         </div>
 
         {/* Trilingual Tagline */}
-        <div className="mt-5 space-y-1.5">
-          <p className="text-2xl sm:text-3xl font-extrabold text-[#0c234d] drop-shadow-[0_2px_12px_rgba(255,255,255,0.95)] leading-snug">
+        <div className="mt-5 space-y-1.5 w-full">
+          <p className="text-xl sm:text-3xl font-extrabold text-[#0c234d] drop-shadow-[0_2px_12px_rgba(255,255,255,0.95)] leading-snug break-words">
             අවදානමට පෙර සූදානම් වෙමු
           </p>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#0c234d] drop-shadow-[0_2px_12px_rgba(255,255,255,0.95)] leading-snug">
+          <p className="text-lg sm:text-2xl font-extrabold text-[#0c234d] drop-shadow-[0_2px_12px_rgba(255,255,255,0.95)] leading-snug break-words">
             ஆபத்துக்கு முன் தயாராகுவோம்
           </p>
           <div className="pt-1 flex justify-center">
-            <span className="inline-block px-6 py-1.5 rounded-full bg-white/88 backdrop-blur-md text-base sm:text-xl font-extrabold text-[#0c234d] shadow-sm border border-white/80">
+            <span className="inline-block px-5 sm:px-6 py-1.5 rounded-2xl sm:rounded-full bg-white/88 backdrop-blur-md text-base sm:text-xl font-extrabold text-[#0c234d] shadow-sm border border-white/80 break-words max-w-full">
               {t.taglinePill}
             </span>
           </div>
         </div>
 
         {/* Language Selector Pills */}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={() => setLang('en')}
-            className={`px-5 py-2 rounded-full text-sm font-bold transition-all cursor-pointer flex items-center gap-2 shadow-md ${
+            className={`px-4 sm:px-5 min-h-[44px] rounded-full text-sm font-bold transition-all cursor-pointer flex items-center gap-2 shadow-md ${
               lang === 'en'
                 ? 'bg-[#0b76ef] text-white border border-[#0b76ef] shadow-blue-500/30'
                 : 'bg-white/95 text-[#0c234d] border border-sky-400/70 hover:bg-sky-50'
@@ -163,7 +167,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setLang('si')}
-            className={`px-6 py-2 rounded-full text-sm font-bold transition-all cursor-pointer shadow-md ${
+            className={`px-5 sm:px-6 min-h-[44px] rounded-full text-sm font-bold transition-all cursor-pointer shadow-md ${
               lang === 'si'
                 ? 'bg-[#0b76ef] text-white border border-[#0b76ef] shadow-blue-500/30'
                 : 'bg-white/95 text-[#0c234d] border border-sky-400/70 hover:bg-sky-50'
@@ -174,7 +178,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setLang('ta')}
-            className={`px-6 py-2 rounded-full text-sm font-bold transition-all cursor-pointer shadow-md ${
+            className={`px-5 sm:px-6 min-h-[44px] rounded-full text-sm font-bold transition-all cursor-pointer shadow-md ${
               lang === 'ta'
                 ? 'bg-[#0b76ef] text-white border border-[#0b76ef] shadow-blue-500/30'
                 : 'bg-white/95 text-[#0c234d] border border-sky-400/70 hover:bg-sky-50'
@@ -238,7 +242,7 @@ export default function HomePage() {
         <button
           type="button"
           onClick={handleView}
-          className="mt-4 w-full max-w-[260px] py-3 px-8 rounded-full bg-gradient-to-r from-[#0b76ef] to-[#0a66d4] hover:from-[#0965cf] hover:to-[#0854b3] active:scale-[0.98] text-white font-bold text-base shadow-[0_10px_25px_rgba(11,118,239,0.45)] transition-all cursor-pointer flex items-center justify-center gap-2.5"
+          className="mt-4 w-full max-w-[260px] min-h-[48px] py-3 px-8 rounded-full bg-gradient-to-r from-[#0b76ef] to-[#0a66d4] hover:from-[#0965cf] hover:to-[#0854b3] active:scale-[0.98] text-white font-bold text-base shadow-[0_10px_25px_rgba(11,118,239,0.45)] transition-all cursor-pointer flex items-center justify-center gap-2.5"
         >
           <span>{t.viewBtn}</span>
           <i className="fas fa-arrow-right text-sm" />

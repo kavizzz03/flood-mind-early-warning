@@ -316,6 +316,18 @@ class FakeRepo:
     def get_subscriber(self, phone: str) -> Optional[Dict[str, Any]]:
         return self.subscribers.get(phone)
 
+    def get_subscriber_by_google_uid(self, google_uid: str) -> Optional[Dict[str, Any]]:
+        for user in self.subscribers.values():
+            if user.get("google_uid") == google_uid:
+                return user
+        return None
+
+    def get_subscriber_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        for user in self.subscribers.values():
+            if user.get("email") == email:
+                return user
+        return None
+
     def get_public_profile(self, phone: Optional[str]) -> Optional[Dict[str, Any]]:
         if not phone or phone not in self.subscribers:
             return None
@@ -528,6 +540,47 @@ def test_subscriber_auth_lifecycle_and_validation() -> None:
     # Logout clears session
     client.post("/api/auth", json={"action": "logout"})
     assert client.get("/api/auth").json()["profile"] is None
+
+
+def test_google_auth_lifecycle(monkeypatch) -> None:
+    import app.api.routes as routes_mod
+
+    monkeypatch.setattr(
+        routes_mod,
+        "verify_google_id_token",
+        lambda token: {"uid": "google-uid-123", "email": "kavindu@example.lk", "name": "Kavindu"},
+    )
+    client = _make_client()
+
+    # First-time Google sign-in prompts registration with prefill
+    first = client.post("/api/auth", json={"action": "google_login", "google_id_token": "fake-token"}).json()
+    assert first["success"] is False
+    assert first["needs_registration"] is True
+    assert first["google_prefill"]["email"] == "kavindu@example.lk"
+
+    # Complete registration with Google token (no password needed)
+    reg = client.post(
+        "/api/auth",
+        json={
+            "action": "register",
+            "google_id_token": "fake-token",
+            "phone_number": "94771234568",
+            "full_name": "Kavindu",
+            "email": "kavindu@example.lk",
+            "address": "Hanwella, Sri Lanka",
+            "district": "Colombo",
+            "local_authority": "Seethawaka Pradeshiya Sabha",
+            "gn_zone": "Hanwella North (450)",
+        },
+    ).json()
+    assert reg["success"] is True
+    assert reg["profile"]["auth_provider"] == "google"
+
+    # Subsequent Google sign-in succeeds directly
+    client.post("/api/auth", json={"action": "logout"})
+    login = client.post("/api/auth", json={"action": "google_login", "google_id_token": "fake-token"}).json()
+    assert login["success"] is True
+    assert login["profile"]["phone_number"] == "94771234568"
 
 
 def test_admin_auth_protection_and_stats() -> None:
