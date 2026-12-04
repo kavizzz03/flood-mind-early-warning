@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import { Link } from '@/i18n/navigation';
 import { api } from '@/lib/api';
 import { KELANI_ZONES } from '@/lib/kelaniZones';
 import type {
@@ -15,6 +15,7 @@ import type {
   Zone,
 } from '@/lib/types';
 import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
+import TranslationFeedbackAdmin from '@/components/TranslationFeedbackAdmin';
 import Footer from '@/components/Footer';
 
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
@@ -945,6 +946,8 @@ export default function AdminPortalPage() {
             </button>
           </form>
         )}
+        {/* Translation Feedback Review Queue */}
+        <TranslationFeedbackAdmin />
       </main>
 
       <Footer variant="dark" />

@@ -2,51 +2,28 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Line } from 'react-chartjs-2';
+import { useLocale, useTranslations } from 'next-intl';
 import '@/lib/chart';
 import { api } from '@/lib/api';
 import type { StationPredictionNode } from '@/lib/types';
+import { formatDateTime, formatDecimal, formatFullDate, formatTimeHHMM, getLocalizedStationName } from '@/i18n/format';
 import { RiverProvider, useRiver } from '@/components/RiverContext';
 import AppHeader from '@/components/AppHeader';
 import ZoneContextBar from '@/components/ZoneContextBar';
 import Footer from '@/components/Footer';
-
-function riskMeta(level: number, alertLvl: number | null, minor: number, major: number, critical: number) {
-  if (critical > 0 && level >= critical) {
-    return {
-      label: 'Critical',
-      badge: 'bg-[#FDF2F2] border-[#E5989B] text-[#991B1B]',
-      bar: 'bg-[#C82333]',
-    };
-  }
-  if (major > 0 && level >= major) {
-    return {
-      label: 'Major',
-      badge: 'bg-[#FFF5EB] border-[#F5B076] text-[#9A3412]',
-      bar: 'bg-[#EA580C]',
-    };
-  }
-  if (minor > 0 && level >= minor) {
-    return {
-      label: 'Minor',
-      badge: 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E]',
-      bar: 'bg-[#D97706]',
-    };
-  }
-  if (alertLvl !== null && level >= alertLvl) {
-    return {
-      label: 'Alert',
-      badge: 'bg-[#EFF6FF] border-[#93C5FD] text-[#1E40AF]',
-      bar: 'bg-[#3B82F6]',
-    };
-  }
-  return {
-    label: 'Normal',
-    badge: 'bg-[#F0F7F4] border-[#B7DEC9] text-[#14532D]',
-    bar: 'bg-[#0E5A64]',
-  };
-}
+import { PageShellSkeleton } from '@/components/LazySection';
 
 function PredictionsContent() {
+  const locale = useLocale();
+  const tF = useTranslations('forecast');
+  const tRead = useTranslations('readings');
+  const tThresh = useTranslations('thresholds');
+  const tTools = useTranslations('tools');
+  const tCharts = useTranslations('charts');
+  const tZone = useTranslations('stationTargeting');
+  const tErr = useTranslations('errors');
+  const tCommon = useTranslations('common');
+
   const { rivers, selectedRiverId, activeRiver, setSelectedRiverId } = useRiver();
   const [stations, setStations] = useState<StationPredictionNode[] | null>(null);
   const [loadedKey, setLoadedKey] = useState('');
@@ -54,6 +31,42 @@ function PredictionsContent() {
   const [running, setRunning] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState('');
+
+  const riskMeta = (level: number, alertLvl: number | null, minor: number, major: number, critical: number) => {
+    if (critical > 0 && level >= critical) {
+      return {
+        label: tRead('statusCriticalShort'),
+        badge: 'bg-[#FDF2F2] border-[#E5989B] text-[#991B1B]',
+        bar: 'bg-[#C82333]',
+      };
+    }
+    if (major > 0 && level >= major) {
+      return {
+        label: tRead('statusMajorShort'),
+        badge: 'bg-[#FFF5EB] border-[#F5B076] text-[#9A3412]',
+        bar: 'bg-[#EA580C]',
+      };
+    }
+    if (minor > 0 && level >= minor) {
+      return {
+        label: tRead('statusMinorShort'),
+        badge: 'bg-[#FFFBEB] border-[#FCD34D] text-[#92400E]',
+        bar: 'bg-[#D97706]',
+      };
+    }
+    if (alertLvl !== null && level >= alertLvl) {
+      return {
+        label: tRead('statusAlert'),
+        badge: 'bg-[#EFF6FF] border-[#93C5FD] text-[#1E40AF]',
+        bar: 'bg-[#3B82F6]',
+      };
+    }
+    return {
+      label: tRead('statusNormalShort'),
+      badge: 'bg-[#F0F7F4] border-[#B7DEC9] text-[#14532D]',
+      bar: 'bg-[#0E5A64]',
+    };
+  };
 
   const load = useCallback(() => {
     const rKey = selectedRiverId;
@@ -63,15 +76,13 @@ function PredictionsContent() {
       .then((rows) => {
         setStations(rows);
         setLoadedKey(rKey);
-        setLastUpdatedLabel(
-          new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Colombo' })
-        );
+        setLastUpdatedLabel(formatTimeHHMM(new Date(), locale));
       })
       .catch(() => {
         setLoadedKey(rKey);
-        setError('Cannot reach the Python FastAPI backend (port 8000). Start the backend and refresh.');
+        setError(tErr('backendUnreachable'));
       });
-  }, [selectedRiverId]);
+  }, [locale, selectedRiverId, tErr]);
 
   useEffect(() => {
     const rKey = selectedRiverId;
@@ -83,19 +94,17 @@ function PredictionsContent() {
         setError('');
         setStations(rows);
         setLoadedKey(rKey);
-        setLastUpdatedLabel(
-          new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Colombo' })
-        );
+        setLastUpdatedLabel(formatTimeHHMM(new Date(), locale));
       })
       .catch(() => {
         if (!active) return;
         setLoadedKey(rKey);
-        setError('Cannot reach the Python FastAPI backend (port 8000). Start the backend and refresh.');
+        setError(tErr('backendUnreachable'));
       });
     return () => {
       active = false;
     };
-  }, [selectedRiverId]);
+  }, [locale, selectedRiverId, tErr]);
 
   const runForecastModels = async () => {
     setRunning(true);
@@ -104,14 +113,19 @@ function PredictionsContent() {
       const res = await api.runPredictions(selectedRiverId);
       if (res.success) {
         setStatusMsg(
-          `Generated ${res.predictions_generated} fresh XGBoost predictions for ${res.river_key.toUpperCase()} at ${res.generated_at} (${res.timezone}).`,
+          tF('generatedMsg', {
+            count: res.predictions_generated,
+            river: activeRiver.name,
+            time: res.generated_at,
+            timezone: res.timezone,
+          })
         );
         load();
       } else {
-        setStatusMsg('Could not run ML forecast pipeline.');
+        setStatusMsg(tErr('mlPipelineFailed'));
       }
     } catch {
-      setStatusMsg('Failed to trigger ML forecast on Python backend.');
+      setStatusMsg(tErr('mlTriggerFailed'));
     } finally {
       setRunning(false);
     }
@@ -119,6 +133,9 @@ function PredictionsContent() {
 
   const loading = loadedKey !== selectedRiverId;
   const visibleStations = loading ? [] : stations ?? [];
+  const unitM = tCommon('unitMeters');
+  const unitMm = tCommon('unitMillimeters');
+  const unitC = tCommon('unitCelsius');
 
   return (
     <div className="min-h-dvh bg-[#FAF8F4] text-[#111827] flex flex-col overflow-x-hidden">
@@ -130,7 +147,7 @@ function PredictionsContent() {
         activeRiver={activeRiver}
         onRiverChange={setSelectedRiverId}
         lastUpdatedLabel={lastUpdatedLabel}
-        subtitleOverride="4-Day XGBoost Water Level Forecast"
+        subtitleOverride={tZone('subtitleForecast')}
       />
 
       <main className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5 flex-1">
@@ -139,10 +156,10 @@ function PredictionsContent() {
           <div>
             <h2 className="text-lg font-extrabold text-[#111827] flex items-center gap-2">
               <i className="fas fa-chart-line text-[#0E5A64]" />
-              <span>{activeRiver.name} â€” 4-Day Predictive Inundation</span>
+              <span>{tF('pageTitle', { river: activeRiver.name })}</span>
             </h2>
             <p className="text-xs text-[#6B7280] mt-1">
-              Station-specific XGBoost water level forecasts paired with projected basin rainfall across {activeRiver.name}.
+              {tF('pageSubtitle', { river: activeRiver.name })}
             </p>
           </div>
 
@@ -151,17 +168,17 @@ function PredictionsContent() {
               type="button"
               onClick={runForecastModels}
               disabled={running}
-              className="flex-1 sm:flex-none justify-center px-4 min-h-[44px] bg-[#0E5A64] hover:bg-[#0B4A53] disabled:opacity-60 text-white font-semibold rounded-full transition flex items-center gap-2 cursor-pointer"
+              className="flex-1 sm:flex-none justify-center px-4 min-h-[44px] py-2 bg-[#0E5A64] hover:bg-[#0B4A53] disabled:opacity-60 text-white font-semibold rounded-full transition flex items-center gap-2 cursor-pointer"
             >
               <i className={`fas ${running ? 'fa-spinner fa-spin' : 'fa-robot'}`} />
-              <span>{running ? 'Running ML...' : 'Run ML Forecast'}</span>
+              <span>{running ? tTools('runningMl') : tTools('runMlForecast')}</span>
             </button>
             <button
               type="button"
               onClick={load}
-              className="flex-1 sm:flex-none justify-center px-4 min-h-[44px] bg-[#FAF8F4] hover:bg-[#F5F2EB] text-[#111827] font-semibold rounded-full border border-[#DDD7C9] transition flex items-center gap-2 cursor-pointer"
+              className="flex-1 sm:flex-none justify-center px-4 min-h-[44px] py-2 bg-[#FAF8F4] hover:bg-[#F5F2EB] text-[#111827] font-semibold rounded-full border border-[#DDD7C9] transition flex items-center gap-2 cursor-pointer"
             >
-              <i className="fas fa-sync-alt text-[#0E5A64]" /> Refresh
+              <i className="fas fa-sync-alt text-[#0E5A64]" /> {tTools('refresh')}
             </button>
           </div>
         </section>
@@ -182,13 +199,13 @@ function PredictionsContent() {
 
         {loading && !error && (
           <div className="rounded-2xl bg-white border border-[#E6E1D6] p-12 text-center text-[#6B7280] text-xs animate-pulse">
-            Loading {activeRiver.name} forecasts...
+            {tF('loadingRiver', { river: activeRiver.name })}
           </div>
         )}
 
         {!loading && !error && visibleStations.length === 0 && (
           <div className="rounded-2xl bg-white border border-[#E6E1D6] p-12 text-center text-[#6B7280] text-xs">
-            No forecasting stations are configured for <strong>{activeRiver.name}</strong> yet.
+            {tF('noStations', { river: activeRiver.name })}
           </div>
         )}
 
@@ -204,7 +221,7 @@ function PredictionsContent() {
             const maxLevel = Math.max(critical || 1, curLevel + 0.5);
             const progress = Math.min((curLevel / maxLevel) * 100, 100);
 
-            const labels = ['Current', ...st.predictions.map((p) => `Day +${p.prediction_day}`)];
+            const labels = [tF('currentPoint'), ...st.predictions.map((p) => tF('dayPlus', { day: p.prediction_day }))];
             const waterSeries = [curLevel, ...st.predictions.map((p) => p.predicted_water_level)];
             const rainSeries = [st.current.rainfall, ...st.predictions.map((p) => p.predicted_rainfall)];
             const flat = (v: number) => Array(labels.length).fill(v);
@@ -214,12 +231,12 @@ function PredictionsContent() {
                 {/* Station Header */}
                 <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 border-b border-[#EFECE4] pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#E8F2F3] flex items-center justify-center text-[#0E5A64]">
+                    <div className="w-10 h-10 rounded-xl bg-[#E8F2F3] flex items-center justify-center text-[#0E5A64] shrink-0">
                       <i className="fas fa-water" />
                     </div>
                     <div>
                       <h3 className="text-base font-extrabold text-[#111827] flex flex-wrap items-center gap-2">
-                        <span>{st.name}</span>
+                        <span>{getLocalizedStationName(st.name, locale)}</span>
                         <span className="text-[11px] font-mono font-normal text-[#6B7280] bg-[#FAF8F4] border border-[#E6E1D6] px-2.5 py-0.5 rounded-full">
                           {st.latitude}, {st.longitude}
                         </span>
@@ -229,13 +246,13 @@ function PredictionsContent() {
 
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                     <span className="bg-[#FFFBEB] px-3 py-1 rounded-full border border-[#FCD34D] text-[#92400E]">
-                      Minor: <strong>{minor.toFixed(2)}m</strong>
+                      {tThresh('minorLine', { value: formatDecimal(minor, locale, 2) })}
                     </span>
                     <span className="bg-[#FFF5EB] px-3 py-1 rounded-full border border-[#F5B076] text-[#9A3412]">
-                      Major: <strong>{major.toFixed(2)}m</strong>
+                      {tThresh('majorLine', { value: formatDecimal(major, locale, 2) })}
                     </span>
                     <span className="bg-[#FDF2F2] px-3 py-1 rounded-full border border-[#E5989B] text-[#7F1D1D]">
-                      Critical: <strong>{critical.toFixed(2)}m</strong>
+                      {tThresh('criticalLine', { value: formatDecimal(critical, locale, 2) })}
                     </span>
                     <span className={`px-3 py-1 rounded-full border font-bold uppercase ${r.badge}`}>
                       {r.label}
@@ -247,51 +264,52 @@ function PredictionsContent() {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   <div className="bg-[#FAF8F4] border border-[#E6E1D6] p-4 rounded-xl flex flex-col justify-between space-y-4">
                     <div>
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="font-bold uppercase tracking-wider text-[#6B7280]">Current Gauge</span>
+                      <div className="flex justify-between items-center text-[11px] gap-2">
+                        <span className="font-bold uppercase tracking-wider text-[#6B7280]">{tRead('currentGauge')}</span>
                         <span className={`px-2 py-0.5 rounded-full border font-bold text-[10px] ${r.badge}`}>
-                          {st.current.alert_status}
+                          {r.label}
                         </span>
                       </div>
                       <div className="mt-2 flex items-end gap-2">
                         <span className="text-3xl font-extrabold font-mono text-[#111827] tabular-nums">
-                          {curLevel.toFixed(2)}
+                          {formatDecimal(curLevel, locale, 2)}
                         </span>
-                        <span className="text-sm text-[#6B7280] mb-1">m</span>
+                        <span className="text-sm text-[#6B7280] mb-1">{unitM}</span>
                       </div>
                       <div className="h-2 bg-[#E9E4D8] rounded-full overflow-hidden mt-2">
                         <div className={`h-full ${r.bar} transition-all duration-700`} style={{ width: `${progress}%` }} />
                       </div>
                       <p className="text-[11px] text-[#6B7280] font-mono mt-1.5">
-                        Raw Sensor: {st.current.raw_sensor_cm.toFixed(1)} cm
+                        {tRead('rawSensor', { value: formatDecimal(st.current.raw_sensor_cm, locale, 1) })}
                       </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 font-mono text-xs pt-2 border-t border-[#E6E1D6]">
                       <div className="bg-white border border-[#E6E1D6] p-2.5 rounded-lg">
-                        <span className="text-[10px] text-[#6B7280] block uppercase">Rainfall</span>
-                        <span className="text-[#0E5A64] font-bold">{st.current.rainfall.toFixed(2)} mm</span>
+                        <span className="text-[10px] text-[#6B7280] block uppercase">{tRead('rainfall')}</span>
+                        <span className="text-[#0E5A64] font-bold">{formatDecimal(st.current.rainfall, locale, 2)} {unitMm}</span>
                       </div>
                       <div className="bg-white border border-[#E6E1D6] p-2.5 rounded-lg">
-                        <span className="text-[10px] text-[#6B7280] block uppercase">Temp</span>
+                        <span className="text-[10px] text-[#6B7280] block uppercase">{tRead('tempShort')}</span>
                         <span className="text-[#111827] font-bold">
-                          {st.current.temperature !== null ? `${st.current.temperature.toFixed(1)}Â°C` : '--'}
+                          {st.current.temperature !== null ? `${formatDecimal(st.current.temperature, locale, 1)}${unitC}` : '--'}
                         </span>
                       </div>
                     </div>
 
                     <div className="text-[10px] font-mono text-[#6B7280]">
-                      Last sync: {st.current.recorded_at}
+                      {tRead('lastSync', { time: formatDateTime(st.current.recorded_at, locale, true) })}
                     </div>
                   </div>
 
                   <div className="lg:col-span-2 bg-[#FAF8F4] p-4 rounded-xl border border-[#E6E1D6] h-[270px]">
                     <Line
+                      key={`pred-chart-${st.id}-${locale}`}
                       data={{
                         labels,
                         datasets: [
                           {
-                            label: 'Water Level (m)',
+                            label: tCharts('waterLevelUnit'),
                             data: waterSeries,
                             borderColor: '#0E5A64',
                             backgroundColor: 'rgba(14, 90, 100, 0.12)',
@@ -302,7 +320,7 @@ function PredictionsContent() {
                             yAxisID: 'y',
                           },
                           {
-                            label: 'Rainfall (mm)',
+                            label: tCharts('rainfallUnit'),
                             data: rainSeries,
                             borderColor: '#2563EB',
                             backgroundColor: 'transparent',
@@ -313,7 +331,7 @@ function PredictionsContent() {
                             yAxisID: 'yRain',
                           },
                           {
-                            label: 'Minor',
+                            label: tRead('statusMinorShort'),
                             data: flat(minor),
                             borderColor: '#D97706',
                             borderWidth: 1.2,
@@ -323,7 +341,7 @@ function PredictionsContent() {
                             yAxisID: 'y',
                           },
                           {
-                            label: 'Major',
+                            label: tRead('statusMajorShort'),
                             data: flat(major),
                             borderColor: '#EA580C',
                             borderWidth: 1.2,
@@ -333,7 +351,7 @@ function PredictionsContent() {
                             yAxisID: 'y',
                           },
                           {
-                            label: 'Critical',
+                            label: tRead('statusCriticalShort'),
                             data: flat(critical),
                             borderColor: '#C82333',
                             borderWidth: 1.5,
@@ -359,7 +377,7 @@ function PredictionsContent() {
                             beginAtZero: true,
                             grid: { color: 'rgba(15,23,42,0.05)' },
                             ticks: { color: '#4B5563', font: { family: 'monospace', size: 10 } },
-                            title: { display: true, text: 'Water Level (m)', color: '#4B5563', font: { size: 10 } },
+                            title: { display: true, text: tCharts('waterLevelUnit'), color: '#4B5563', font: { size: 10 } },
                           },
                           yRain: {
                             type: 'linear',
@@ -367,7 +385,7 @@ function PredictionsContent() {
                             beginAtZero: true,
                             grid: { drawOnChartArea: false },
                             ticks: { color: '#2563EB', font: { family: 'monospace', size: 10 } },
-                            title: { display: true, text: 'Rainfall (mm)', color: '#2563EB', font: { size: 10 } },
+                            title: { display: true, text: tCharts('rainfallUnit'), color: '#2563EB', font: { size: 10 } },
                           },
                         },
                         plugins: {
@@ -386,12 +404,12 @@ function PredictionsContent() {
                   <table className="w-full text-left font-mono text-xs border-collapse min-w-[680px]">
                     <thead>
                       <tr className="bg-[#F5F2EB] text-[#374151] text-[10px] uppercase tracking-wider border-b border-[#E6E1D6]">
-                        <th className="py-3 px-4">Horizon</th>
-                        <th className="py-3 px-4">Target Date</th>
-                        <th className="py-3 px-4">Predicted Level</th>
-                        <th className="py-3 px-4">Projected Rainfall</th>
-                        <th className="py-3 px-4">Flood Risk</th>
-                        <th className="py-3 px-4">ML Engine</th>
+                        <th className="py-3 px-4">{tF('tableHorizon')}</th>
+                        <th className="py-3 px-4">{tF('tableTargetDate')}</th>
+                        <th className="py-3 px-4">{tF('tablePredictedLevel')}</th>
+                        <th className="py-3 px-4">{tF('tableProjectedRainfall')}</th>
+                        <th className="py-3 px-4">{tF('tableFloodRisk')}</th>
+                        <th className="py-3 px-4">{tF('tableMlEngine')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F1EDE4]">
@@ -401,21 +419,21 @@ function PredictionsContent() {
                           const pr = riskMeta(p.predicted_water_level, alertLvl, minor, major, critical);
                           return (
                             <tr key={p.prediction_day} className="hover:bg-[#FAF8F4] transition-colors">
-                              <td className="py-3 px-4 font-bold text-[#0E5A64]">Day +{p.prediction_day}</td>
-                              <td className="py-3 px-4 text-[#4B5563]">{p.prediction_date}</td>
+                              <td className="py-3 px-4 font-bold text-[#0E5A64]">{tF('dayPlus', { day: p.prediction_day })}</td>
+                              <td className="py-3 px-4 text-[#4B5563]">{formatFullDate(p.prediction_date, locale)}</td>
                               <td className="py-3 px-4 font-bold text-[#111827] text-sm tabular-nums">
-                                {p.predicted_water_level.toFixed(2)} m
+                                {formatDecimal(p.predicted_water_level, locale, 2)} {unitM}
                                 {delta > 0.05 && (
-                                  <span className="text-[10px] text-[#B91C1C] font-normal ml-1.5">â–² +{delta.toFixed(2)}</span>
+                                  <span className="text-[10px] text-[#B91C1C] font-normal ml-1.5">▲ +{formatDecimal(delta, locale, 2)}</span>
                                 )}
                                 {delta < -0.05 && (
-                                  <span className="text-[10px] text-[#15803D] font-normal ml-1.5">â–¼ {delta.toFixed(2)}</span>
+                                  <span className="text-[10px] text-[#15803D] font-normal ml-1.5">▼ {formatDecimal(delta, locale, 2)}</span>
                                 )}
                               </td>
-                              <td className="py-3 px-4 text-[#2563EB]">{p.predicted_rainfall.toFixed(2)} mm</td>
+                              <td className="py-3 px-4 text-[#2563EB]">{formatDecimal(p.predicted_rainfall, locale, 2)} {unitMm}</td>
                               <td className="py-3 px-4">
                                 <span className={`text-[10px] uppercase font-bold px-2.5 py-0.5 rounded-full border ${pr.badge}`}>
-                                  {p.flood_status}
+                                  {pr.label}
                                 </span>
                               </td>
                               <td className="py-3 px-4 text-[11px] text-[#6B7280]">{p.model_name}</td>
@@ -425,7 +443,7 @@ function PredictionsContent() {
                       ) : (
                         <tr>
                           <td colSpan={6} className="py-6 text-center text-[#6B7280] text-xs">
-                            No predictive timelines found for this station.
+                            {tF('noTimelines')}
                           </td>
                         </tr>
                       )}
@@ -445,7 +463,7 @@ function PredictionsContent() {
 
 export default function PredictionsPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#FAF8F4]" />}>
+    <Suspense fallback={<PageShellSkeleton />}>
       <RiverProvider>
         <PredictionsContent />
       </RiverProvider>

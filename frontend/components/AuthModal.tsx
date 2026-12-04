@@ -1,16 +1,22 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import {
+  getLocalizedDistrictName,
+  getLocalizedGnZoneName,
+  getLocalizedLocalAuthorityName,
+} from '@/i18n/zones';
 import { api } from '@/lib/api';
 import { signInWithGoogle } from '@/lib/firebase';
 import type { Profile, Zone } from '@/lib/types';
 import ZoneSelects, { type ZoneSelection } from './ZoneSelects';
 
 const input =
-  'w-full bg-white border border-[#D8D1C2] rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-xs text-[#111827] placeholder-[#9CA3AF] focus:outline-none focus:border-[#0E5A64] focus:ring-2 focus:ring-[#0E5A64]/15 transition';
+  'w-full min-w-0 bg-white border border-[#D8D1C2] rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-xs text-[#111827] placeholder-[#9CA3AF] focus:outline-none focus:border-[#0E5A64] focus:ring-2 focus:ring-[#0E5A64]/15 transition';
 const readOnlyInput =
-  'w-full bg-[#F5F2EB] border border-[#E6E1D6] rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-xs text-[#4B5563] cursor-not-allowed';
-const label = 'block text-xs font-semibold text-[#374151] mb-1.5 flex items-center gap-1.5';
+  'w-full min-w-0 bg-[#F5F2EB] border border-[#E6E1D6] rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-xs text-[#4B5563] cursor-not-allowed';
+const label = 'block text-xs font-semibold text-[#374151] mb-1.5 flex flex-wrap items-center gap-1.5';
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
 
 const GoogleIcon = () => (
@@ -31,6 +37,12 @@ interface Props {
 }
 
 export default function AuthModal({ open, profile, locations, onClose, onResult }: Props) {
+  const locale = useLocale() as 'en' | 'si' | 'ta';
+  const t = useTranslations('auth');
+  const tSub = useTranslations('subscriber');
+  const tZone = useTranslations('stationTargeting');
+  const tErr = useTranslations('errors');
+
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
 
@@ -39,17 +51,24 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [language, setLanguage] = useState<'en' | 'si' | 'ta'>(profile?.language || locale || 'en');
   const [zone, setZone] = useState<ZoneSelection>(() =>
     profile
       ? {
-        district: profile.district,
-        local_authority: profile.local_authority,
-        gn_zone: profile.gn_zone,
-      }
+          district: profile.district,
+          local_authority: profile.local_authority,
+          gn_zone: profile.gn_zone,
+        }
       : emptyZone
   );
   const [googleToken, setGoogleToken] = useState('');
   const [googlePrefill, setGooglePrefill] = useState<{ full_name: string; email: string } | null>(null);
+
+  useEffect(() => {
+    // Reset the language selection whenever the profile, locale or modal visibility changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLanguage(profile?.language || locale || 'en');
+  }, [profile?.language, locale, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -108,6 +127,12 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
 
   if (!open) return null;
 
+  const langDisplay = (code?: string) => {
+    if (code === 'si') return tSub('langSi');
+    if (code === 'ta') return tSub('langTa');
+    return tSub('langEn');
+  };
+
   const handleGoogleSignIn = async () => {
     setModalError('');
     setGoogleBusy(true);
@@ -127,10 +152,10 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
         });
         setTab('register');
       } else {
-        setModalError(r.message || 'Google Sign-In failed.');
+        setModalError(r.message || tErr('googleSignInFailed'));
       }
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      setModalError(err instanceof Error ? err.message : tErr('googleSignInFailed'));
     } finally {
       setGoogleBusy(false);
     }
@@ -151,10 +176,10 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
         onResult(r.profile, r.message, 'success');
         onClose();
       } else {
-        setModalError(r.message || 'Invalid phone number or password.');
+        setModalError(r.message || tErr('invalidCredentials'));
       }
     } catch {
-      setModalError('Server unreachable. Make sure the Python backend (port 8000) is running.');
+      setModalError(tErr('serverUnreachable'));
     } finally {
       setBusy(false);
     }
@@ -167,6 +192,7 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
       district: zone.district,
       local_authority: zone.local_authority,
       gn_zone: zone.gn_zone,
+      language,
     };
     new FormData(e.currentTarget).forEach((v, k) => {
       fields[k] = String(v);
@@ -186,17 +212,17 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
         onResult(r.profile, r.message, 'success');
         onClose();
       } else {
-        setModalError(r.message || 'Could not save changes.');
+        setModalError(r.message || tErr('saveFailed'));
       }
     } catch {
-      setModalError('Server unreachable. Make sure the Python backend (port 8000) is running.');
+      setModalError(tErr('serverUnreachable'));
     } finally {
       setBusy(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!confirm('This permanently removes your registration and stops all flood alerts. Proceed?')) return;
+    if (!confirm(tSub('confirmTerminate'))) return;
     setModalError('');
     setBusy(true);
     try {
@@ -207,26 +233,26 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
         onResult(null, r.message, 'success');
         onClose();
       } else {
-        setModalError(r.message || 'Failed to terminate subscription.');
+        setModalError(r.message || tErr('terminateFailed'));
       }
     } catch {
-      setModalError('Server unreachable. Make sure the Python backend (port 8000) is running.');
+      setModalError(tErr('serverUnreachable'));
     } finally {
       setBusy(false);
     }
   };
 
   const headingText = profile
-    ? 'Subscriber Profile'
+    ? t('headingProfile')
     : googleToken
-      ? 'Complete Alert Subscription'
+      ? t('headingComplete')
       : tab === 'register'
-        ? 'Register Alert Profile'
-        : 'Sign in / Register';
+        ? t('headingRegister')
+        : t('headingSignInRegister');
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/45 backdrop-blur-xs"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/45 backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -236,318 +262,341 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-modal-title"
-        className={`w-full ${profile || tab === 'register' ? 'max-w-2xl' : 'max-w-md'} max-h-[100dvh] sm:max-h-[95dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white border border-[#E6E1D6] shadow-2xl p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3.5 text-[#111827]`}
+        className={`w-full ${profile || tab === 'register' ? 'max-w-2xl' : 'max-w-md'} max-h-[85dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-white border border-[#E6E1D6] shadow-2xl text-[#111827]`}
       >
         {/* Modal Header */}
-        <div className="sticky top-0 z-10 bg-white flex items-center justify-between gap-3 border-b border-[#EFECE4] pb-3 -mx-5 px-5 sm:mx-0 sm:px-0">
-          <h2 id="auth-modal-title" className="text-base font-extrabold tracking-tight text-[#111827] flex items-center gap-2">
-            <i className="fas fa-shield-alt text-[#0E5A64]" />
-            <span>{headingText}</span>
+        <div className="shrink-0 bg-white flex items-center justify-between gap-3 border-b border-[#EFECE4] px-4 py-3 sm:px-6 sm:py-4">
+          <h2 id="auth-modal-title" className="text-base font-extrabold tracking-tight text-[#111827] flex items-center gap-2 min-w-0">
+            <i className="fas fa-shield-alt text-[#0E5A64] shrink-0" />
+            <span className="truncate">{headingText}</span>
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
-            className="w-11 h-11 rounded-full bg-[#FAF8F4] border border-[#DDD7C9] text-[#6B7280] hover:text-[#111827] hover:bg-[#F5F2EB] transition flex items-center justify-center cursor-pointer text-lg shrink-0"
+            aria-label={t('closeModalAria')}
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#FAF8F4] border border-[#DDD7C9] text-[#6B7280] hover:text-[#111827] hover:bg-[#F5F2EB] transition flex items-center justify-center cursor-pointer text-lg shrink-0"
           >
             ×
           </button>
         </div>
 
-        {modalError && (
-          <div className="p-3 rounded-xl border bg-[#FDF2F2] border-[#E5989B] text-[#7F1D1D] text-xs flex items-start gap-2">
-            <i className="fas fa-exclamation-circle mt-0.5 shrink-0" />
-            <span>{modalError}</span>
-          </div>
-        )}
-
-        {/* Logged-out Tabs (Sign In | Register) */}
-        {!profile && (
-          <div className="flex bg-[#F5F2EB] p-1 rounded-xl border border-[#E6E1D6]">
-            <button
-              type="button"
-              onClick={() => {
-                setModalError('');
-                setTab('login');
-              }}
-              className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${tab === 'login'
-                ? 'bg-[#0E5A64] text-white shadow-xs'
-                : 'text-[#4B5563] hover:text-[#111827]'
-                }`}
-            >
-              <i className="far fa-user" /> Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setModalError('');
-                setTab('register');
-              }}
-              className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${tab === 'register'
-                ? 'bg-[#0E5A64] text-white shadow-xs'
-                : 'text-[#4B5563] hover:text-[#111827]'
-                }`}
-            >
-              <i className="fas fa-user-plus" /> Register
-            </button>
-          </div>
-        )}
-
-        {/* Logged-out: Sign In Tab */}
-        {!profile && tab === 'login' && (
-          <div className="space-y-3.5">
-            <p className="text-xs text-[#4B5563] leading-relaxed">
-              Sign in with your registered phone number and password, or continue with Google.
-            </p>
-            <form onSubmit={handleLogin} className="space-y-3">
-              <div>
-                <label className={label}>
-                  <i className="fas fa-phone text-[#0E5A64] text-xs" /> Phone Number
-                </label>
-                <input name="phone_number" placeholder="947XXXXXXXX" className={`${input} font-mono`} required />
-              </div>
-              <div>
-                <label className={label}>
-                  <i className="fas fa-lock text-[#0E5A64] text-xs" /> Password
-                </label>
-                <div className="relative">
-                  <input
-                    name="password"
-                    type={showPw ? 'text' : 'password'}
-                    placeholder="••••••••••"
-                    className={`${input} pr-11`}
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPw((v) => !v)}
-                    aria-label="Toggle password visibility"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-[#6B7280] hover:text-[#0E5A64] text-xs cursor-pointer"
-                  >
-                    <i className={`far ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
-                  </button>
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={busy || googleBusy}
-                className="w-full min-h-[44px] bg-[#0E5A64] hover:bg-[#0B4A53] disabled:opacity-60 text-xs font-bold py-2.5 px-4 rounded-xl text-white shadow-sm transition-all uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2"
-              >
-                {busy ? (
-                  <>
-                    <i className="fas fa-spinner fa-spin" />
-                    <span>Signing in...</span>
-                  </>
-                ) : (
-                  <>
-                    <i className="fas fa-key" />
-                    <span>Sign In</span>
-                  </>
-                )}
-              </button>
-            </form>
-
-            <div className="flex items-center gap-3 py-0.5">
-              <span className="h-px flex-1 bg-[#E6E1D6]" />
-              <span className="text-xs text-[#6B7280]">or</span>
-              <span className="h-px flex-1 bg-[#E6E1D6]" />
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3.5">
+          {modalError && (
+            <div className="p-3 rounded-xl border bg-[#FDF2F2] border-[#E5989B] text-[#7F1D1D] text-xs flex items-start gap-2">
+              <i className="fas fa-exclamation-circle mt-0.5 shrink-0" />
+              <span>{modalError}</span>
             </div>
+          )}
 
-            <button
-              type="button"
-              disabled={busy || googleBusy}
-              onClick={handleGoogleSignIn}
-              className="w-full min-h-[44px] bg-[#FAF8F4] hover:bg-[#F5F2EB] border border-[#D8D1C2] disabled:opacity-60 text-[#111827] text-xs font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2.5"
-            >
-              {googleBusy ? (
-                <>
-                  <i className="fas fa-spinner fa-spin text-[#0E5A64]" />
-                  <span>Connecting to Google...</span>
-                </>
-              ) : (
-                <>
-                  <GoogleIcon />
-                  <span>Sign in with Google</span>
-                </>
-              )}
-            </button>
-          </div>
-        )}
+          {/* Logged-out Tabs */}
+          {!profile && (
+            <div className="flex bg-[#F5F2EB] p-1 rounded-xl border border-[#E6E1D6]">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError('');
+                  setTab('login');
+                }}
+                className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  tab === 'login' ? 'bg-[#0E5A64] text-white shadow-xs' : 'text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                <i className="far fa-user" /> {t('tabSignIn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError('');
+                  setTab('register');
+                }}
+                className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  tab === 'register' ? 'bg-[#0E5A64] text-white shadow-xs' : 'text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                <i className="fas fa-user-plus" /> {t('tabRegister')}
+              </button>
+            </div>
+          )}
 
-        {/* Register Tab OR Logged-in Profile Mode */}
-        {(profile || tab === 'register') && (
-          <div className="space-y-4">
-            {!profile && (
-              !googleToken ? (
+          {/* Sign In Tab */}
+          {!profile && tab === 'login' && (
+            <div className="space-y-3.5">
+              <p className="text-xs text-[#4B5563] leading-relaxed">{t('signInIntro')}</p>
+              <form onSubmit={handleLogin} className="space-y-3">
+                <div>
+                  <label className={label}>
+                    <i className="fas fa-phone text-[#0E5A64] text-xs" /> {t('phoneNumber')}
+                  </label>
+                  <input name="phone_number" type="tel" inputMode="tel" autoComplete="tel" placeholder={t('phonePlaceholder')} className={`${input} font-mono`} required />
+                </div>
+                <div>
+                  <label className={label}>
+                    <i className="fas fa-lock text-[#0E5A64] text-xs" /> {t('password')}
+                  </label>
+                  <div className="relative">
+                    <input
+                      name="password"
+                      type={showPw ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      placeholder="••••••••••"
+                      className={`${input} pr-11`}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPw((v) => !v)}
+                      aria-label={t('togglePasswordAria')}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-[#6B7280] hover:text-[#0E5A64] text-xs cursor-pointer"
+                    >
+                      <i className={`far ${showPw ? 'fa-eye-slash' : 'fa-eye'}`} />
+                    </button>
+                  </div>
+                </div>
                 <button
-                  type="button"
+                  type="submit"
                   disabled={busy || googleBusy}
-                  onClick={handleGoogleSignIn}
-                  className="w-full min-h-[44px] bg-[#FAF8F4] hover:bg-[#F5F2EB] border border-[#D8D1C2] disabled:opacity-60 text-[#111827] text-xs font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2.5"
+                  className="w-full min-h-[44px] bg-[#0E5A64] hover:bg-[#0B4A53] disabled:opacity-60 text-xs font-bold py-2.5 px-4 rounded-xl text-white shadow-sm transition-all uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2"
                 >
-                  {googleBusy ? (
+                  {busy ? (
                     <>
-                      <i className="fas fa-spinner fa-spin text-[#0E5A64]" />
-                      <span>Connecting to Google...</span>
+                      <i className="fas fa-spinner fa-spin" />
+                      <span>{t('signingIn')}</span>
                     </>
                   ) : (
                     <>
-                      <GoogleIcon />
-                      <span>Continue with Google</span>
+                      <i className="fas fa-key" />
+                      <span>{t('tabSignIn')}</span>
                     </>
                   )}
                 </button>
-              ) : (
-                <div className="flex items-center justify-between gap-2 bg-[#F0F7F4] border border-[#B7DEC9] rounded-xl px-3 py-2 text-xs text-[#14532D]">
-                  <span className="break-all">
-                    <i className="fas fa-check-circle mr-1.5" />
-                    Google account verified ({googlePrefill?.email})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGoogleToken('');
-                      setGooglePrefill(null);
-                    }}
-                    className="text-[#0E5A64] hover:underline font-semibold shrink-0 cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                </div>
-              )
-            )}
+              </form>
 
-            {profile && (
-              <div className="p-3.5 bg-[#FAF8F4] border border-[#E6E1D6] rounded-xl text-xs space-y-1 font-mono">
-                <div className="text-[#0E5A64] uppercase text-xs tracking-wider mb-1 font-bold">
-                  <i className="fas fa-address-card mr-1" /> Registered Alert Zone
-                </div>
-                <div className="text-[#111827]"><span className="text-[#6B7280]">PHONE:</span> +{profile.phone_number}</div>
-                <div className="text-[#111827]"><span className="text-[#6B7280]">DISTRICT:</span> {profile.district}</div>
-                <div className="text-[#111827]"><span className="text-[#6B7280]">LOCAL AUTH:</span> {profile.local_authority}</div>
-                <div className="text-[#111827]"><span className="text-[#6B7280]">GN ZONE:</span> {profile.gn_zone}</div>
-              </div>
-            )}
-
-            <form
-              key={profile ? profile.phone_number : googleToken ? `google-${googlePrefill?.email || ''}` : 'standard-register'}
-              onSubmit={handleSave}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-            >
-              {!profile && (
-                <div>
-                  <label className={label}>
-                    <i className="fas fa-phone text-[#0E5A64] text-xs" /> Phone Number <span className="text-[#6B7280] font-mono font-normal">(947XXXXXXXX)</span>
-                  </label>
-                  <input name="phone_number" placeholder="94771234567" className={`${input} font-mono`} required />
-                </div>
-              )}
-
-              <div>
-                <label className={label}>
-                  <i className="fas fa-user text-[#0E5A64] text-xs" /> Full Name
-                </label>
-                <input
-                  name="full_name"
-                  defaultValue={profile ? profile.full_name : googlePrefill?.full_name || ''}
-                  placeholder="A.B. Perera"
-                  readOnly={Boolean(profile || googleToken)}
-                  className={profile || googleToken ? readOnlyInput : input}
-                  required
-                />
-              </div>
-
-              <div className={profile || googleToken ? 'sm:col-span-2' : ''}>
-                <label className={label}>
-                  <i className="fas fa-envelope text-[#0E5A64] text-xs" /> Email
-                </label>
-                <input
-                  name="email"
-                  type="email"
-                  defaultValue={profile ? profile.email : googlePrefill?.email || ''}
-                  placeholder="perera@domain.lk"
-                  readOnly={Boolean(profile || googleToken)}
-                  className={profile || googleToken ? readOnlyInput : input}
-                  required
-                />
-              </div>
-
-              {!profile && !googleToken && (
-                <div>
-                  <label className={label}>
-                    <i className="fas fa-lock text-[#0E5A64] text-xs" /> Password
-                  </label>
-                  <input name="password" type="password" placeholder="••••••••" className={input} required />
-                </div>
-              )}
-
-              <div className="sm:col-span-2">
-                <label className={label}>
-                  <i className="fas fa-map-pin text-[#0E5A64] text-xs" /> Postal Address
-                </label>
-                <textarea
-                  name="address"
-                  rows={1}
-                  defaultValue={profile?.address || ''}
-                  placeholder="Street Address, City"
-                  className={input}
-                  required
-                />
-              </div>
-
-              <div className="sm:col-span-2 bg-[#FAF8F4] p-3 rounded-xl border border-[#E6E1D6] space-y-2">
-                <p className="text-xs font-bold text-[#0E5A64] uppercase font-mono tracking-wider">
-                  <i className="fas fa-globe-asia mr-1" /> Geographic Targeting
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <ZoneSelects
-                    locations={locations}
-                    value={zone}
-                    onChange={setZone}
-                    required={!profile}
-                    selectClass={input}
-                    placeholders={
-                      profile
-                        ? ['Update District', 'Update Local Authority', 'Update GN Zone']
-                        : ['Select District', 'Select Local Authority', 'Select GN Zone']
-                    }
-                  />
-                </div>
+              <div className="flex items-center gap-3 py-0.5">
+                <span className="h-px flex-1 bg-[#E6E1D6]" />
+                <span className="text-xs text-[#6B7280]">{t('or')}</span>
+                <span className="h-px flex-1 bg-[#E6E1D6]" />
               </div>
 
               <button
-                type="submit"
+                type="button"
                 disabled={busy || googleBusy}
-                className="sm:col-span-2 w-full min-h-[44px] bg-[#0E5A64] hover:bg-[#0B4A53] disabled:opacity-60 text-xs font-bold py-2.5 px-4 rounded-xl text-white shadow-sm transition-all uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5"
+                onClick={handleGoogleSignIn}
+                className="w-full min-h-[44px] bg-[#FAF8F4] hover:bg-[#F5F2EB] border border-[#D8D1C2] disabled:opacity-60 text-[#111827] text-xs font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2.5"
               >
-                {busy ? (
+                {googleBusy ? (
                   <>
-                    <i className="fas fa-spinner fa-spin" />
-                    <span>Saving...</span>
+                    <i className="fas fa-spinner fa-spin text-[#0E5A64]" />
+                    <span>{t('connectingGoogle')}</span>
                   </>
                 ) : (
                   <>
-                    <i className="fas fa-check-circle" />
-                    <span>{profile ? 'Save Changes' : 'Activate Profile'}</span>
+                    <GoogleIcon />
+                    <span>{t('signInGoogle')}</span>
                   </>
                 )}
               </button>
-            </form>
+            </div>
+          )}
 
-            {profile && (
-              <div className="pt-2 border-t border-[#EFECE4]">
+          {/* Register Tab OR Logged-in Profile Mode */}
+          {(profile || tab === 'register') && (
+            <div className="space-y-4">
+              {!profile &&
+                (!googleToken ? (
+                  <button
+                    type="button"
+                    disabled={busy || googleBusy}
+                    onClick={handleGoogleSignIn}
+                    className="w-full min-h-[44px] bg-[#FAF8F4] hover:bg-[#F5F2EB] border border-[#D8D1C2] disabled:opacity-60 text-[#111827] text-xs font-bold py-2.5 px-4 rounded-xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2.5"
+                  >
+                    {googleBusy ? (
+                      <>
+                        <i className="fas fa-spinner fa-spin text-[#0E5A64]" />
+                        <span>{t('connectingGoogle')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <GoogleIcon />
+                        <span>{t('continueGoogle')}</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-[#F0F7F4] border border-[#B7DEC9] rounded-xl px-3 py-2 text-xs text-[#14532D]">
+                    <span className="min-w-0 break-words">
+                      <i className="fas fa-check-circle mr-1.5" />
+                      {t('googleVerified', { email: googlePrefill?.email || '' })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGoogleToken('');
+                        setGooglePrefill(null);
+                      }}
+                      className="text-[#0E5A64] hover:underline font-semibold shrink-0 cursor-pointer min-h-[36px] px-2"
+                    >
+                      {t('clear')}
+                    </button>
+                  </div>
+                ))}
+
+              {profile && (
+                <div className="p-3.5 bg-[#FAF8F4] border border-[#E6E1D6] rounded-xl text-xs space-y-2 font-mono">
+                  <div className="text-[#0E5A64] uppercase text-xs tracking-wider font-bold">
+                    <i className="fas fa-address-card mr-1" /> {tSub('registeredZone')}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                    <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelPhone')}</span> +{profile.phone_number}</div>
+                    <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelDistrict')}</span> {getLocalizedDistrictName(profile.district, locale)}</div>
+                    <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelLocalAuth')}</span> {getLocalizedLocalAuthorityName(profile.local_authority, locale)}</div>
+                    <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelGnZone')}</span> {getLocalizedGnZoneName(profile.gn_zone, locale)}</div>
+                    <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelLanguage')}</span> {langDisplay(profile.language)}</div>
+                  </div>
+                </div>
+              )}
+
+              <form
+                key={profile ? profile.phone_number : googleToken ? `google-${googlePrefill?.email || ''}` : 'standard-register'}
+                onSubmit={handleSave}
+                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+              >
+                {!profile && (
+                  <div>
+                    <label className={label}>
+                      <i className="fas fa-phone text-[#0E5A64] text-xs" /> {t('phoneNumber')}{' '}
+                      <span className="text-[#6B7280] font-mono font-normal">{t('phoneFormat')}</span>
+                    </label>
+                    <input name="phone_number" type="tel" inputMode="tel" autoComplete="tel" placeholder={t('phoneExample')} className={`${input} font-mono`} required />
+                  </div>
+                )}
+
+                <div>
+                  <label className={label}>
+                    <i className="fas fa-user text-[#0E5A64] text-xs" /> {t('fullName')}
+                  </label>
+                  <input
+                    name="full_name"
+                    autoComplete="name"
+                    defaultValue={profile ? profile.full_name : googlePrefill?.full_name || ''}
+                    placeholder={t('namePlaceholder')}
+                    readOnly={Boolean(profile || googleToken)}
+                    className={profile || googleToken ? readOnlyInput : input}
+                    required
+                  />
+                </div>
+
+                <div className={profile || googleToken ? 'sm:col-span-2' : ''}>
+                  <label className={label}>
+                    <i className="fas fa-envelope text-[#0E5A64] text-xs" /> {t('email')}
+                  </label>
+                  <input
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    defaultValue={profile ? profile.email : googlePrefill?.email || ''}
+                    placeholder={t('emailPlaceholder')}
+                    readOnly={Boolean(profile || googleToken)}
+                    className={profile || googleToken ? readOnlyInput : input}
+                    required
+                  />
+                </div>
+
+                {!profile && !googleToken && (
+                  <div>
+                    <label className={label}>
+                      <i className="fas fa-lock text-[#0E5A64] text-xs" /> {t('password')}
+                    </label>
+                    <input name="password" type="password" autoComplete="new-password" placeholder="••••••••" className={input} required />
+                  </div>
+                )}
+
+                <div className="sm:col-span-2">
+                  <label className={label}>
+                    <i className="fas fa-language text-[#0E5A64] text-xs" /> {t('alertLanguage')}
+                  </label>
+                  <select
+                    name="language"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value as 'en' | 'si' | 'ta')}
+                    className={input}
+                  >
+                    <option value="en">{tSub('langEn')}</option>
+                    <option value="si">{tSub('langSi')}</option>
+                    <option value="ta">{tSub('langTa')}</option>
+                  </select>
+                  <p className="text-[11px] text-[#6B7280] mt-1">{t('alertLanguageHint')}</p>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className={label}>
+                    <i className="fas fa-map-pin text-[#0E5A64] text-xs" /> {t('postalAddress')}
+                  </label>
+                  <textarea
+                    name="address"
+                    rows={2}
+                    autoComplete="street-address"
+                    defaultValue={profile?.address || ''}
+                    placeholder={t('addressPlaceholder')}
+                    className={input}
+                    required
+                  />
+                </div>
+
+                <div className="sm:col-span-2 bg-[#FAF8F4] p-3 rounded-xl border border-[#E6E1D6] space-y-2">
+                  <p className="text-xs font-bold text-[#0E5A64] uppercase font-mono tracking-wider">
+                    <i className="fas fa-globe-asia mr-1" /> {t('geoTargeting')}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <ZoneSelects
+                      locations={locations}
+                      value={zone}
+                      onChange={setZone}
+                      required={!profile}
+                      selectClass={input}
+                      placeholders={
+                        profile
+                          ? [tZone('updateDistrict'), tZone('updateLocalAuthority'), tZone('updateGnZone')]
+                          : [tZone('selectDistrict'), tZone('selectLocalAuthority'), tZone('selectGnZone')]
+                      }
+                    />
+                  </div>
+                </div>
+
                 <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleDelete}
-                  className="w-full min-h-[44px] bg-[#FDF2F2] hover:bg-[#FCE4E4] border border-[#E5989B] text-xs font-mono tracking-wider font-bold py-2 px-3 rounded-xl text-[#991B1B] transition-all cursor-pointer uppercase disabled:opacity-60"
+                  type="submit"
+                  disabled={busy || googleBusy}
+                  className="sm:col-span-2 w-full min-h-[44px] bg-[#0E5A64] hover:bg-[#0B4A53] disabled:opacity-60 text-xs font-bold py-2.5 px-4 rounded-xl text-white shadow-sm transition-all uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  <i className="fas fa-trash-alt mr-1" /> Terminate Alerts Subscription
+                  {busy ? (
+                    <>
+                      <i className="fas fa-spinner fa-spin" />
+                      <span>{t('saving')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="fas fa-check-circle" />
+                      <span>{profile ? t('saveChanges') : t('activateProfile')}</span>
+                    </>
+                  )}
                 </button>
-              </div>
-            )}
-          </div>
-        )}
+              </form>
+
+              {profile && (
+                <div className="pt-2 border-t border-[#EFECE4]">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleDelete}
+                    className="w-full min-h-[44px] bg-[#FDF2F2] hover:bg-[#FCE4E4] border border-[#E5989B] text-xs font-mono tracking-wider font-bold py-2 px-3 rounded-xl text-[#991B1B] transition-all cursor-pointer uppercase disabled:opacity-60"
+                  >
+                    <i className="fas fa-trash-alt mr-1" /> {tSub('terminateSubscription')}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

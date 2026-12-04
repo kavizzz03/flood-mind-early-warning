@@ -2,16 +2,19 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { useLocale, useTranslations } from 'next-intl';
 import AppHeader from '@/components/AppHeader';
 import ZoneContextBar from '@/components/ZoneContextBar';
 import BasinAlertBanner from '@/components/BasinAlertBanner';
 import Footer from '@/components/Footer';
-import LazySection, { LazyCardSkeleton } from '@/components/LazySection';
+import LazySection, { LazyCardSkeleton, PageShellSkeleton } from '@/components/LazySection';
 import { RiverProvider, useRiver } from '@/components/RiverContext';
 import { type ZoneSelection } from '@/components/ZoneSelects';
 import AlertModal, { evaluateAlert, type FloodAlert } from '@/components/AlertModal';
+import { MODAL_STATE_KEY } from '@/components/LanguageContext';
 import { api } from '@/lib/api';
 import { KELANI_ZONES } from '@/lib/kelaniZones';
+import { formatDecimal, formatTimeHHMM, getLocalizedStationName } from '@/i18n/format';
 import type {
   ForecastDay,
   HistoryPoint,
@@ -60,15 +63,6 @@ const AuthModal = dynamic(() => import('@/components/AuthModal'), {
   ),
 });
 
-function formatTimeHHMM(date: Date): string {
-  return date.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'Asia/Colombo',
-  });
-}
-
 function buildStationFallbackZoneData(
   station: StationInfo,
   preds: StationPredictionNode[]
@@ -105,6 +99,12 @@ function buildStationFallbackZoneData(
 }
 
 function DashboardContent() {
+  const locale = useLocale();
+  const tRead = useTranslations('readings');
+  const tThresh = useTranslations('thresholds');
+  const tKit = useTranslations('emergencyKit');
+  const tErr = useTranslations('errors');
+  const tCommon = useTranslations('common');
   const { rivers, selectedRiverId, activeRiver, setSelectedRiverId } = useRiver();
 
   const pageShellRef = useRef<HTMLDivElement | null>(null);
@@ -122,7 +122,17 @@ function DashboardContent() {
   const [error, setError] = useState('');
   const [zonePickerOpen, setZonePickerOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [lastUpdatedLabel, setLastUpdatedLabel] = useState('');
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const tErrRef = useRef(tErr);
+  useEffect(() => {
+    tErrRef.current = tErr;
+  }, [tErr]);
+  const lastUpdatedLabel = useMemo(
+    () => (lastUpdatedAt ? formatTimeHHMM(lastUpdatedAt, locale) : ''),
+    [lastUpdatedAt, locale]
+  );
   const [chartModal, setChartModal] = useState<{
     mode: 'trend' | 'basin';
     history: HistoryPoint[];
@@ -130,6 +140,39 @@ function DashboardContent() {
   } | null>(null);
 
   const anyModalOpen = authModalOpen || Boolean(chartModal);
+
+  // Restore open modal state across locale switches
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(MODAL_STATE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { authModalOpen?: boolean; chartMode?: 'trend' | 'basin' | null; zonePickerOpen?: boolean };
+      // Restoring persisted modal state after a locale switch is an intentional one-time sync from sessionStorage.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (saved.authModalOpen) setAuthModalOpen(true);
+      if (saved.zonePickerOpen) setZonePickerOpen(true);
+      if (saved.chartMode === 'trend' || saved.chartMode === 'basin') {
+        setChartModal({ mode: saved.chartMode, history: [], stations: [] });
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        MODAL_STATE_KEY,
+        JSON.stringify({
+          authModalOpen,
+          zonePickerOpen,
+          chartMode: chartModal?.mode ?? null,
+        })
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [authModalOpen, zonePickerOpen, chartModal?.mode]);
 
   const prefetchAuthBundle = useCallback(() => {
     if (prefetchedAuthRef.current) return;
@@ -161,7 +204,8 @@ function DashboardContent() {
     try {
       const data = await api.zoneData(gn, rKey, district, localAuthority);
       setZoneData(data);
-      setLastUpdatedLabel(formatTimeHHMM(new Date()));
+      setLastUpdatedAt(new Date());
+      setRefreshFailed(false);
       if (data.current) {
         const a = evaluateAlert(data.current);
         if (a) setAlert((prev) => prev ?? a);
@@ -171,7 +215,7 @@ function DashboardContent() {
       if (msg.startsWith('Backend 503:')) {
         setError(msg.replace('Backend 503: ', ''));
       } else {
-        setError('Could not load zone telemetry.');
+        setError(tErrRef.current('zoneTelemetryFailed'));
       }
     }
   }, []);
@@ -209,7 +253,24 @@ function DashboardContent() {
         setBasinStations(stationsList);
         setStationsLoadedKey(rKey);
         setProfile(me.profile);
-        setLastUpdatedLabel(formatTimeHHMM(new Date()));
+        setLastUpdatedAt(new Date());
+        setRefreshFailed(false);
+
+        // Preserve user's previously chosen zone for this river across locale switches
+        try {
+          const savedZoneRaw = window.sessionStorage.getItem(`floodmind_zone_${rKey}`);
+          if (savedZoneRaw) {
+            const savedZone = JSON.parse(savedZoneRaw) as ZoneSelection;
+            if (savedZone.gn_zone && locs.some((z) => z.gn_zone === savedZone.gn_zone)) {
+              setSel(savedZone);
+              setAutoLoaded(false);
+              loadZone(savedZone.gn_zone, rKey, savedZone.district, savedZone.local_authority);
+              return;
+            }
+          }
+        } catch {
+          /* ignore */
+        }
 
         if (me.profile?.gn_zone) {
           const p = me.profile;
@@ -252,7 +313,7 @@ function DashboardContent() {
       .catch(() => {
         if (active) {
           setStationsLoadedKey(rKey);
-          setError('Cannot reach the Python FastAPI backend (port 8000). Start the backend and refresh.');
+          setError(tErrRef.current('backendUnreachable'));
         }
       });
 
@@ -261,35 +322,53 @@ function DashboardContent() {
     };
   }, [selectedRiverId, loadZone]);
 
-  // Live 30-second refresh for basin stations and active zone
+  // Live 30-second refresh for basin stations and active zone (preserves existing values during fetch)
   useEffect(() => {
     const rKey = selectedRiverId;
     if (!rKey) return;
-    const timer = window.setInterval(() => {
-      api
-        .stations(rKey)
-        .then((rows) => {
-          setBasinStations(rows);
-          setLastUpdatedLabel(formatTimeHHMM(new Date()));
-        })
-        .catch(() => { });
-
-      if (sel.gn_zone) {
-        api
-          .zoneData(sel.gn_zone, rKey)
-          .then((data) => setZoneData(data))
-          .catch(() => { });
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      if (cancelled) return;
+      setIsRefreshing(true);
+      try {
+        const [stationsRes, zoneRes] = await Promise.all([
+          api.stations(rKey),
+          sel.gn_zone ? api.zoneData(sel.gn_zone, rKey, sel.district, sel.local_authority) : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+        setBasinStations(stationsRes);
+        if (zoneRes) setZoneData(zoneRes);
+        setLastUpdatedAt(new Date());
+        setRefreshFailed(false);
+      } catch {
+        if (!cancelled) setRefreshFailed(true);
+      } finally {
+        if (!cancelled) setIsRefreshing(false);
       }
     }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [selectedRiverId, sel.gn_zone]);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [selectedRiverId, sel.gn_zone, sel.district, sel.local_authority]);
 
   const onSelect = (v: ZoneSelection) => {
     setSel(v);
     setAutoLoaded(false);
     setAlert(null);
+    if (selectedRiverId) {
+      try {
+        if (v.gn_zone) {
+          window.sessionStorage.setItem(`floodmind_zone_${selectedRiverId}`, JSON.stringify(v));
+        } else {
+          window.sessionStorage.removeItem(`floodmind_zone_${selectedRiverId}`);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
     if (v.gn_zone && selectedRiverId) {
-      loadZone(v.gn_zone, selectedRiverId);
+      loadZone(v.gn_zone, selectedRiverId, v.district, v.local_authority);
     } else if (basinStations.length > 0) {
       setZoneData(buildStationFallbackZoneData(basinStations[0], []));
     } else {
@@ -302,13 +381,19 @@ function DashboardContent() {
       setAlert(null);
       const matchingZone = locations.find((z) => z.station_id === station.id);
       if (matchingZone && selectedRiverId) {
-        setSel({
+        const nextSel = {
           district: matchingZone.district,
           local_authority: matchingZone.local_authority,
           gn_zone: matchingZone.gn_zone,
-        });
+        };
+        setSel(nextSel);
+        try {
+          window.sessionStorage.setItem(`floodmind_zone_${selectedRiverId}`, JSON.stringify(nextSel));
+        } catch {
+          /* ignore */
+        }
         setAutoLoaded(false);
-        loadZone(matchingZone.gn_zone, selectedRiverId);
+        loadZone(matchingZone.gn_zone, selectedRiverId, matchingZone.district, matchingZone.local_authority);
       } else {
         setSel({ district: '', local_authority: '', gn_zone: '' });
         setAutoLoaded(false);
@@ -399,22 +484,28 @@ function DashboardContent() {
   const statusMeta = (() => {
     if (!hasTelemetry || waterLevel === null || !cur) {
       return {
-        text: activeStations.length === 0 && !riverLoading ? 'No stations active' : 'Awaiting station data',
+        text: activeStations.length === 0 && !riverLoading ? tRead('statusNoStations') : tRead('statusAwaiting'),
         pill: 'bg-[#F5F2EB] text-[#6B7280] border-[#E6E1D6]',
         bar: 'bg-[#9CA3AF]',
       };
     }
     if (criticalM > 0 && waterLevel >= criticalM) {
-      return { text: 'Critical Flood', pill: 'bg-[#FDF2F2] text-[#991B1B] border-[#E5989B]', bar: 'bg-[#C82333]' };
+      return { text: tRead('statusCritical'), pill: 'bg-[#FDF2F2] text-[#991B1B] border-[#E5989B]', bar: 'bg-[#C82333]' };
     }
     if (majorM > 0 && waterLevel >= majorM) {
-      return { text: 'Major Flood', pill: 'bg-[#FFF5EB] text-[#9A3412] border-[#F5B076]', bar: 'bg-[#EA580C]' };
+      return { text: tRead('statusMajor'), pill: 'bg-[#FFF5EB] text-[#9A3412] border-[#F5B076]', bar: 'bg-[#EA580C]' };
     }
     if (minorM > 0 && waterLevel >= minorM) {
-      return { text: 'Minor Flood', pill: 'bg-[#FFFBEB] text-[#92400E] border-[#FCD34D]', bar: 'bg-[#D97706]' };
+      return { text: tRead('statusMinor'), pill: 'bg-[#FFFBEB] text-[#92400E] border-[#FCD34D]', bar: 'bg-[#D97706]' };
     }
-    return { text: 'Normal Level', pill: 'bg-[#F0F7F4] text-[#14532D] border-[#B7DEC9]', bar: 'bg-[#0E5A64]' };
+    return { text: tRead('statusNormal'), pill: 'bg-[#F0F7F4] text-[#14532D] border-[#B7DEC9]', bar: 'bg-[#0E5A64]' };
   })();
+
+  const localizedStationName = cur?.station_name ? getLocalizedStationName(cur.station_name, locale) : null;
+  const unitM = tCommon('unitMeters');
+  const unitMm = tCommon('unitMillimeters');
+  const unitC = tCommon('unitCelsius');
+  const unitPct = tCommon('unitPercent');
 
   // Dynamic rainfall sparkline bars derived from current + forecast rainfall
   const rainfallSparkBars = useMemo(() => {
@@ -435,6 +526,16 @@ function DashboardContent() {
         className="min-h-dvh bg-[#FAF8F4] text-[#111827] flex flex-col overflow-x-hidden"
       >
         {alert && <AlertModal alert={alert} onClose={() => setAlert(null)} />}
+
+        {/* Subtle top progress indicator for river switches & live refreshes */}
+        {(riverLoading || isRefreshing) && (
+          <div
+            aria-hidden="true"
+            className="fixed top-0 inset-x-0 h-[2.5px] z-[70] bg-[#087985]/15 overflow-hidden pointer-events-none"
+          >
+            <div className="h-full w-2/5 bg-gradient-to-r from-[#087985] via-[#18B6D2] to-[#087985] fm-top-progress" />
+          </div>
+        )}
 
         {/* Tier 1: Primary Navigation Bar (Admin Hub removed) */}
         <AppHeader
@@ -460,6 +561,8 @@ function DashboardContent() {
           assignedStationName={cur?.station_name ?? null}
           autoLoaded={autoLoaded}
           lastUpdatedLabel={lastUpdatedLabel}
+          isRefreshing={isRefreshing || riverLoading}
+          refreshFailed={refreshFailed}
           zonePickerOpen={zonePickerOpen}
           onToggleZonePicker={(open) => setZonePickerOpen((prev) => (open !== undefined ? open : !prev))}
         />
@@ -495,7 +598,7 @@ function DashboardContent() {
           )}
 
           {/* Row 1: Four Live Telemetry KPI Cards */}
-          <section aria-label="Live station metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <section aria-label={tRead('liveMetricsAria')} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* 1. Station Water Level */}
             <div className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 flex items-center gap-4">
               <div className="relative w-4 h-16 rounded-full border border-[#D8D1C2] bg-[#FAF8F4] overflow-hidden shrink-0">
@@ -505,25 +608,27 @@ function DashboardContent() {
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                    Water Level
+                    {tRead('waterLevel')}
                   </span>
                   <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusMeta.pill}`}>
                     {statusMeta.text}
                   </span>
                 </div>
                 <div className="text-2xl sm:text-3xl font-extrabold text-[#111827] leading-tight mt-1 tabular-nums">
-                  {waterLevel !== null ? (
+                  {riverLoading ? (
+                    <span className="inline-block h-7 w-24 rounded-lg bg-[#EFECE4] animate-pulse align-middle" aria-hidden="true" />
+                  ) : waterLevel !== null ? (
                     <>
-                      {waterLevel.toFixed(2)} <span className="text-base font-semibold text-[#6B7280]">m</span>
+                      {formatDecimal(waterLevel, locale, 2)} <span className="text-base font-semibold text-[#6B7280]">{unitM}</span>
                     </>
                   ) : (
-                    <span className="text-[#9CA3AF] text-xl">-- m</span>
+                    <span className="text-[#9CA3AF] text-xl">-- {unitM}</span>
                   )}
                 </div>
                 <div className="text-[11px] text-[#6B7280] mt-0.5 truncate">
-                  {cur?.station_name ?? activeRiver.name}
+                  {localizedStationName ?? activeRiver.name}
                 </div>
               </div>
             </div>
@@ -533,15 +638,17 @@ function DashboardContent() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                    Station Rainfall
+                    {tRead('stationRainfall')}
                   </div>
                   <div className="text-2xl sm:text-3xl font-extrabold text-[#0E5A64] leading-tight mt-1 tabular-nums">
-                    {rainfallVal !== null ? (
+                    {riverLoading ? (
+                      <span className="inline-block h-7 w-24 rounded-lg bg-[#E8F2F3] animate-pulse align-middle" aria-hidden="true" />
+                    ) : rainfallVal !== null ? (
                       <>
-                        {rainfallVal.toFixed(1)} <span className="text-base font-semibold text-[#6B7280]">mm</span>
+                        {formatDecimal(rainfallVal, locale, 1)} <span className="text-base font-semibold text-[#6B7280]">{unitMm}</span>
                       </>
                     ) : (
-                      <span className="text-[#9CA3AF] text-xl">-- mm</span>
+                      <span className="text-[#9CA3AF] text-xl">-- {unitMm}</span>
                     )}
                   </div>
                 </div>
@@ -568,18 +675,20 @@ function DashboardContent() {
               </div>
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                  Temperature
+                  {tRead('temperature')}
                 </div>
                 <div className="text-2xl sm:text-3xl font-extrabold text-[#111827] leading-tight mt-0.5 tabular-nums">
-                  {tempVal !== null ? (
+                  {riverLoading ? (
+                    <span className="inline-block h-7 w-20 rounded-lg bg-[#EFECE4] animate-pulse align-middle" aria-hidden="true" />
+                  ) : tempVal !== null ? (
                     <>
-                      {tempVal.toFixed(1)} <span className="text-base font-semibold text-[#6B7280]">°C</span>
+                      {formatDecimal(tempVal, locale, 1)} <span className="text-base font-semibold text-[#6B7280]">{unitC}</span>
                     </>
                   ) : (
-                    <span className="text-[#9CA3AF] text-xl">-- °C</span>
+                    <span className="text-[#9CA3AF] text-xl">-- {unitC}</span>
                   )}
                 </div>
-                <div className="text-[11px] text-[#6B7280] mt-0.5">Surface weather</div>
+                <div className="text-[11px] text-[#6B7280] mt-0.5">{tRead('surfaceWeather')}</div>
               </div>
             </div>
 
@@ -590,19 +699,21 @@ function DashboardContent() {
               </div>
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                  Relative Humidity
+                  {tRead('relativeHumidity')}
                 </div>
                 <div className="text-2xl sm:text-3xl font-extrabold text-[#111827] leading-tight mt-0.5 tabular-nums">
-                  {humidityVal !== null ? (
+                  {riverLoading ? (
+                    <span className="inline-block h-7 w-16 rounded-lg bg-[#EFECE4] animate-pulse align-middle" aria-hidden="true" />
+                  ) : humidityVal !== null ? (
                     <>
                       {Math.round(humidityVal)}
-                      <span className="text-base font-semibold text-[#6B7280] ml-0.5">%</span>
+                      <span className="text-base font-semibold text-[#6B7280] ml-0.5">{unitPct}</span>
                     </>
                   ) : (
-                    <span className="text-[#9CA3AF] text-xl">-- %</span>
+                    <span className="text-[#9CA3AF] text-xl">-- {unitPct}</span>
                   )}
                 </div>
-                <div className="text-[11px] text-[#6B7280] mt-0.5">Station sensor</div>
+                <div className="text-[11px] text-[#6B7280] mt-0.5">{tRead('stationSensor')}</div>
               </div>
             </div>
           </section>
@@ -616,12 +727,12 @@ function DashboardContent() {
                   <h2 className="text-sm font-bold text-[#111827] flex items-center gap-2 min-w-0 break-words">
                     <i className="fas fa-sliders-h text-[#0E5A64] shrink-0" />
                     <span className="break-words">
-                      {cur?.station_name ? `${cur.station_name} — Safety Thresholds` : `${activeRiver.name} — Safety Thresholds`}
+                      {tThresh('sectionTitle', { target: localizedStationName ?? activeRiver.name })}
                     </span>
                   </h2>
                   {waterLevel !== null && (
                     <span className="text-xs font-mono font-bold text-[#0E5A64] tabular-nums">
-                      Current: {waterLevel.toFixed(2)} m
+                      {tRead('currentLabel', { value: formatDecimal(waterLevel, locale, 2) })}
                     </span>
                   )}
                 </div>
@@ -630,21 +741,21 @@ function DashboardContent() {
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 font-mono text-xs">
                       <div className="bg-[#FFFBEB] border border-[#FCD34D] rounded-xl p-2.5 sm:p-3 text-center">
-                        <div className="text-xs sm:text-[10px] font-bold text-[#92400E] uppercase">Minor Flood</div>
+                        <div className="text-xs sm:text-[10px] font-bold text-[#92400E] uppercase">{tThresh('minorFlood')}</div>
                         <div className="text-sm sm:text-base font-extrabold text-[#B45309] mt-0.5 tabular-nums">
-                          {minorM.toFixed(2)} m
+                          {formatDecimal(minorM, locale, 2)} {unitM}
                         </div>
                       </div>
                       <div className="bg-[#FFF5EB] border border-[#F5B076] rounded-xl p-2.5 sm:p-3 text-center">
-                        <div className="text-xs sm:text-[10px] font-bold text-[#9A3412] uppercase">Major Flood</div>
+                        <div className="text-xs sm:text-[10px] font-bold text-[#9A3412] uppercase">{tThresh('majorFlood')}</div>
                         <div className="text-sm sm:text-base font-extrabold text-[#C2410C] mt-0.5 tabular-nums">
-                          {majorM.toFixed(2)} m
+                          {formatDecimal(majorM, locale, 2)} {unitM}
                         </div>
                       </div>
                       <div className="bg-[#FDF2F2] border border-[#E5989B] rounded-xl p-2.5 sm:p-3 text-center">
-                        <div className="text-xs sm:text-[10px] font-bold text-[#7F1D1D] uppercase">Critical Level</div>
+                        <div className="text-xs sm:text-[10px] font-bold text-[#7F1D1D] uppercase">{tThresh('criticalLevel')}</div>
                         <div className="text-sm sm:text-base font-extrabold text-[#B91C1C] mt-0.5 tabular-nums">
-                          {criticalM.toFixed(2)} m
+                          {formatDecimal(criticalM, locale, 2)} {unitM}
                         </div>
                       </div>
                     </div>
@@ -658,16 +769,16 @@ function DashboardContent() {
                         />
                       </div>
                       <div className="flex justify-between text-[10px] font-mono text-[#6B7280]">
-                        <span>0.00 m baseline</span>
-                        <span>Critical cap {criticalM.toFixed(2)} m</span>
+                        <span>{tThresh('baseline')}</span>
+                        <span>{tThresh('criticalCap', { value: formatDecimal(criticalM, locale, 2) })}</span>
                       </div>
                     </div>
                   </div>
                 ) : (
                   <div className="rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-4 text-xs text-[#6B7280]">
                     {activeStations.length === 0 && !riverLoading
-                      ? `No gauging stations configured for ${activeRiver.name} yet.`
-                      : `Use "Change zone" above to select your Grama Niladhari zone in ${activeRiver.name}.`}
+                      ? tThresh('noStationsForRiver', { river: activeRiver.name })
+                      : tThresh('selectZoneHint', { river: activeRiver.name })}
                   </div>
                 )}
               </section>
@@ -676,7 +787,7 @@ function DashboardContent() {
               <LazySection minHeight={172}>
                 <PredictiveModelsCard
                   key={`forecast-${selectedRiverId}`}
-                  titleLabel={cur?.station_name ?? activeRiver.name}
+                  titleLabel={localizedStationName ?? activeRiver.name}
                   forecast={activeForecast}
                 />
               </LazySection>
@@ -728,19 +839,19 @@ function DashboardContent() {
           {/* Row 4: Emergency Preparedness Kit */}
           <section className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#111827] flex items-center gap-2">
-              <i className="fas fa-first-aid text-[#C82333]" /> Emergency Preparedness Checklist
+              <i className="fas fa-first-aid text-[#C82333]" /> {tKit('title')}
             </h3>
             <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-xs text-[#4B5563]">
               {[
-                'Keep emergency contacts handy (1990 / 117)',
-                'Prepare sandbags for low-lying entrances',
-                'Charge mobile phones and power banks',
-                'Store drinking water and dry rations',
-                'Know your nearest evacuation centre',
-              ].map((t) => (
-                <li key={t} className="flex items-center gap-2">
+                tKit('itemContacts'),
+                tKit('itemSandbags'),
+                tKit('itemCharge'),
+                tKit('itemWater'),
+                tKit('itemEvacuation'),
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-2">
                   <i className="fas fa-check-circle text-[#0E5A64] shrink-0" />
-                  <span>{t}</span>
+                  <span>{item}</span>
                 </li>
               ))}
             </ul>
@@ -783,7 +894,7 @@ function DashboardContent() {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#FAF8F4]" />}>
+    <Suspense fallback={<PageShellSkeleton />}>
       <RiverProvider>
         <DashboardContent />
       </RiverProvider>

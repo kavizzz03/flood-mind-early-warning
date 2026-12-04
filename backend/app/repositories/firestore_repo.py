@@ -968,6 +968,7 @@ class FirestoreRepository:
                 "district": str(u.get("district", "")),
                 "local_authority": str(u.get("local_authority", "")),
                 "gn_zone": str(u.get("gn_zone", "")),
+                "language": str(u.get("language") or "en").lower() if str(u.get("language") or "en").lower() in ("en", "si", "ta") else "en",
                 "auth_provider": u.get("auth_provider"),
                 "created_at": str(u.get("created_at", "")),
                 "updated_at": str(u.get("updated_at", "")),
@@ -981,6 +982,7 @@ class FirestoreRepository:
         user = self.get_subscriber(phone_number)
         if not user:
             return None
+        raw_lang = str(user.get("language") or "en").lower()
         return {
             "phone_number": user["phone_number"],
             "full_name": user["full_name"],
@@ -990,6 +992,7 @@ class FirestoreRepository:
             "district": user["district"],
             "local_authority": user["local_authority"],
             "gn_zone": user["gn_zone"],
+            "language": raw_lang if raw_lang in ("en", "si", "ta") else "en",
             "auth_provider": user.get("auth_provider"),
             "created_at": user.get("created_at"),
             "updated_at": user.get("updated_at"),
@@ -997,11 +1000,16 @@ class FirestoreRepository:
 
     def create_subscriber(self, data: Dict[str, Any]) -> None:
         now_str = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
-        payload = {**data, "created_at": now_str, "updated_at": now_str}
+        raw_lang = str(data.get("language") or "en").lower()
+        lang = raw_lang if raw_lang in ("en", "si", "ta") else "en"
+        payload = {**data, "language": lang, "created_at": now_str, "updated_at": now_str}
         self.db.collection("user_subscribers").document(data["phone_number"]).set(payload)
         _invalidate_cache("user_subscribers")
 
     def update_subscriber(self, phone_number: str, updates: Dict[str, Any]) -> None:
+        if "language" in updates:
+            raw_lang = str(updates["language"] or "en").lower()
+            updates["language"] = raw_lang if raw_lang in ("en", "si", "ta") else "en"
         updates["updated_at"] = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
         self.db.collection("user_subscribers").document(phone_number).update(updates)
         _invalidate_cache("user_subscribers")
@@ -1009,6 +1017,66 @@ class FirestoreRepository:
     def delete_subscriber(self, phone_number: str) -> None:
         self.db.collection("user_subscribers").document(phone_number).delete()
         _invalidate_cache("user_subscribers")
+
+    # ------------------------------------------------------------------
+    # Translation Feedback
+    # ------------------------------------------------------------------
+    def create_translation_feedback(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        now_str = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
+        doc_ref = self.db.collection("translation_feedback").document()
+        payload = {
+            "id": doc_ref.id,
+            "page_url": str(data["page_url"]).strip()[:500],
+            "language": str(data["language"]).strip().lower(),
+            "original_text": str(data["original_text"]).strip()[:500],
+            "suggested_text": str(data["suggested_text"]).strip()[:500],
+            "message_key": (str(data["message_key"]).strip()[:200] if data.get("message_key") else None),
+            "status": "pending",
+            "created_at": now_str,
+            "reviewed_at": None,
+        }
+        doc_ref.set(payload)
+        _invalidate_cache("translation_feedback")
+        return payload
+
+    def list_translation_feedback(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        items = list(self._get_collection("translation_feedback"))
+        if status:
+            items = [i for i in items if str(i.get("status", "pending")) == status]
+        items.sort(key=lambda i: str(i.get("created_at", "")), reverse=True)
+        return [
+            {
+                "id": str(i.get("id", "")),
+                "page_url": str(i.get("page_url", "")),
+                "language": str(i.get("language", "en")),
+                "original_text": str(i.get("original_text", "")),
+                "suggested_text": str(i.get("suggested_text", "")),
+                "message_key": i.get("message_key"),
+                "status": str(i.get("status", "pending")),
+                "created_at": str(i.get("created_at", "")),
+                "reviewed_at": i.get("reviewed_at"),
+            }
+            for i in items
+        ]
+
+    def update_translation_feedback(self, feedback_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        doc_ref = self.db.collection("translation_feedback").document(feedback_id)
+        snap = doc_ref.get(retry=None, timeout=5.0)
+        if not snap.exists:
+            return None
+        patch: Dict[str, Any] = {
+            "status": updates["status"],
+            "reviewed_at": _now_colombo().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        if updates.get("message_key") is not None:
+            patch["message_key"] = str(updates["message_key"]).strip()[:200] or None
+        if updates.get("suggested_text") is not None:
+            patch["suggested_text"] = str(updates["suggested_text"]).strip()[:500]
+        doc_ref.update(patch)
+        _invalidate_cache("translation_feedback")
+        merged = {**(snap.to_dict() or {}), **patch}
+        merged["id"] = str(merged.get("id") or feedback_id)
+        return merged
 
     def get_admin(self, username: str) -> Optional[Dict[str, Any]]:
         try:

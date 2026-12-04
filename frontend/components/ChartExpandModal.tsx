@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chart } from 'react-chartjs-2';
+import { useLocale, useTranslations } from 'next-intl';
 import '@/lib/chart';
 import { api } from '@/lib/api';
 import type { HistoryPoint, StationInfo } from '@/lib/types';
+import { formatDateTime, formatDecimal, getLocalizedStationName } from '@/i18n/format';
 import WaterLevelTrendChart from './WaterLevelTrendChart';
 
 function mergeHistoryPoints(existing: HistoryPoint[], incoming: HistoryPoint[]): HistoryPoint[] {
@@ -12,18 +14,6 @@ function mergeHistoryPoints(existing: HistoryPoint[], incoming: HistoryPoint[]):
   for (const pt of existing) byTime.set(pt.recorded_at, pt);
   for (const pt of incoming) byTime.set(pt.recorded_at, pt);
   return Array.from(byTime.values()).sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
-}
-
-function classifyLevel(
-  val: number,
-  minor: number | null,
-  major: number | null,
-  critical: number | null
-): { label: string; cls: string } {
-  if (critical !== null && val >= critical) return { label: 'CRITICAL', cls: 'text-[#B91C1C]' };
-  if (major !== null && val >= major) return { label: 'MAJOR', cls: 'text-[#C2410C]' };
-  if (minor !== null && val >= minor) return { label: 'MINOR', cls: 'text-[#B45309]' };
-  return { label: 'NORMAL', cls: 'text-[#15803D]' };
 }
 
 export interface ChartModalProps {
@@ -53,6 +43,13 @@ export default function ChartExpandModal({
   initialStations,
   onClose,
 }: ChartModalProps) {
+  const locale = useLocale();
+  const tCharts = useTranslations('charts');
+  const tTools = useTranslations('tools');
+  const tRead = useTranslations('readings');
+  const tAuth = useTranslations('auth');
+  const tCommon = useTranslations('common');
+
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
 
@@ -62,6 +59,18 @@ export default function ChartExpandModal({
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [exhausted, setExhausted] = useState(false);
 
+  const classifyLevel = (
+    val: number,
+    minor: number | null,
+    major: number | null,
+    critical: number | null
+  ): { label: string; cls: string } => {
+    if (critical !== null && val >= critical) return { label: tRead('statusCriticalShort'), cls: 'text-[#B91C1C]' };
+    if (major !== null && val >= major) return { label: tRead('statusMajorShort'), cls: 'text-[#C2410C]' };
+    if (minor !== null && val >= minor) return { label: tRead('statusMinorShort'), cls: 'text-[#B45309]' };
+    return { label: tRead('statusNormalShort'), cls: 'text-[#15803D]' };
+  };
+
   useEffect(() => {
     let active = true;
     if (mode === 'trend' && stationId && initialHistory.length === 0) {
@@ -70,7 +79,7 @@ export default function ChartExpandModal({
         .then((rows) => {
           if (active) setHistory(rows);
         })
-        .catch(() => { });
+        .catch(() => {});
     }
     if (mode === 'basin' && riverKey && initialStations.length === 0) {
       api
@@ -78,7 +87,7 @@ export default function ChartExpandModal({
         .then((rows) => {
           if (active) setStations(rows);
         })
-        .catch(() => { });
+        .catch(() => {});
     }
     return () => {
       active = false;
@@ -161,10 +170,12 @@ export default function ChartExpandModal({
   );
 
   const assignedStation = stationId ? stations.find((s) => s.id === stationId) ?? null : null;
+  const targetLabel = stationName ? getLocalizedStationName(stationName, locale) : riverName;
+  const unitM = tCommon('unitMeters');
   const title =
     mode === 'trend'
-      ? `Water Level Trends ${stationName ? `· ${stationName}` : `· ${riverName}`}`
-      : `${riverName} — Basin Critical Threshold Mapping (${stations.length} Stations)`;
+      ? tCharts('trendTitle', { target: targetLabel })
+      : tCharts('basinCriticalTitle', { river: riverName, count: stations.length });
 
   return (
     <div
@@ -193,7 +204,7 @@ export default function ChartExpandModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
+            aria-label={tAuth('closeModalAria')}
             className="w-11 h-11 rounded-full border border-[#DDD7C9] bg-[#FAF8F4] text-[#6B7280] hover:text-[#111827] hover:bg-[#F5F2EB] transition flex items-center justify-center cursor-pointer text-lg shrink-0"
           >
             ×
@@ -217,19 +228,20 @@ export default function ChartExpandModal({
             />
           ) : (
             <div className="h-[240px] rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] flex items-center justify-center text-xs text-[#6B7280]">
-              No water level history available for this selection yet.
+              {tCharts('noHistoryModal')}
             </div>
           )
         ) : (
           <div className="relative w-full overflow-hidden h-[300px] sm:h-[360px]">
             <Chart
+              key={`modal-basin-${locale}`}
               type="bar"
               data={{
-                labels: stations.map((s) => s.name.replace(/^Station\s+\d+\s*[-–·]\s*/i, '')),
+                labels: stations.map((s) => getLocalizedStationName(s.name, locale)),
                 datasets: [
                   {
                     type: 'bar',
-                    label: 'Current Gauge Level (m)',
+                    label: tCharts('currentGaugeLevelUnit'),
                     data: stations.map((s) => parseFloat(s.current_water_level)),
                     backgroundColor: stations.map((s) =>
                       assignedStation && s.id === assignedStation.id ? '#0E5A64' : '#7CB3BC'
@@ -239,7 +251,7 @@ export default function ChartExpandModal({
                   },
                   {
                     type: 'line',
-                    label: 'Minor Threat (m)',
+                    label: tCharts('minorFloodUnit'),
                     data: stations.map((s) => parseFloat(s.minor_flood_m)),
                     borderColor: '#D97706',
                     pointRadius: 4,
@@ -247,7 +259,7 @@ export default function ChartExpandModal({
                   },
                   {
                     type: 'line',
-                    label: 'Major Threat (m)',
+                    label: tCharts('majorFloodUnit'),
                     data: stations.map((s) => parseFloat(s.major_flood_m)),
                     borderColor: '#EA580C',
                     pointRadius: 4,
@@ -255,7 +267,7 @@ export default function ChartExpandModal({
                   },
                   {
                     type: 'line',
-                    label: 'Critical Threshold (m)',
+                    label: tCharts('criticalLevelUnit'),
                     data: stations.map((s) => parseFloat(s.critical_flood_m)),
                     borderColor: '#C82333',
                     pointRadius: 4,
@@ -267,10 +279,25 @@ export default function ChartExpandModal({
                 responsive: true,
                 maintainAspectRatio: false,
                 scales: {
-                  y: { beginAtZero: true, grid: { color: 'rgba(15,23,42,0.06)' }, ticks: { color: '#4B5563', font: { family: 'monospace' } } },
+                  y: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(15,23,42,0.06)' },
+                    ticks: {
+                      color: '#4B5563',
+                      font: { family: 'monospace' },
+                      callback: (v) => formatDecimal(Number(v), locale, 1),
+                    },
+                  },
                   x: { grid: { display: false }, ticks: { color: '#374151' } },
                 },
-                plugins: { legend: { labels: { color: '#374151', font: { size: 11 } } } },
+                plugins: {
+                  legend: { labels: { color: '#374151', font: { size: 11 } } },
+                  tooltip: {
+                    callbacks: {
+                      label: (ctx) => `${ctx.dataset.label}: ${formatDecimal(Number(ctx.parsed.y), locale, 2)} ${unitM}`,
+                    },
+                  },
+                },
               }}
             />
           </div>
@@ -280,7 +307,7 @@ export default function ChartExpandModal({
         <div className="space-y-1.5">
           <p className="sm:hidden text-xs text-[#6B7280] flex items-center gap-1.5">
             <i className="fas fa-arrows-left-right text-[#0E5A64]" />
-            <span>Swipe horizontally to view all columns</span>
+            <span>{tTools('swipeHint')}</span>
           </p>
           <div className="rounded-xl border border-[#E6E1D6] bg-white overflow-hidden">
             <div className="max-h-[260px] overflow-auto">
@@ -288,9 +315,9 @@ export default function ChartExpandModal({
                 <table className="w-full text-left text-xs font-mono">
                   <thead className="sticky top-0 bg-[#F5F2EB] text-[#374151] border-b border-[#E6E1D6] z-10">
                     <tr>
-                      <th className="px-3.5 py-2.5">Timestamp</th>
-                      <th className="px-3.5 py-2.5">Water Level (m)</th>
-                      <th className="px-3.5 py-2.5">Status</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableTimestamp')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableWaterLevel')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableStatus')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1EDE4]">
@@ -299,8 +326,8 @@ export default function ChartExpandModal({
                       const st = classifyLevel(lvl, minorFloodM, majorFloodM, criticalFloodM);
                       return (
                         <tr key={row.recorded_at} className="hover:bg-[#FAF8F4]">
-                          <td className="px-3.5 py-2 text-[#4B5563]">{row.recorded_at}</td>
-                          <td className="px-3.5 py-2 text-[#111827] font-bold">{lvl.toFixed(2)} m</td>
+                          <td className="px-3.5 py-2 text-[#4B5563]">{formatDateTime(row.recorded_at, locale, true)}</td>
+                          <td className="px-3.5 py-2 text-[#111827] font-bold">{formatDecimal(lvl, locale, 2)} {unitM}</td>
                           <td className={`px-3.5 py-2 font-bold ${st.cls}`}>{st.label}</td>
                         </tr>
                       );
@@ -308,7 +335,7 @@ export default function ChartExpandModal({
                     {history.length === 0 && (
                       <tr>
                         <td colSpan={3} className="px-3.5 py-4 text-center text-[#6B7280]">
-                          No readings available.
+                          {tCharts('noReadings')}
                         </td>
                       </tr>
                     )}
@@ -318,13 +345,13 @@ export default function ChartExpandModal({
                 <table className="w-full text-left text-xs font-mono">
                   <thead className="sticky top-0 bg-[#F5F2EB] text-[#374151] border-b border-[#E6E1D6] z-10">
                     <tr>
-                      <th className="px-3.5 py-2.5">Station</th>
-                      <th className="px-3.5 py-2.5">Current (m)</th>
-                      <th className="px-3.5 py-2.5">Minor (m)</th>
-                      <th className="px-3.5 py-2.5">Major (m)</th>
-                      <th className="px-3.5 py-2.5">Critical (m)</th>
-                      <th className="px-3.5 py-2.5">Status</th>
-                      <th className="px-3.5 py-2.5">Recorded At</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableStation')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableCurrent')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableMinor')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableMajor')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableCritical')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableStatus')}</th>
+                      <th className="px-3.5 py-2.5">{tCharts('tableRecordedAt')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1EDE4]">
@@ -339,20 +366,20 @@ export default function ChartExpandModal({
                           key={s.id}
                           className={`hover:bg-[#FAF8F4] ${assignedStation?.id === s.id ? 'bg-[#E8F2F3]/70' : ''}`}
                         >
-                          <td className="px-3.5 py-2 text-[#111827] font-semibold">{s.name}</td>
-                          <td className="px-3.5 py-2 text-[#0E5A64] font-bold">{lvl.toFixed(2)}</td>
-                          <td className="px-3.5 py-2 text-[#B45309]">{minor.toFixed(2)}</td>
-                          <td className="px-3.5 py-2 text-[#C2410C]">{major.toFixed(2)}</td>
-                          <td className="px-3.5 py-2 text-[#B91C1C]">{crit.toFixed(2)}</td>
-                          <td className={`px-3.5 py-2 font-bold ${st.cls}`}>{s.alert_status || st.label}</td>
-                          <td className="px-3.5 py-2 text-[#6B7280]">{s.recorded_at || '—'}</td>
+                          <td className="px-3.5 py-2 text-[#111827] font-semibold">{getLocalizedStationName(s.name, locale)}</td>
+                          <td className="px-3.5 py-2 text-[#0E5A64] font-bold">{formatDecimal(lvl, locale, 2)}</td>
+                          <td className="px-3.5 py-2 text-[#B45309]">{formatDecimal(minor, locale, 2)}</td>
+                          <td className="px-3.5 py-2 text-[#C2410C]">{formatDecimal(major, locale, 2)}</td>
+                          <td className="px-3.5 py-2 text-[#B91C1C]">{formatDecimal(crit, locale, 2)}</td>
+                          <td className={`px-3.5 py-2 font-bold ${st.cls}`}>{st.label}</td>
+                          <td className="px-3.5 py-2 text-[#6B7280]">{s.recorded_at ? formatDateTime(s.recorded_at, locale, true) : '—'}</td>
                         </tr>
                       );
                     })}
                     {stations.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-3.5 py-4 text-center text-[#6B7280]">
-                          No stations configured for {riverName}.
+                          {tCharts('noStationsRiver', { river: riverName })}
                         </td>
                       </tr>
                     )}

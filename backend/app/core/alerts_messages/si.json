@@ -1,0 +1,23 @@
+{
+  "modalCriticalTitle": "දැඩි ගංවතුර අනතුරු ඇඟවීම",
+  "modalCriticalMessage": "{station} හි ජල මට්ටම අවදානම් මට්ටම ({threshold} m) ඉක්මවා ඇත. ජීවිත අවදානමක් පවතී.",
+  "modalCriticalAction": "වහාම උස් බිමකට ඉවත් වන්න. ගංවතුර යට වූ මාර්ග හරහා නොයන්න. ආරක්ෂිත ඉහළ මහලකට යන්න.",
+  "modalMajorTitle": "මහා ගංවතුර අනතුරු ඇඟවීම",
+  "modalMajorMessage": "{station} හි ජල මට්ටම මහා ගංවතුර සීමාව ({threshold} m) ඉක්මවා ඇත. සැලකිය යුතු ගංවතුරක් අපේක්ෂා කෙරේ.",
+  "modalMajorAction": "ඉවත් වීමට සූදානම් වන්න. වටිනා භාණ්ඩ උස් ස්ථානවලට ගන්න. නිල නිවේදන ගැන අවධානයෙන් සිටින්න.",
+  "modalMinorTitle": "සුළු ගංවතුර අනතුරු ඇඟවීම",
+  "modalMinorMessage": "{station} හි ජල මට්ටම සුළු ගංවතුර සීමාවට ({threshold} m) ළඟා වී ඇත. අවධානයෙන් සිටින්න.",
+  "modalMinorAction": "ජල මට්ටම තවත් ඉහළ යා හැකි බැවින් අවධානයෙන් සිටින්න. පහත් බිම් මඟ හරින්න. හදිසි බෑගය සූදානම් කරගන්න.",
+  "modalAlertTitle": "ගංවතුර අනතුරු ඇඟවීම — ජල මට්ටම ඉහළ යයි",
+  "modalAlertMessage": "{station} හි ජල මට්ටම ({level} m) නිල අනතුරු ඇඟවීමේ සීමාව ({threshold} m) ඉක්මවා ඇත.",
+  "modalAlertAction": "පහත් මාර්ග, බෝක්කු සහ ගං ඉවුරු අසල ප්‍රවේශම් වන්න. ප්‍රාදේශීය ලේකම් කාර්යාල නිවේදන අනුගමනය කරන්න.",
+  "minorSms": "FloodMind: {station} සුළු ගංවතුර ({level}m). පහත් මාර්ග මඟහරින්න. 117.",
+  "majorSms": "FloodMind: {station} මහා ගංවතුර ({level}m). ඉවත්වීමට සූදානම් වන්න. 117.",
+  "criticalSms": "FloodMind: {station} අවදානම් ගංවතුර ({level}m)! වහාම උස් බිමකට යන්න. 117.",
+  "minorEmailSubject": "FloodMind සුළු ගංවතුර අනතුරු ඇඟවීම — {station}",
+  "minorEmailBody": "{station} හි ජල මට්ටම {level} m දක්වා ඉහළ ගොස් ඇත (සුළු ගංවතුර සීමාව: {threshold} m). පහත් මාර්ග මඟ හරින්න. හදිසි ඇමතුම්: 117.",
+  "majorEmailSubject": "FloodMind මහා ගංවතුර අනතුරු ඇඟවීම — {station}",
+  "majorEmailBody": "{station} හි ජල මට්ටම {level} m දක්වා ඉහළ ගොස් ඇත (මහා ගංවතුර සීමාව: {threshold} m). ඉවත් වීමට සූදානම් වන්න; වටිනා භාණ්ඩ උස් තැනකට ගන්න. හදිසි ඇමතුම්: 117.",
+  "criticalEmailSubject": "හදිසි: FloodMind අවදානම් ගංවතුර අනතුරු ඇඟවීම — {station}",
+  "criticalEmailBody": "{station} හි අවදානම් ගංවතුර තත්ත්වය: ජල මට්ටම {level} m (අවදානම් මට්ටම: {threshold} m). වහාම උස් බිමකට ඉවත් වන්න. ගංවතුර හරහා නොයන්න. හදිසි ඇමතුම්: 117."
+}

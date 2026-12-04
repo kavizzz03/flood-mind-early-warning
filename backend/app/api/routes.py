@@ -1,16 +1,19 @@
 """FastAPI router exposing the complete FloodMind Kelani Python API backed by Firebase Firestore."""
 
+from collections import defaultdict
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import html
 import re
 import smtplib
 import ssl
+import time
 from typing import Any, Dict, List, Optional, Union
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
+from app.core.alerts_i18n import normalize_language, render_email_alert
 from app.core.config import get_settings
 from app.core.firebase import check_firebase_connection, get_firestore_client, verify_google_id_token
 from app.core.postgres import check_postgres_connection
@@ -47,6 +50,9 @@ from app.models.schemas import (
     SensorReadingIn,
     StationInfoOut,
     StationPredictionNodeOut,
+    TranslationFeedbackIn,
+    TranslationFeedbackOut,
+    TranslationFeedbackPatchIn,
     ZoneDataOut,
     ZoneOut,
 )
@@ -354,6 +360,7 @@ def auth_action(
             "district": district,
             "local_authority": authority,
             "gn_zone": gn,
+            "language": normalize_language(body.language),
             "auth_provider": auth_provider,
         }
         if google_uid:
@@ -393,6 +400,7 @@ def auth_action(
             "district": district,
             "local_authority": authority,
             "gn_zone": gn,
+            "language": normalize_language(body.language or cur.get("language")),
         })
         return ok("Profile updated successfully.")
 
@@ -558,6 +566,7 @@ def admin_create_subscriber(
         "district": body.district.strip(),
         "local_authority": body.local_authority.strip(),
         "gn_zone": body.gn_zone.strip(),
+        "language": normalize_language(body.language),
     })
     return {"success": True, "message": "Subscriber added successfully."}
 
@@ -581,6 +590,7 @@ def admin_update_subscriber(
         "district": body.district.strip(),
         "local_authority": body.local_authority.strip(),
         "gn_zone": body.gn_zone.strip(),
+        "language": normalize_language(body.language or existing.get("language")),
     }
     if body.password:
         updates["password_hash"] = hash_password(body.password)
@@ -605,10 +615,11 @@ def admin_send_broadcast(
     request: Request,
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
-    """Dispatch HTML emergency flood broadcast emails via Python smtplib."""
+    """Dispatch HTML emergency flood broadcast emails via Python smtplib (localized per subscriber language)."""
     _require_admin(request, repo)
     settings = get_settings()
-    if not body.recipients or not body.subject.strip() or not body.body.strip():
+    use_template = body.severity in ("minor", "major", "critical") and bool(body.station_name)
+    if not body.recipients or (not use_template and (not body.subject.strip() or not body.body.strip())):
         return {"success": False, "message": "Recipients, subject, and body are required."}
 
     if not settings.smtp_user or not settings.smtp_password:
@@ -617,9 +628,10 @@ def admin_send_broadcast(
             "message": "SMTP credentials are not configured in python_backend/.env (set SMTP_USER and SMTP_PASSWORD).",
         }
 
-    formatted = body.body if "<" in body.body else html.escape(body.body).replace("\n", "<br>")
-    email_html = f"""<!DOCTYPE html>
-<html><body style="font-family:system-ui,sans-serif;background:#f8fafc;padding:24px;">
+    def build_html(raw_body: str, lang_code: str) -> str:
+        formatted = raw_body if "<" in raw_body else html.escape(raw_body).replace("\n", "<br>")
+        return f"""<!DOCTYPE html>
+<html lang="{lang_code}"><body style="font-family:system-ui,sans-serif;background:#f8fafc;padding:24px;">
 <div style="max-width:600px;margin:0 auto;background:#fff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;">
   <div style="background:#0f172a;padding:24px 28px;border-bottom:3px solid #0284c7;color:#fff;">
     <div style="color:#38bdf8;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;">Official Automated Flood Early Warning</div>
@@ -638,11 +650,23 @@ def admin_send_broadcast(
             server.login(settings.smtp_user, settings.smtp_password)
             for r in body.recipients:
                 try:
+                    lang_code = normalize_language(r.language)
+                    if use_template:
+                        subj, content = render_email_alert(
+                            lang_code,
+                            body.severity,  # type: ignore[arg-type]
+                            body.station_name or "",
+                            float(body.water_level_m or 0.0),
+                            float(body.threshold_m or 0.0),
+                        )
+                    else:
+                        subj = body.subject.strip()
+                        content = body.body
                     msg = MIMEMultipart("alternative")
-                    msg["Subject"] = body.subject.strip()
+                    msg["Subject"] = subj
                     msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email}>"
                     msg["To"] = r.email
-                    msg.attach(MIMEText(email_html, "html", "utf-8"))
+                    msg.attach(MIMEText(build_html(content, lang_code), "html", "utf-8"))
                     server.sendmail(settings.smtp_from_email, [r.email], msg.as_string())
                     sent += 1
                 except Exception as exc:
@@ -652,3 +676,60 @@ def admin_send_broadcast(
         return {"success": False, "message": f"SMTP connection error: {exc}"}
 
     return {"success": sent > 0, "sent": sent, "failed": failed, "last_error": last_error}
+
+
+# ==============================================================================
+# Translation Feedback (DB-backed; never writes to messages/*.json at runtime)
+# ==============================================================================
+_FEEDBACK_RATE_BUCKETS: Dict[str, List[float]] = defaultdict(list)
+_FEEDBACK_RATE_LIMIT = 10
+_FEEDBACK_RATE_WINDOW_SEC = 600.0
+
+
+def _check_feedback_rate_limit(client_ip: str) -> None:
+    now = time.monotonic()
+    bucket = [ts for ts in _FEEDBACK_RATE_BUCKETS[client_ip] if now - ts < _FEEDBACK_RATE_WINDOW_SEC]
+    if len(bucket) >= _FEEDBACK_RATE_LIMIT:
+        raise HTTPException(status_code=429, detail="Too many feedback submissions. Please try again later.")
+    bucket.append(now)
+    _FEEDBACK_RATE_BUCKETS[client_ip] = bucket
+
+
+@router.post("/translation-feedback", response_model=TranslationFeedbackOut, status_code=201)
+def submit_translation_feedback(
+    body: TranslationFeedbackIn,
+    request: Request,
+    repo: RepoType = Depends(get_repo),
+) -> Dict[str, Any]:
+    """Public, rate-limited & validated endpoint storing translation issue reports in DB."""
+    client_ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "unknown")).split(",")[0].strip()
+    _check_feedback_rate_limit(client_ip)
+    return repo.create_translation_feedback(body.model_dump())
+
+
+@router.get("/admin/translation-feedback", response_model=List[TranslationFeedbackOut])
+def admin_list_translation_feedback(
+    request: Request,
+    status: Optional[str] = Query(default=None),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> List[Dict[str, Any]]:
+    """Admin-protected list of translation feedback submissions."""
+    _require_admin(request, repo)
+    if status and status not in ("pending", "approved", "rejected"):
+        raise HTTPException(status_code=400, detail="Invalid status filter")
+    return repo.list_translation_feedback(status=status)
+
+
+@router.patch("/admin/translation-feedback/{feedback_id}", response_model=TranslationFeedbackOut)
+def admin_update_translation_feedback(
+    feedback_id: str,
+    body: TranslationFeedbackPatchIn,
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Admin-protected approval/rejection of translation feedback (never edits JSON files directly)."""
+    _require_admin(request, repo)
+    updated = repo.update_translation_feedback(feedback_id, body.model_dump())
+    if not updated:
+        raise HTTPException(status_code=404, detail="Feedback entry not found")
+    return updated

@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Line } from 'react-chartjs-2';
+import { useLocale, useTranslations } from 'next-intl';
 import '@/lib/chart';
 import type { HistoryPoint } from '@/lib/types';
+import { formatDateTime, formatDecimal, formatShortDate, toIntlLocale } from '@/i18n/format';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_SPAN_MS = 7 * DAY_MS;
@@ -14,15 +16,6 @@ function parsePointMs(recordedAt: string): number {
   const iso = recordedAt.includes('T') ? recordedAt : recordedAt.replace(' ', 'T');
   const ms = new Date(iso).getTime();
   return Number.isNaN(ms) ? 0 : ms;
-}
-
-function formatRangeDate(ms: number): string {
-  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
-
-function formatSpanLabel(spanMs: number): string {
-  const days = Math.max(1, Math.round(spanMs / DAY_MS));
-  return days === 1 ? '1 day' : `${days} days`;
 }
 
 interface Props {
@@ -50,6 +43,12 @@ export default function WaterLevelTrendChart({
   criticalFloodM = null,
   heightClass = 'h-[235px]',
 }: Props) {
+  const locale = useLocale();
+  const intlLocale = toIntlLocale(locale);
+  const tCharts = useTranslations('charts');
+  const tTools = useTranslations('tools');
+  const tCommon = useTranslations('common');
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const dragRef = useRef<{
@@ -127,10 +126,17 @@ export default function WaterLevelTrendChart({
       return;
     }
     const timer = window.setTimeout(() => {
-      onRangeLabelChange(`${formatRangeDate(windowStartMs)} – ${formatRangeDate(windowEndMs)} · ${formatSpanLabel(spanMs)}`);
+      const days = Math.max(1, Math.round(spanMs / DAY_MS));
+      onRangeLabelChange(
+        tCharts('spanRange', {
+          start: formatShortDate(windowStartMs, locale),
+          end: formatShortDate(windowEndMs, locale),
+          days,
+        })
+      );
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [latestMs, onRangeLabelChange, spanMs, windowEndMs, windowStartMs]);
+  }, [latestMs, locale, onRangeLabelChange, spanMs, tCharts, windowEndMs, windowStartMs]);
 
   useEffect(() => {
     if (!onNeedEarlier || !oldestMs || loadingEarlier || exhausted) return;
@@ -276,16 +282,17 @@ export default function WaterLevelTrendChart({
   const maxTicks = spanMs <= 2 * DAY_MS ? 8 : spanMs <= 10 * DAY_MS ? 7 : 6;
 
   const labels = visiblePoints.map((p) =>
-    new Date(p.ms).toLocaleString('en-GB', {
+    new Intl.DateTimeFormat(intlLocale, {
       day: '2-digit',
       month: 'short',
-      ...(shortSpan ? { hour: '2-digit', minute: '2-digit' } : {}),
-    })
+      ...(shortSpan ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
+      timeZone: 'Asia/Colombo',
+    }).format(new Date(p.ms))
   );
 
   const datasets = [
     {
-      label: 'Water Level (m)',
+      label: tCharts('waterLevelUnit'),
       data: visiblePoints.map((p) => p.level),
       borderColor: '#0E5A64',
       backgroundColor: 'rgba(14, 90, 100, 0.12)',
@@ -298,7 +305,7 @@ export default function WaterLevelTrendChart({
     ...(minorFloodM !== null
       ? [
           {
-            label: 'Minor Flood (m)',
+            label: tCharts('minorFloodUnit'),
             data: visiblePoints.map(() => minorFloodM),
             borderColor: '#D97706',
             borderDash: [5, 4],
@@ -311,7 +318,7 @@ export default function WaterLevelTrendChart({
     ...(majorFloodM !== null
       ? [
           {
-            label: 'Major Flood (m)',
+            label: tCharts('majorFloodUnit'),
             data: visiblePoints.map(() => majorFloodM),
             borderColor: '#EA580C',
             borderDash: [5, 4],
@@ -324,7 +331,7 @@ export default function WaterLevelTrendChart({
     ...(criticalFloodM !== null
       ? [
           {
-            label: 'Critical Level (m)',
+            label: tCharts('criticalLevelUnit'),
             data: visiblePoints.map(() => criticalFloodM),
             borderColor: '#C82333',
             borderDash: [5, 4],
@@ -339,6 +346,7 @@ export default function WaterLevelTrendChart({
   const isAtLatest = !latestMs || windowEndMs >= latestMs - 60_000;
   const isAtOldestEdge = Boolean(exhausted && oldestMs && windowStartMs <= oldestMs + spanMs * 0.15);
   const spanDays = Math.max(1, Math.min(30, Math.round(spanMs / DAY_MS)));
+  const unitM = tCommon('unitMeters');
 
   return (
     <div className="space-y-2.5 flex-1 flex flex-col">
@@ -354,16 +362,17 @@ export default function WaterLevelTrendChart({
       >
         {loadingEarlier && (
           <div className="absolute top-1.5 left-2 z-10 px-2.5 py-0.5 rounded-full bg-white/95 border border-[#DDD7C9] text-[10px] font-mono text-[#0E5A64] shadow-xs flex items-center gap-1.5">
-            <i className="fas fa-spinner fa-spin" /> Loading earlier...
+            <i className="fas fa-spinner fa-spin" /> {tCharts('loadingEarlier')}
           </div>
         )}
         {!loadingEarlier && isAtOldestEdge && (
           <div className="absolute top-1.5 left-2 z-10 px-2.5 py-0.5 rounded-full bg-white/95 border border-[#E6E1D6] text-[10px] font-mono text-[#6B7280]">
-            Earliest available data
+            {tCharts('earliestData')}
           </div>
         )}
 
         <Line
+          key={`trend-line-${locale}`}
           data={{ labels, datasets }}
           options={{
             responsive: true,
@@ -374,7 +383,11 @@ export default function WaterLevelTrendChart({
               y: {
                 beginAtZero: true,
                 grid: { color: 'rgba(15,23,42,0.06)' },
-                ticks: { color: '#4B5563', font: { size: 10 } },
+                ticks: {
+                  color: '#4B5563',
+                  font: { size: 10 },
+                  callback: (v) => formatDecimal(Number(v), locale, 1),
+                },
               },
               x: {
                 grid: { display: false },
@@ -389,15 +402,9 @@ export default function WaterLevelTrendChart({
                     const idx = items[0]?.dataIndex ?? -1;
                     const pt = visiblePoints[idx];
                     if (!pt) return '';
-                    return new Date(pt.ms).toLocaleString('en-GB', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    });
+                    return formatDateTime(pt.ms, locale, true);
                   },
-                  label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.parsed.y).toFixed(2)} m`,
+                  label: (ctx) => `${ctx.dataset.label}: ${formatDecimal(Number(ctx.parsed.y), locale, 2)} ${unitM}`,
                 },
               },
             },
@@ -414,7 +421,7 @@ export default function WaterLevelTrendChart({
           <button
             type="button"
             onClick={() => setEndMs(windowEndMs - spanMs * 0.25)}
-            aria-label="Pan earlier"
+            aria-label={tTools('panEarlier')}
             className="min-w-[44px] min-h-[44px] px-3 rounded-lg bg-[#F5F2EB] border border-[#DDD7C9] text-[#111827] hover:bg-[#EAE4D7] transition cursor-pointer"
           >
             ‹
@@ -423,7 +430,7 @@ export default function WaterLevelTrendChart({
             type="button"
             onClick={() => setEndMs(windowEndMs + spanMs * 0.25)}
             disabled={isAtLatest}
-            aria-label="Pan newer"
+            aria-label={tTools('panNewer')}
             className="min-w-[44px] min-h-[44px] px-3 rounded-lg bg-[#F5F2EB] border border-[#DDD7C9] text-[#111827] hover:bg-[#EAE4D7] disabled:opacity-40 transition cursor-pointer"
           >
             ›
@@ -434,19 +441,19 @@ export default function WaterLevelTrendChart({
             disabled={isAtLatest}
             className="min-h-[44px] px-3.5 rounded-lg bg-[#F5F2EB] border border-[#DDD7C9] text-[#0E5A64] font-semibold hover:bg-[#EAE4D7] disabled:opacity-40 transition cursor-pointer"
           >
-            Latest
+            {tTools('latest')}
           </button>
         </div>
 
         <label className="flex items-center gap-2 text-[#4B5563] min-h-[44px]">
-          <span>Span: {spanDays}d</span>
+          <span>{tTools('spanDays', { days: spanDays })}</span>
           <input
             type="range"
             min={1}
             max={30}
             step={1}
             value={spanDays}
-            aria-label="Chart time span in days"
+            aria-label={tTools('chartSpanAria')}
             onChange={(e) => setSpanMs(Number(e.target.value) * DAY_MS)}
             className="w-24 accent-[#0E5A64] cursor-pointer"
           />
