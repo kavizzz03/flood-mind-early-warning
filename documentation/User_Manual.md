@@ -9,7 +9,8 @@
 ### System Requirements
 * **Python** `3.11+`
 * **Node.js** `20+` and `npm`
-* **Google Firebase Project** with Cloud Firestore enabled (`serviceAccountKey.json` placed in `backend/`)
+* **Google Firebase Project** with Cloud Firestore & Authentication enabled (`serviceAccountKey.json` placed in `backend/`)
+* *(Optional)* **Docker & Docker Compose** for containerized deployment
 
 ### Initial Setup
 1. **Configure Backend Environment:**
@@ -17,27 +18,39 @@
    cd backend
    copy .env.example .env
    ```
-   Verify `backend/.env` contains:
+   Configure `backend/.env`:
    ```env
    DB_BACKEND=firebase
    FIREBASE_CREDENTIALS_PATH=./serviceAccountKey.json
    FIREBASE_DATABASE_ID=default
+
+   # Official SMTP Mailer (Gmail App Password required for live email delivery)
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=your-gmail@gmail.com
+   SMTP_PASSWORD=your-16-char-gmail-app-password
+   SMTP_FROM_EMAIL=your-gmail@gmail.com
+   SMTP_FROM_NAME=FloodMind Early Warning System
    ```
 2. **Install Dependencies:**
    ```powershell
    pip install -r backend/requirements.txt
-   cd frontend && npm install && cd ..
+   cd frontend; npm install; cd ..
    ```
 3. **Seed Cloud Firestore (First Run Only):**
    ```powershell
    npm run migrate:firestore
    ```
 
-### Starting the Platform (Single Command)
-From the root directory, run:
-```powershell
-npm run dev
-```
+### Starting the Platform
+* **Local Development (Single Command):**
+  ```powershell
+  npm run dev
+  ```
+* **Docker Compose:**
+  ```powershell
+  docker compose up --build
+  ```
 * **Citizen & Admin Web App:** http://localhost:3000
 * **Python FastAPI Swagger Docs:** http://127.0.0.1:8000/docs
 
@@ -48,47 +61,48 @@ npm run dev
 ### Step 1: Select Language & River Basin (`/`)
 1. Open **http://localhost:3000**.
 2. Switch between **English**, **සිංහල (Sinhala)**, or **தமிழ் (Tamil)** using the language pills.
-3. Choose an active river from the dropdown (populated live from the Firestore `rivers` collection, e.g., **Kelani River**) and click **View**.
-4. The **Basin Splash Screen (`/splash`)** displays the real-time basin water level and 24-hour precipitation outlook before transitioning to the main dashboard (click **Skip →** anytime).
+3. Choose an active river basin from the dropdown (**Kelani River**, **Kalu Ganga**, **Nilwala Ganga**, or **Mahaweli Ganga**) and click **View**.
+4. The **Basin Splash Screen (`/splash`)** displays the real-time basin water level and 24-hour precipitation outlook before transitioning to the dashboard (click **Skip →** anytime).
 
 ### Step 2: View Your Region's Water Level (`/dashboard`)
 1. Locate the **Regional Station Targeting** panel on the dashboard.
 2. Select in order:
-   1. **River** *(e.g., Kelani River)*
-   2. **District** *(Colombo, Gampaha, Kegalle, or Nuwara Eliya)*
-   3. **Local Authority** *(e.g., Seethawaka Pradeshiya Sabha)*
-   4. **GN Zone** *(e.g., Hanwella North (450))*
+   1. **River** *(Kelani, Kalu, Nilwala, or Mahaweli)*
+   2. **District**
+   3. **Local Authority** *(Municipal Council, Urban Council, or Pradeshiya Sabha)*
+   4. **GN Zone** *(458 supported Grama Niladhari divisions)*
 3. Once a GN Zone is selected:
-   * FloodMind automatically resolves the **exact gauging station** serving your ward (e.g., `Station 2 - Hanwella`).
-   * The **4 KPI cards** update to show **only that station's** live water level (`m`), rainfall (`mm`), temperature (`°C`), and humidity (`%`).
-   * If the gauge exceeds Minor, Major, or Critical thresholds, an **automated Flood Warning Modal** appears immediately with safety guidance.
-   * **Google Maps** centers directly on your station's coordinates (toggle between **Map** and **Satellite** or adjust zoom `+`/`−`).
-   * Below the map, review the **4-Day Hydro-Meteorological Forecast** and **Past 7 Days Water Level Trend** for your station.
+   * FloodMind resolves the **exact governing gauging station** (out of 21 stations).
+   * The **4 KPI cards** update to show **only that station's** live water level (`m`/`ft`), rainfall (`mm`), temperature (`°C`), and humidity (`%`).
+   * If the gauge exceeds Alert, Minor, Major, or Critical thresholds, an **automated Flood Warning Modal** appears immediately with localized safety guidance.
+   * **Google Maps** centers directly on your station's coordinates with Map/Satellite toggle and zoom controls.
+   * Below the map, review the **4-Day Hydro-Meteorological Forecast** and **Past 7 Days Water Level Trend**.
 
-### Step 3: Register for Automated Early Warning Alerts
-1. In the left **Subscriber Panel**, switch to the **Register** tab.
-2. Enter your Sri Lankan mobile number in `947XXXXXXXX` format, full name, email address, postal address, target District → Local Authority → GN Zone, and password.
-3. Click **Activate Profile**.
-4. Whenever you sign in later, your registered GN Zone and local station water level **auto-load automatically**, and you can update your ward or terminate your subscription at any time.
+### Step 3: Register or Sign In with Google
+1. In the **Subscriber Panel**, choose **Register** (`947XXXXXXXX` mobile number, email, and GN zone) or click **Continue with Google** (Firebase Authentication).
+2. Signed-in citizens have their registered GN Zone auto-loaded on every visit and receive localized flood alerts when thresholds are crossed.
 
 ### Step 4: Explore Analysis & Prediction Modules
-From the **Data Analysis Tools** section on `/dashboard`:
-* **Past Water Level Analysis (`/historical`)**: Compare multi-station water depth, rainfall, and humidity across `6H`, `24H`, `2D`, `4D`, `7D`, `2W`, `1M`, `6M`, and `1Y` horizons.
-* **Future Water Level Prediction (`/predictions`)**: View Day `+1` to Day `+4` **XGBoost** water-level forecasts, risk badges, and dual-axis charts for every station. Click **Run ML Forecast** to trigger fresh model inference.
-* **Station Analytics & Forecast (`/analytics`)**: Inspect individual station threshold curves (`24H`, `4 Days`, `7 Days`, `30 Days`) alongside live Open-Meteo 4-day precipitation & temperature ranges.
-* **Live Water Monitor (`/water-monitor`)**: Full-screen station status grid auto-refreshing every 30 seconds.
+* **Past Water Level Analysis (`/historical`)**: Compare multi-station water depth, rainfall, and humidity across `6H` to `1Y` horizons.
+* **Future Water Level Prediction (`/predictions`)**: View Day `+1` to Day `+4` **XGBoost** water-level forecasts (`84` models) across all 4 basins.
+* **Station Analytics & Forecast (`/analytics`)**: Inspect station threshold curves alongside live 4-day precipitation & temperature outlooks.
+* **Live Water Monitor (`/water-monitor`)**: Auto-refreshing 30-second station status grid.
 
 ---
 
 ## 3. Administrator Guide (`/admin`)
 
-1. Click **Admin Hub** in the top-right header of `/dashboard` (or navigate to **http://localhost:3000/admin**).
-2. Sign in with your administrator credentials (`admins` collection in Firestore).
-3. Inside the **FloodMind Command Center**, use the four tabs:
-   * **Station Telemetry**: Real-time overview of all gauging stations, current levels, and active/critical alert counts.
-   * **Rivers Table**: View active rivers in Firestore and onboard additional Sri Lankan rivers (key, English/Sinhala/Tamil names, and coordinates) — newly added rivers immediately appear in the public river dropdowns.
-   * **Subscriber Directory**: Search subscribers by name, phone, email, or GN zone; add new subscribers; edit locations; or remove records.
-   * **Emergency Email Broadcast**: Filter recipients by target District (or select all subscribers), enter an advisory subject and message, and dispatch styled HTML emergency alerts via SMTP *(requires `SMTP_USER` and `SMTP_PASSWORD` in `backend/.env`)*.
+1. Navigate to **http://localhost:3000/admin** and sign in on the frosted river-hero **Administrator Sign In** screen (with password visibility toggle and links to Public Home / Live Dashboard).
+2. Navigate using the **fixed, collapsible left sidebar** (collapse/expand with `«` / `»` button) and the **hydrological navy top header** (module breadcrumb, `Firestore Live` badge, `Asia/Colombo` IST clock, quick links, and refresh button):
+   * **Station Telemetry**: Basin KPIs (`Subscribers`, `Stations`, `Active Alerts`, `Critical Alerts`) and live station water-level table.
+   * **ML Forecast & Scheduler**: Trigger on-demand 4-day XGBoost runs (All Rivers or per-basin), configure the `Asia/Colombo` **Auto-Scheduler** (`1h`, `2h`, `4h`, `6h`, `1d`, `2d`, `1w`), inspect **Prediction vs Actual** charts, and review **Model Performance** (`Accuracy %`, `MAE`, `RMSE`) per basin (`Kelani`, `Kalu`, `Nilwala`, `Mahaweli`).
+   * **Rivers Management**: View and onboard rivers, stations, and GN zones.
+   * **Subscriber Directory**: Search, add, edit, or delete subscribers, or click **Mail** on any row to open the Quick Official Mail popup pre-targeted to that user.
+   * **Mail & Alert Center**:
+     * **SMTP Status & Test**: Verify `backend/.env` SMTP readiness and click **Send Test Admin Email**.
+     * **Automated Flood Alert Mail System**: View currently alerted stations and matched GN-zone subscribers, and click **Dispatch Active Flood Alerts** to send localized dual-MIME flood warnings + an admin summary.
+     * **All DB & Authentication Mail Directory**: Search and filter recipients area-wise (**Source**: `All`, `Firestore Subscribers`, `Firebase Auth Users`, `Synced`; **River Basin**; **District**; **Local Authority**; **GN Zone**), multi-select with checkboxes, add extra emails, control Firebase Auth users (**Verify Mail**, **Reset Mail**, **Enable/Disable**), or open the **Quick Mail Popup** with 1-click presets (`Flood Alert`, `Evacuation`, `All-Clear`, `Auth Notice`).
+   * **Translation Reports**: Review and moderate citizen translation feedback (`en` / `si` / `ta`).
 
 ---
 
@@ -96,6 +110,7 @@ From the **Data Analysis Tools** section on `/dashboard`:
 
 | Symptom | Resolution |
 |---|---|
-| Dashboard shows *"Cannot reach the Python FastAPI backend (port 8000)"* | Run `npm run dev` from the repository root so both FastAPI (`8000`) and Next.js (`3000`) start together. |
+| Dashboard cannot reach FastAPI backend (`8000`) | Run `npm run dev` from the repository root (or `docker compose up`) so both FastAPI (`8000`) and Next.js (`3000`) run together. |
 | `/api/health` returns `503 degraded` | Verify `backend/serviceAccountKey.json` exists and `FIREBASE_DATABASE_ID=default` is set in `backend/.env`. |
-| Email broadcast reports SMTP not configured | Add `SMTP_USER` and a Gmail App Password in `SMTP_PASSWORD` inside `backend/.env`, then restart the backend. |
+| Mailer reports `SMTP credentials are not configured` | Set `SMTP_USER` and a 16-character Gmail App Password in `SMTP_PASSWORD` inside `backend/.env`, then restart the backend. |
+| Emails land in spam | Ensure `SMTP_FROM_EMAIL` matches `SMTP_USER` (handled automatically by `effective_from_email` when default placeholder is present) and use a verified Gmail/domain sender; FloodMind sends dual-MIME (`text/plain` + `text/html`) with `Message-ID` and `Reply-To` headers. |
