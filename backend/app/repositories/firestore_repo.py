@@ -727,12 +727,14 @@ class FirestoreRepository:
                     }
                     x_df = pd.DataFrame([feat], columns=feature_columns)
                     pred_delta = float(model.predict(x_df)[0])
-                    pred_level = round(max(0.0, curr_level + pred_delta), 2)
+                    min_floor = -10.0 if min(levels) < 0.0 else 0.0
+                    pred_level = round(max(min_floor, curr_level + pred_delta), 2)
                     model_used = "XGBoost"
                 else:
                     momentum = w_change * (0.55 ** day)
                     runoff = (f_rain - 12.0) * 0.012
-                    pred_level = round(max(0.0, curr_level + momentum + runoff), 2)
+                    min_floor = -10.0 if min(levels) < 0.0 else 0.0
+                    pred_level = round(max(min_floor, curr_level + momentum + runoff), 2)
                     model_used = "XGBoost"
 
                 if pred_level >= critical:
@@ -1193,7 +1195,7 @@ class FirestoreRepository:
         if ikey not in SCHEDULER_INTERVALS:
             raise ValueError(f"Unsupported scheduler interval '{interval_key}'. Use one of: {', '.join(SCHEDULER_INTERVALS)}.")
         rkey = (river_key or "all").strip().lower()
-        if rkey not in ("all", "kelani", "kalu"):
+        if rkey not in ("all", "kelani", "kalu", "nilwala", "mahaweli"):
             rkey = "all"
 
         state = self._load_scheduler_state()
@@ -1302,6 +1304,8 @@ class FirestoreRepository:
 
         kelani_accs = [i["live_accuracy_pct"] for i in items if i["river_key"] == "kelani"]
         kalu_accs = [i["live_accuracy_pct"] for i in items if i["river_key"] == "kalu"]
+        nilwala_accs = [i["live_accuracy_pct"] for i in items if i["river_key"] == "nilwala"]
+        mahaweli_accs = [i["live_accuracy_pct"] for i in items if i["river_key"] == "mahaweli"]
 
         return {
             "river_key": rk,
@@ -1312,6 +1316,8 @@ class FirestoreRepository:
             "overall_validation_accuracy_pct": _avg([i["validation_accuracy_pct"] for i in items]),
             "kelani_accuracy_pct": _avg(kelani_accs) if kelani_accs else float((metrics_data.get("summary") or {}).get("kelani", {}).get("accuracy_pct", 0.0)),
             "kalu_accuracy_pct": _avg(kalu_accs) if kalu_accs else float((metrics_data.get("summary") or {}).get("kalu", {}).get("accuracy_pct", 0.0)),
+            "nilwala_accuracy_pct": _avg(nilwala_accs) if nilwala_accs else float((metrics_data.get("summary") or {}).get("nilwala", {}).get("accuracy_pct", 0.0)),
+            "mahaweli_accuracy_pct": _avg(mahaweli_accs) if mahaweli_accs else float((metrics_data.get("summary") or {}).get("mahaweli", {}).get("accuracy_pct", 0.0)),
             "stations_evaluated": len(items),
             "stations": items,
         }

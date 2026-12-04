@@ -1,0 +1,214 @@
+"""Shared SMTP email delivery and official anti-spam HTML+Text formatting utilities for FloodMind."""
+
+from datetime import datetime, timedelta, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.utils import formataddr, formatdate, make_msgid
+import html
+import re
+import smtplib
+import ssl
+from typing import Any, Callable, Dict, List, Tuple
+
+from app.core.alerts_i18n import load_alert_templates, normalize_language, render_email_alert
+from app.core.config import Settings, get_settings
+
+SL_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def is_smtp_configured(settings: Settings | None = None) -> bool:
+    """Return True when SMTP_USER and SMTP_PASSWORD are both non-empty."""
+    cfg = settings or get_settings()
+    return bool((cfg.smtp_user or "").strip() and (cfg.smtp_password or "").strip())
+
+
+def effective_from_email(settings: Settings | None = None) -> str:
+    """Resolve sender address; prefer smtp_user when smtp_from_email is blank or default placeholder."""
+    cfg = settings or get_settings()
+    user = (cfg.smtp_user or "").strip()
+    configured_from = (cfg.smtp_from_email or "").strip()
+    if not configured_from:
+        return user
+    if user and configured_from.lower() == "colombomc09@gmail.com" and user.lower() != configured_from.lower():
+        return user
+    return configured_from
+
+
+def mask_email(addr: str) -> str:
+    """Mask an email address for safe status display (never expose secrets)."""
+    raw = (addr or "").strip()
+    if "@" not in raw:
+        return ""
+    local, domain = raw.split("@", 1)
+    if len(local) <= 2:
+        return f"{local[0]}***@{domain}" if local else f"***@{domain}"
+    return f"{local[:2]}***@{domain}"
+
+
+def _html_to_plain_text(raw: str) -> str:
+    """Convert HTML or plain text into clean readable plain-text for multipart/alternative."""
+    text = re.sub(r"<br\s*/?>", "\n", raw, flags=re.IGNORECASE)
+    text = re.sub(r"</p>|</div>|</tr>|</li>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    lines = [line.strip() for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def build_official_plain_text(
+    raw_body: str,
+    header_title: str = "Official FloodMind Early Warning Notification",
+) -> str:
+    """Build the official plain-text alternative part to prevent spam filtering."""
+    sl_now = datetime.now(SL_TZ).strftime("%Y-%m-%d %H:%M IST")
+    clean_body = _html_to_plain_text(raw_body)
+    return (
+        f"{header_title}\n"
+        f"FloodMind Early Warning System (Sri Lanka)\n"
+        f"Issued: {sl_now}\n"
+        f"{'-' * 48}\n\n"
+        f"{clean_body}\n\n"
+        f"{'-' * 48}\n"
+        f"Sri Lanka Disaster Management Emergency Hotline: 117\n"
+        f"This is an official automated notification from FloodMind."
+    )
+
+
+def build_flood_email_html(
+    raw_body: str,
+    lang_code: str = "en",
+    header_title: str = "Official FloodMind Early Warning Notification",
+) -> str:
+    """Wrap plain text or HTML body in the official FloodMind responsive email template."""
+    sl_now = datetime.now(SL_TZ).strftime("%Y-%m-%d %H:%M IST")
+    formatted = raw_body if "<" in raw_body else html.escape(raw_body).replace("\n", "<br>")
+    return f"""<!DOCTYPE html>
+<html lang="{lang_code}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
+<body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f8fafc;padding:24px;margin:0;color:#1e293b;">
+<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;">
+  <div style="background:#0f294a;padding:22px 28px;border-bottom:3px solid #0284c7;color:#ffffff;">
+    <div style="color:#7dd3fc;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;">{html.escape(header_title)}</div>
+    <h1 style="margin:6px 0 2px;font-size:20px;font-weight:700;">FloodMind Early Warning System</h1>
+    <div style="color:#cbd5e1;font-size:12px;">Sri Lanka River Basin Telemetry &amp; Advisory Service &bull; {sl_now}</div>
+  </div>
+  <div style="padding:26px 28px;color:#334155;font-size:15px;line-height:1.65;">{formatted}</div>
+  <div style="padding:14px 28px;background:#f1f5f9;color:#475569;font-size:12px;border-top:1px solid #e2e8f0;">
+    <strong>Official Sri Lanka Emergency Hotline:</strong> 117 &bull; Sent by FloodMind Early Warning Operations
+  </div>
+</div>
+</body>
+</html>"""
+
+
+def render_station_alert_email(
+    language: str | None,
+    alert_status: str,
+    station_name: str,
+    water_level_m: float,
+    threshold_m: float,
+) -> Tuple[str, str]:
+    """Render (subject, body) for any flood alert status (Alert, Minor, Major, Critical)."""
+    lang = normalize_language(language)
+    status_low = (alert_status or "").strip().lower()
+    if "critical" in status_low:
+        return render_email_alert(lang, "critical", station_name, water_level_m, threshold_m)
+    if "major" in status_low:
+        return render_email_alert(lang, "major", station_name, water_level_m, threshold_m)
+    if "minor" in status_low:
+        return render_email_alert(lang, "minor", station_name, water_level_m, threshold_m)
+
+    tpl = load_alert_templates(lang)
+    title = tpl.get("modalAlertTitle", "Flood Alert — Rising Water Level")
+    msg = (
+        tpl.get("modalAlertMessage", "Water level at {station} ({level} m) has crossed the official ALERT threshold ({threshold} m).")
+        .replace("{station}", station_name)
+        .replace("{level}", f"{water_level_m:.2f}")
+        .replace("{threshold}", f"{threshold_m:.2f}")
+    )
+    action = tpl.get("modalAlertAction", "Stay vigilant along low-lying areas and monitor official advisories.")
+    subject = f"FloodMind Official Advisory: {title} — {station_name}"
+    body = f"{msg}\n\n{action}\n\nEmergency Hotline: 117"
+    return subject, body
+
+
+def send_smtp_messages(
+    recipients: List[Dict[str, Any]],
+    build_message: Callable[[Dict[str, Any], str], Tuple[str, str]],
+    header_title: str = "Official FloodMind Early Warning Notification",
+    settings: Settings | None = None,
+) -> Dict[str, Any]:
+    """Send official multipart (plain + HTML) emails using STARTTLS (587) or SSL (465) with anti-spam headers."""
+    cfg = settings or get_settings()
+    if not is_smtp_configured(cfg):
+        return {
+            "success": False,
+            "sent": 0,
+            "failed": len(recipients),
+            "message": "SMTP credentials are not configured in backend/.env (set SMTP_USER and SMTP_PASSWORD).",
+        }
+
+    sender = effective_from_email(cfg)
+    sender_domain = sender.split("@", 1)[1] if "@" in sender else "floodmind.lk"
+    sent = 0
+    failed = 0
+    last_error = ""
+    context = ssl.create_default_context()
+
+    try:
+        if int(cfg.smtp_port) == 465:
+            conn_ctx = smtplib.SMTP_SSL(cfg.smtp_host, int(cfg.smtp_port), timeout=15, context=context)
+        else:
+            conn_ctx = smtplib.SMTP(cfg.smtp_host, int(cfg.smtp_port), timeout=15)
+
+        with conn_ctx as server:
+            if int(cfg.smtp_port) != 465:
+                server.starttls(context=context)
+            server.login(cfg.smtp_user.strip(), cfg.smtp_password)
+
+            for r in recipients:
+                to_email = str(r.get("email") or "").strip()
+                to_name = str(r.get("name") or "").strip()
+                if not to_email or "@" not in to_email:
+                    failed += 1
+                    last_error = f"Invalid recipient email: {to_email!r}"
+                    continue
+                try:
+                    lang_code = normalize_language(r.get("language"))
+                    subj, content = build_message(r, lang_code)
+
+                    msg = MIMEMultipart("alternative")
+                    msg["Subject"] = subj.strip()
+                    msg["From"] = formataddr((cfg.smtp_from_name, sender))
+                    msg["To"] = formataddr((to_name, to_email)) if to_name else to_email
+                    msg["Reply-To"] = formataddr((cfg.smtp_from_name, sender))
+                    msg["Date"] = formatdate(localtime=True)
+                    msg["Message-ID"] = make_msgid(domain=sender_domain)
+                    msg["MIME-Version"] = "1.0"
+                    msg["X-Mailer"] = "FloodMind-EarlyWarning/2.0"
+
+                    plain_part = build_official_plain_text(content, header_title=header_title)
+                    html_part = build_flood_email_html(content, lang_code, header_title=header_title)
+                    msg.attach(MIMEText(plain_part, "plain", "utf-8"))
+                    msg.attach(MIMEText(html_part, "html", "utf-8"))
+
+                    server.sendmail(sender, [to_email], msg.as_string())
+                    sent += 1
+                except Exception as exc:
+                    failed += 1
+                    last_error = str(exc)
+    except Exception as exc:
+        return {
+            "success": False,
+            "sent": sent,
+            "failed": len(recipients) - sent,
+            "message": f"SMTP connection error: {exc}",
+        }
+
+    return {
+        "success": sent > 0,
+        "sent": sent,
+        "failed": failed,
+        "last_error": last_error,
+        "message": f"Sent {sent} official email(s)." if sent > 0 else (last_error or "No emails sent."),
+    }

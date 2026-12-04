@@ -358,6 +358,8 @@ class PredictionAccuracyReportOut(BaseModel):
     overall_validation_accuracy_pct: float
     kelani_accuracy_pct: float
     kalu_accuracy_pct: float
+    nilwala_accuracy_pct: float = 0.0
+    mahaweli_accuracy_pct: float = 0.0
     stations_evaluated: int
     stations: List[StationAccuracyItemOut] = Field(default_factory=list)
 

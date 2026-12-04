@@ -1,10 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import { Line } from 'react-chartjs-2';
 import '@/lib/chart';
 import { Link } from '@/i18n/navigation';
 import { api } from '@/lib/api';
+import heroRiverImg from '@/image/hero-river.jpg';
+import WeatherAtmosphere from '@/components/WeatherAtmosphere';
 import { KELANI_ZONES } from '@/lib/kelaniZones';
 import type {
   AdminProfile,
@@ -56,6 +59,13 @@ const CORE_RIVERS: Array<{
     label: 'Kalu Ganga',
     headerBg: 'bg-emerald-50/90 border-emerald-200',
     iconBg: 'bg-emerald-600 text-white',
+    iconClass: 'fa-water',
+  },
+  {
+    key: 'nilwala',
+    label: 'Nilwala Ganga',
+    headerBg: 'bg-teal-50/90 border-teal-200',
+    iconBg: 'bg-teal-600 text-white',
     iconClass: 'fa-water',
   },
   {
@@ -169,6 +179,8 @@ export default function AdminPortalPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [tab, setTab] = useState<AdminTab>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -209,11 +221,51 @@ export default function AdminPortalPage() {
   const [formPassword, setFormPassword] = useState('');
   const [formZone, setFormZone] = useState<ZoneSelection>(emptyZone);
 
-  // Broadcast state
+  // Broadcast & Alert Mail state
   const [bcDistrict, setBcDistrict] = useState('');
   const [bcSubject, setBcSubject] = useState('Official FloodMind Automated Flood Early Warning Advisory');
   const [bcBody, setBcBody] = useState('');
   const [sending, setSending] = useState(false);
+  const [testingMail, setTestingMail] = useState(false);
+  const [dispatchingAlerts, setDispatchingAlerts] = useState(false);
+  const [mailStatus, setMailStatus] = useState<{
+    smtp_configured: boolean;
+    smtp_host: string;
+    smtp_port: number;
+    smtp_user_masked: string;
+    smtp_from_email: string;
+    admin_email: string;
+    active_alert_stations: number;
+    alert_station_names: string[];
+    affected_subscribers: number;
+  } | null>(null);
+  const [mailRecipients, setMailRecipients] = useState<
+    Array<{
+      email: string;
+      name: string;
+      phone_number: string;
+      river_key: string;
+      district: string;
+      local_authority: string;
+      gn_zone: string;
+      language: string;
+      source: 'both' | 'firestore' | 'firebase_auth';
+      uid: string;
+      email_verified: boolean;
+      disabled: boolean;
+      providers: string[];
+    }>
+  >([]);
+  const [mailSearch, setMailSearch] = useState('');
+  const [mailSourceFilter, setMailSourceFilter] = useState<'all' | 'firestore' | 'firebase_auth' | 'both'>('all');
+  const [mailRiverFilter, setMailRiverFilter] = useState('');
+  const [mailDistrictFilter, setMailDistrictFilter] = useState('');
+  const [mailAuthorityFilter, setMailAuthorityFilter] = useState('');
+  const [mailGnFilter, setMailGnFilter] = useState('');
+  const [selectedMailEmails, setSelectedMailEmails] = useState<string[]>([]);
+  const [extraEmailsInput, setExtraEmailsInput] = useState('');
+  const [mailPopupOpen, setMailPopupOpen] = useState(false);
+  const [authActionBusy, setAuthActionBusy] = useState<string | null>(null);
 
   // Rivers Management state
   const [riversSubTab, setRiversSubTab] = useState<'rivers' | 'stations' | 'zones' | 'districts'>('rivers');
@@ -245,7 +297,7 @@ export default function AdminPortalPage() {
   const refreshAdminData = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [st, rvs, sta, subs, locs, sched, acc] = await Promise.all([
+      const [st, rvs, sta, subs, locs, sched, acc, mStatus, mRecs] = await Promise.all([
         api.adminStats(),
         api.rivers(),
         api.stations(),
@@ -253,6 +305,8 @@ export default function AdminPortalPage() {
         api.locations().catch(() => KELANI_ZONES),
         api.adminGetScheduler(),
         api.predictionAccuracy('all'),
+        api.adminMailStatus().catch(() => null),
+        api.adminMailRecipients().catch(() => []),
       ]);
       setStats(st);
       setRivers(rvs);
@@ -264,6 +318,8 @@ export default function AdminPortalPage() {
       setSchedInterval(sched.interval_key);
       setSchedRiver(sched.river_key || 'all');
       setAccuracyReport(acc);
+      setMailStatus(mStatus);
+      setMailRecipients(mRecs);
     } finally {
       setRefreshing(false);
     }
@@ -435,26 +491,168 @@ export default function AdminPortalPage() {
     await refreshAdminData();
   };
 
+  const filteredMailRecipients = useMemo(() => {
+    const q = mailSearch.trim().toLowerCase();
+    return mailRecipients.filter((r) => {
+      if (mailSourceFilter !== 'all') {
+        if (mailSourceFilter === 'firestore' && r.source === 'firebase_auth') return false;
+        if (mailSourceFilter === 'firebase_auth' && r.source === 'firestore') return false;
+        if (mailSourceFilter === 'both' && r.source !== 'both') return false;
+      }
+      if (mailRiverFilter && r.river_key !== mailRiverFilter) return false;
+      if (mailDistrictFilter && r.district !== mailDistrictFilter) return false;
+      if (mailAuthorityFilter && r.local_authority !== mailAuthorityFilter) return false;
+      if (mailGnFilter && r.gn_zone !== mailGnFilter) return false;
+      if (q) {
+        const hay = `${r.name} ${r.email} ${r.phone_number} ${r.district} ${r.local_authority} ${r.gn_zone}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [mailRecipients, mailSearch, mailSourceFilter, mailRiverFilter, mailDistrictFilter, mailAuthorityFilter, mailGnFilter]);
+
+  const parsedExtraEmails = useMemo(
+    () =>
+      extraEmailsInput
+        .split(/[\s,;]+/)
+        .map((e) => e.trim())
+        .filter((e) => e.includes('@')),
+    [extraEmailsInput],
+  );
+
+  const toggleMailEmail = (email: string) => {
+    setSelectedMailEmails((prev) =>
+      prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email],
+    );
+  };
+
+  const applyQuickTemplate = (kind: 'alert' | 'evac' | 'clear' | 'auth') => {
+    if (kind === 'alert') {
+      setBcSubject('Official FloodMind Early Warning: Rising River Level Advisory');
+      setBcBody(
+        'Dear Resident,\n\nWater levels in monitored river basins are rising. Please stay vigilant along low-lying roads, riverbanks, and culverts, and monitor official Disaster Management Centre updates.\n\nEmergency Hotline: 117',
+      );
+    } else if (kind === 'evac') {
+      setBcSubject('Official FloodMind Urgent Evacuation & Safety Notice');
+      setBcBody(
+        'URGENT SAFETY NOTICE:\n\nDue to elevated flood risk in your area, please prepare to move family members, essential documents, and valuables to higher ground or designated safety centers immediately.\n\nEmergency Hotline: 117',
+      );
+    } else if (kind === 'clear') {
+      setBcSubject('Official FloodMind All-Clear & Receding Water Update');
+      setBcBody(
+        'Dear Resident,\n\nRiver water levels in your monitored zone are receding toward normal thresholds. Continue to exercise caution around saturated embankments and damaged roads.\n\nEmergency Hotline: 117',
+      );
+    } else {
+      setBcSubject('FloodMind Official Account & Early Warning Verification');
+      setBcBody(
+        'Dear User,\n\nYour FloodMind Early Warning account is active. Please ensure your district, local authority, and Grama Niladhari (GN) zone are up to date to receive accurate localized flood alerts.\n\nEmergency Hotline: 117',
+      );
+    }
+  };
+
+  const handleAuthMailAction = async (
+    emailOrUid: string,
+    action: 'send_verification' | 'send_password_reset' | 'enable_user' | 'disable_user',
+  ) => {
+    setAuthActionBusy(`${emailOrUid}:${action}`);
+    try {
+      const res = await api.adminAuthMailAction(emailOrUid, action);
+      setNotice({
+        text: res.message || res.last_error || `Action ${action} completed.`,
+        ok: Boolean(res.success),
+      });
+      if (action === 'enable_user' || action === 'disable_user') {
+        await refreshAdminData();
+      }
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : 'Auth mail action failed.', ok: false });
+    } finally {
+      setAuthActionBusy(null);
+    }
+  };
+
   const sendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targets = subscribers
-      .filter((s) => !bcDistrict || s.district === bcDistrict)
-      .map((s) => ({ email: s.email, name: s.full_name }));
+    const byEmail = new Map<string, { email: string; name: string; language?: string }>();
+    if (selectedMailEmails.length > 0 || parsedExtraEmails.length > 0) {
+      for (const em of selectedMailEmails) {
+        const rec = mailRecipients.find((r) => r.email.toLowerCase() === em.toLowerCase());
+        byEmail.set(em.toLowerCase(), {
+          email: em,
+          name: rec?.name || 'Subscriber',
+          language: rec?.language || 'en',
+        });
+      }
+      for (const em of parsedExtraEmails) {
+        if (!byEmail.has(em.toLowerCase())) {
+          byEmail.set(em.toLowerCase(), { email: em, name: 'Recipient', language: 'en' });
+        }
+      }
+    } else {
+      for (const s of subscribers) {
+        if (!bcDistrict || s.district === bcDistrict) {
+          byEmail.set(s.email.toLowerCase(), {
+            email: s.email,
+            name: s.full_name,
+            language: s.language || 'en',
+          });
+        }
+      }
+    }
+    const targets = Array.from(byEmail.values());
     if (!targets.length) {
-      setNotice({ text: 'No subscribers match the selected district filter.', ok: false });
+      setNotice({ text: 'Select at least one recipient or district filter.', ok: false });
       return;
     }
     setSending(true);
     try {
       const res = await api.adminBroadcast(targets, bcSubject, bcBody);
       if (res.success) {
-        setNotice({ text: `Broadcast sent to ${res.sent} subscriber(s).`, ok: true });
+        setNotice({ text: `Official email sent to ${res.sent} recipient(s).`, ok: true });
         setBcBody('');
+        setMailPopupOpen(false);
       } else {
         setNotice({ text: res.message || res.last_error || 'Broadcast failed.', ok: false });
       }
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : 'Broadcast request failed.', ok: false });
     } finally {
       setSending(false);
+    }
+  };
+
+  const sendTestMail = async () => {
+    setTestingMail(true);
+    try {
+      const res = await api.adminMailTest();
+      setNotice({
+        text: res.success
+          ? `Test email delivered to ${mailStatus?.admin_email || 'admin email'}.`
+          : res.message || res.last_error || 'Test email failed.',
+        ok: Boolean(res.success),
+      });
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : 'Test email failed.', ok: false });
+    } finally {
+      setTestingMail(false);
+    }
+  };
+
+  const dispatchActiveAlerts = async () => {
+    setDispatchingAlerts(true);
+    try {
+      const res = await api.adminDispatchAlerts();
+      setNotice({
+        text: res.success
+          ? res.message ||
+            `Flood alerts dispatched to ${res.sent ?? 0} recipient(s) across ${res.alert_stations ?? 0} alerted station(s).`
+          : res.message || res.last_error || 'Flood alert dispatch failed.',
+        ok: Boolean(res.success),
+      });
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : 'Flood alert dispatch failed.', ok: false });
+    } finally {
+      setDispatchingAlerts(false);
     }
   };
 
@@ -468,58 +666,154 @@ export default function AdminPortalPage() {
 
   if (!admin) {
     return (
-      <main className="min-h-dvh bg-[#F4F7FB] text-[#0F294A] flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 shadow-xl space-y-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <FloodMindMark size={38} variant="light" />
-              <div className="min-w-0">
-                <span className="text-[11px] font-mono uppercase tracking-widest text-blue-600 font-semibold">
-                  FloodMind Sri Lanka EWS
-                </span>
-                <h1 className="text-xl sm:text-2xl font-black text-[#0F294A] leading-tight">
-                  Command Center
-                </h1>
-              </div>
+      <main className="relative min-h-dvh bg-[#06152B] text-white flex items-center justify-center p-4 sm:p-6 overflow-hidden">
+        {/* User Home-style River Hero Background & Atmospheric Overlay */}
+        <Image
+          src={heroRiverImg}
+          alt="Sri Lanka River Basin"
+          fill
+          priority
+          className="object-cover object-center opacity-35 scale-105"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#051226]/95 via-[#092140]/85 to-[#0D3559]/80" />
+        <WeatherAtmosphere />
+        <div className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-cyan-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-28 -right-24 w-96 h-96 rounded-full bg-blue-600/25 blur-3xl" />
+
+        <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          {/* Left Hero Column (Home-inspired Branding) */}
+          <div className="lg:col-span-6 space-y-6 text-center lg:text-left">
+            <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-white/10 border border-white/15 backdrop-blur-md">
+              <FloodMindMark size={28} variant="dark" />
+              <span className="text-xs font-semibold tracking-wider uppercase text-sky-200">
+                FloodMind Sri Lanka &bull; Command Center
+              </span>
             </div>
-            <Link
-              href="/dashboard"
-              className="text-xs text-slate-500 hover:text-blue-600 font-medium min-h-[44px] flex items-center shrink-0"
-            >
-              ← Dashboard
-            </Link>
+
+            <div className="space-y-3">
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1] text-white">
+                National River Basin{' '}
+                <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-blue-300 bg-clip-text text-transparent">
+                  Early Warning
+                </span>{' '}
+                Operations
+              </h1>
+              <p className="text-sm sm:text-base text-slate-200/85 max-w-xl mx-auto lg:mx-0 leading-relaxed">
+                Manage real-time hydrological telemetry, 4-day XGBoost flood predictions, subscriber alert zones, and
+                official emergency communications across Kelani, Kalu, Nilwala, and Mahaweli basins.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl mx-auto lg:mx-0">
+              {[
+                { icon: 'fa-tower-broadcast', label: '21 Live Stations', sub: '4 Major Basins' },
+                { icon: 'fa-robot', label: '84 ML Models', sub: '4-Day Forecast' },
+                { icon: 'fa-envelope-circle-check', label: 'Official Mailer', sub: 'Auth & Alerts' },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md px-3.5 py-3 text-left"
+                >
+                  <i className={`fas ${item.icon} text-sky-300 text-sm mb-1.5 block`} />
+                  <div className="text-xs font-bold text-white">{item.label}</div>
+                  <div className="text-[11px] text-sky-200/75">{item.sub}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
+              <Link
+                href="/"
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition inline-flex items-center gap-2"
+              >
+                <i className="fas fa-house text-sky-300" />
+                <span>Public Home</span>
+              </Link>
+              <Link
+                href="/dashboard"
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition inline-flex items-center gap-2"
+              >
+                <i className="fas fa-chart-area text-cyan-300" />
+                <span>Live Telemetry Dashboard</span>
+              </Link>
+            </div>
           </div>
 
-          {authError && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
-              {authError}
-            </div>
-          )}
+          {/* Right Frosted Login Card */}
+          <div className="lg:col-span-6">
+            <div className="w-full max-w-md mx-auto rounded-3xl bg-white/95 backdrop-blur-xl border border-white/40 p-6 sm:p-8 shadow-2xl text-[#0F294A] space-y-5">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-600 text-white flex items-center justify-center shadow-md shadow-blue-600/25">
+                    <i className="fas fa-shield-halved text-lg" />
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-mono uppercase tracking-widest text-blue-600 font-bold">
+                      Authorized Access
+                    </div>
+                    <h2 className="text-xl font-black text-[#0F294A] leading-tight">Administrator Sign In</h2>
+                  </div>
+                </div>
+              </div>
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs text-slate-700 mb-1 font-semibold">Administrator Username</label>
-              <input
-                name="username"
-                defaultValue="admin"
-                required
-                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-              />
+              {authError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                  <i className="fas fa-circle-exclamation shrink-0" />
+                  <span>{authError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs text-slate-700 mb-1.5 font-semibold">Administrator Username</label>
+                  <div className="relative">
+                    <i className="fas fa-user-shield absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                    <input
+                      name="username"
+                      defaultValue="admin"
+                      required
+                      className="w-full bg-slate-50/80 border border-slate-200 rounded-xl pl-9 pr-3.5 min-h-[46px] py-2.5 text-base sm:text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-700 mb-1.5 font-semibold">Password</label>
+                  <div className="relative">
+                    <i className="fas fa-lock absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                    <input
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      placeholder="••••••••"
+                      className="w-full bg-slate-50/80 border border-slate-200 rounded-xl pl-9 pr-10 min-h-[46px] py-2.5 text-base sm:text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((p) => !p)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs cursor-pointer p-1"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      <i className={`fas ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
+                    </button>
+                  </div>
+                </div>
+
+                <button className="w-full min-h-[46px] py-3 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2">
+                  <span>Authenticate Command Session</span>
+                  <i className="fas fa-arrow-right text-[11px]" />
+                </button>
+              </form>
+
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Asia/Colombo Operations
+                </span>
+                <span>Encrypted Session</span>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs text-slate-700 mb-1 font-semibold">Password</label>
-              <input
-                name="password"
-                type="password"
-                required
-                placeholder="••••••••"
-                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-              />
-            </div>
-            <button className="w-full min-h-[44px] py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shadow-sm transition">
-              Authenticate Command Session
-            </button>
-          </form>
+          </div>
         </div>
       </main>
     );
@@ -540,56 +834,189 @@ export default function AdminPortalPage() {
   const inputCls =
     'w-full bg-white border border-slate-300 rounded-xl px-3 min-h-[44px] py-2 text-base sm:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100';
 
-  const navItems: Array<{ key: AdminTab; label: string; icon: string }> = [
-    { key: 'overview', label: 'Station Telemetry', icon: 'fa-tower-broadcast' },
-    { key: 'ml', label: 'ML Forecast & Auto-Scheduler', icon: 'fa-robot' },
-    { key: 'rivers', label: 'Rivers Management', icon: 'fa-water' },
-    { key: 'subscribers', label: 'Subscriber Directory', icon: 'fa-users' },
-    { key: 'broadcast', label: 'Emergency Email Broadcast', icon: 'fa-envelope' },
-    { key: 'translations', label: 'Translation Reports', icon: 'fa-language' },
+  const navGroups: Array<{
+    group: string;
+    items: Array<{ key: AdminTab; label: string; icon: string; badge?: number }>;
+  }> = [
+    {
+      group: 'Operations',
+      items: [
+        { key: 'overview', label: 'Station Telemetry', icon: 'fa-tower-broadcast', badge: stats?.active_alerts },
+        { key: 'ml', label: 'ML Forecast & Scheduler', icon: 'fa-robot' },
+      ],
+    },
+    {
+      group: 'Basins & People',
+      items: [
+        { key: 'rivers', label: 'Rivers Management', icon: 'fa-water' },
+        { key: 'subscribers', label: 'Subscriber Directory', icon: 'fa-users', badge: stats?.total_subscribers },
+      ],
+    },
+    {
+      group: 'Communications',
+      items: [
+        {
+          key: 'broadcast',
+          label: 'Mail & Alert Center',
+          icon: 'fa-envelope',
+          badge: mailStatus?.active_alert_stations,
+        },
+        { key: 'translations', label: 'Translation Reports', icon: 'fa-language' },
+      ],
+    },
   ];
+  const navItems = navGroups.flatMap((g) => g.items);
+  const activeNavLabel = navItems.find((i) => i.key === tab)?.label || 'Command Center';
 
   return (
-    <div className="min-h-dvh bg-[#F4F7FB] text-[#0F294A] flex overflow-x-hidden">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-gradient-to-b from-[#071933] via-[#0B2549] to-[#0E315E] text-white sticky top-0 h-dvh select-none shadow-xl z-30">
-        <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3">
-          <FloodMindMark size={38} variant="dark" />
-          <div className="leading-tight">
-            <div className="text-base font-black tracking-tight text-white">FloodMind</div>
-            <div className="text-[11px] font-medium text-sky-200/80">Command Center</div>
+    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden bg-[#F1F5F9] text-[#0F294A] flex overflow-x-hidden">
+      {/* Modern Collapsible Desktop Sidebar (Fixed, No Scrollbar) */}
+      <aside
+        className={`hidden lg:flex shrink-0 flex-col bg-gradient-to-b from-[#061326] via-[#0A203E] to-[#0D2B52] text-white h-dvh overflow-hidden select-none border-r border-slate-800/60 shadow-2xl z-30 transition-all duration-200 ${
+          sidebarCollapsed ? 'w-20' : 'w-68'
+        }`}
+      >
+        <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed ? 'justify-center w-full' : ''}`}>
+            <div className="p-1.5 rounded-xl bg-white/10 border border-white/10 shrink-0">
+              <FloodMindMark size={28} variant="dark" />
+            </div>
+            {!sidebarCollapsed && (
+              <div className="leading-tight min-w-0">
+                <div className="text-sm font-black tracking-tight text-white truncate">FloodMind</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300/85 truncate">
+                  Command Portal
+                </div>
+              </div>
+            )}
           </div>
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              title="Collapse sidebar"
+              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-sky-200 flex items-center justify-center cursor-pointer transition shrink-0"
+              aria-label="Collapse sidebar"
+            >
+              <i className="fas fa-angles-left text-xs" />
+            </button>
+          )}
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
-          {navItems.map((item) => {
-            const active = tab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTab(item.key)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left text-[13px] font-semibold transition cursor-pointer ${
-                  active
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-950/40'
-                    : 'text-slate-200/85 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <i className={`fas ${item.icon} w-4 text-center ${active ? 'text-white' : 'text-sky-300/80'}`} />
-                <span className="leading-snug">{item.label}</span>
-              </button>
-            );
-          })}
+        {sidebarCollapsed && (
+          <div className="px-2 pt-2.5 flex justify-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand sidebar"
+              className="w-10 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-cyan-300 flex items-center justify-center cursor-pointer transition"
+              aria-label="Expand sidebar"
+            >
+              <i className="fas fa-angles-right text-xs" />
+            </button>
+          </div>
+        )}
+
+        <nav className="flex-1 px-3 py-3 space-y-3 overflow-hidden flex flex-col justify-start">
+          {navGroups.map((grp) => (
+            <div key={grp.group} className="space-y-1">
+              {!sidebarCollapsed && (
+                <div className="px-3 text-[10px] font-bold uppercase tracking-widest text-sky-200/50">
+                  {grp.group}
+                </div>
+              )}
+              {grp.items.map((item) => {
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    title={item.label}
+                    onClick={() => setTab(item.key)}
+                    className={`group w-full flex items-center ${
+                      sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'
+                    } gap-2 py-2 rounded-xl text-left text-[12.5px] font-semibold transition-all cursor-pointer relative ${
+                      active
+                        ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg shadow-blue-950/50'
+                        : 'text-slate-200/85 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <i
+                        className={`fas ${item.icon} w-4 text-center shrink-0 ${
+                          active ? 'text-white' : 'text-sky-300/80 group-hover:text-cyan-300'
+                        }`}
+                      />
+                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                    </span>
+                    {!sidebarCollapsed && typeof item.badge === 'number' && item.badge > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          active ? 'bg-white/20 text-white' : 'bg-white/10 text-sky-200'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {sidebarCollapsed && typeof item.badge === 'number' && item.badge > 0 && (
+                      <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-cyan-400" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
-        <div className="p-4 border-t border-white/10 bg-gradient-to-t from-[#051428]/90 to-transparent">
-          <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-[11px] text-sky-100/85 space-y-1">
-            <div className="font-bold text-white flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
-              <span>Basin Telemetry Online</span>
+        {/* Bottom Status, Quick Mail & Development Team Attribution */}
+        <div className="p-3 border-t border-white/10 bg-[#051022]/90 space-y-2 shrink-0">
+          {!sidebarCollapsed ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('broadcast');
+                  setMailPopupOpen(true);
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-blue-600/25 to-cyan-600/25 hover:from-blue-600/40 hover:to-cyan-600/40 border border-cyan-400/25 text-xs font-semibold text-sky-100 flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <i className="fas fa-paper-plane text-cyan-300" />
+                <span>Quick Official Mail</span>
+              </button>
+              <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-[10.5px] text-sky-100/85 space-y-0.5">
+                <div className="font-bold text-white flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <i className="fas fa-code text-cyan-300 text-[10px]" />
+                    <span>FloodMind Dev Team</span>
+                  </span>
+                  <span className="font-mono text-emerald-300">{stats?.total_stations ?? 21} Stn</span>
+                </div>
+                <div className="text-sky-200/65 text-[10px] truncate">
+                  FloodMind Engineering &bull; Sri Lanka EWS
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <button
+                type="button"
+                title="Quick Official Mail"
+                onClick={() => {
+                  setTab('broadcast');
+                  setMailPopupOpen(true);
+                }}
+                className="w-10 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-cyan-300 flex items-center justify-center cursor-pointer transition"
+              >
+                <i className="fas fa-paper-plane text-xs" />
+              </button>
+              <div
+                title="Developed by FloodMind Dev Team • Sri Lanka EWS"
+                className="w-10 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-sky-300 text-[10px]"
+              >
+                <i className="fas fa-code" />
+              </div>
             </div>
-            <div className="text-sky-200/70">Sri Lanka River Network</div>
-          </div>
+          )}
         </div>
       </aside>
 
@@ -597,16 +1024,16 @@ export default function AdminPortalPage() {
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-gradient-to-b from-[#071933] to-[#0E315E] text-white flex flex-col h-full shadow-2xl z-10">
+          <aside className="relative w-72 max-w-[85vw] bg-gradient-to-b from-[#061326] to-[#0D2B52] text-white flex flex-col h-full shadow-2xl z-10">
             <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <FloodMindMark size={34} variant="dark" />
                 <div>
                   <div className="text-sm font-black text-white">FloodMind</div>
-                  <div className="text-[11px] text-sky-200/80">Command Center</div>
+                  <div className="text-[11px] text-cyan-300/85">Command Portal</div>
                 </div>
               </div>
               <button
@@ -618,84 +1045,129 @@ export default function AdminPortalPage() {
                 <i className="fas fa-times" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
-              {navItems.map((item) => {
-                const active = tab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      setTab(item.key);
-                      setMobileNavOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm font-semibold transition cursor-pointer ${
-                      active ? 'bg-blue-600 text-white' : 'text-slate-200 hover:bg-white/10'
-                    }`}
-                  >
-                    <i className={`fas ${item.icon} w-4 text-center`} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+            <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+              {navGroups.map((grp) => (
+                <div key={grp.group} className="space-y-1">
+                  <div className="px-3 text-[10px] font-bold uppercase tracking-widest text-sky-200/50">
+                    {grp.group}
+                  </div>
+                  {grp.items.map((item) => {
+                    const active = tab === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setTab(item.key);
+                          setMobileNavOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-left text-sm font-semibold transition cursor-pointer ${
+                          active ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white' : 'text-slate-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <i className={`fas ${item.icon} w-4 text-center`} />
+                          <span>{item.label}</span>
+                        </span>
+                        {typeof item.badge === 'number' && item.badge > 0 && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/15">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
           </aside>
         </div>
       )}
 
-      {/* Main Content Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top White Header */}
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 pt-[env(safe-area-inset-top)]">
+      {/* Main Content Column (Scrolls Independently) */}
+      <div className="flex-1 min-w-0 flex flex-col lg:h-dvh lg:overflow-y-auto">
+        {/* Modern Hydrological Navy Top Header Navigation Bar */}
+        <header className="bg-gradient-to-r from-[#071933] via-[#0B2549] to-[#0E315D] text-white border-b border-white/10 sticky top-0 z-20 pt-[env(safe-area-inset-top)] shadow-md">
           <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
-                className="lg:hidden p-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="lg:hidden p-2.5 rounded-xl bg-white/10 border border-white/15 text-white hover:bg-white/20 cursor-pointer"
                 aria-label="Open menu"
               >
                 <i className="fas fa-bars" />
               </button>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[#0F294A]">
-                  <i className="fas fa-user-shield text-slate-400" />
-                  <span>
-                    Signed in as <strong>{admin.full_name}</strong> ({admin.username})
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-sky-200/70">
+                  <span>Command Center</span>
+                  <i className="fas fa-chevron-right text-[9px] text-cyan-300/70" />
+                  <span className="text-cyan-300">{activeNavLabel}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-sky-100 mt-0.5">
+                  <span className="font-bold text-white text-sm tracking-tight">{activeNavLabel}</span>
+                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    Firestore Live
                   </span>
-                </span>
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-emerald-700 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Firebase Firestore Live
-                </span>
-                <span className="hidden md:inline-flex items-center gap-1.5 text-slate-500 font-mono text-[11px]">
-                  SLT (Asia/Colombo): <strong className="text-[#0F294A]">{slClock}</strong>
-                </span>
+                  <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-sky-100 font-mono text-[11px]">
+                    <i className="far fa-clock text-cyan-300" />
+                    <strong className="text-white">{slClock}</strong> IST
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-              <Link
-                href="/predictions"
-                className="px-3.5 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
+              {/* Quick Header Navigation Pills */}
+              <div className="hidden md:flex items-center bg-white/10 p-1 rounded-xl border border-white/15 gap-1">
+                <Link
+                  href="/"
+                  className="px-2.5 py-1.5 rounded-lg text-sky-100 hover:bg-white/15 hover:text-white transition inline-flex items-center gap-1.5"
+                >
+                  <i className="fas fa-house text-[11px] text-cyan-300" />
+                  <span>Home</span>
+                </Link>
+                <Link
+                  href="/predictions"
+                  className="px-2.5 py-1.5 rounded-lg text-sky-100 hover:bg-white/15 hover:text-white transition inline-flex items-center gap-1.5"
+                >
+                  <i className="fas fa-chart-line text-[11px] text-sky-300" />
+                  <span>ML Forecasts</span>
+                </Link>
+                <Link
+                  href="/dashboard"
+                  className="px-2.5 py-1.5 rounded-lg text-sky-100 hover:bg-white/15 hover:text-white transition inline-flex items-center gap-1.5"
+                >
+                  <i className="fas fa-gauge-high text-[11px] text-emerald-300" />
+                  <span>Public View</span>
+                </Link>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void refreshAdminData()}
+                disabled={refreshing}
+                title="Refresh telemetry and admin data"
+                className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer transition disabled:opacity-50"
               >
-                <i className="fas fa-chart-line" />
-                <span>ML Predictions</span>
-              </Link>
-              <Link
-                href="/dashboard"
-                className="px-3.5 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 transition"
-              >
-                <i className="fas fa-arrow-up-right-from-square text-slate-400" />
-                <span>Public Dashboard</span>
-              </Link>
+                <i className={`fas fa-arrows-rotate ${refreshing ? 'animate-spin text-cyan-300' : ''}`} />
+              </button>
+
+              <div className="hidden sm:flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl bg-white/10 border border-white/15">
+                <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-500 text-[#061326] flex items-center justify-center text-[10px] font-black">
+                  {admin.full_name?.charAt(0)?.toUpperCase() || 'A'}
+                </div>
+                <span className="text-xs font-semibold text-white max-w-[120px] truncate">{admin.full_name}</span>
+              </div>
+
               <button
                 type="button"
                 onClick={handleLogout}
-                className="px-3.5 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-xs cursor-pointer transition"
+                className="px-3.5 min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-red-500/90 hover:bg-red-600 border border-red-400/30 text-white shadow-xs cursor-pointer transition"
               >
                 <i className="fas fa-power-off" />
-                <span>Sign Out</span>
+                <span className="hidden sm:inline">Sign Out</span>
               </button>
             </div>
           </div>
@@ -1091,6 +1563,8 @@ export default function AdminPortalPage() {
             const overallErr = avgMetrics(allAccStations);
             const kelaniErr = avgMetrics(allAccStations.filter((s) => s.river_key === 'kelani'));
             const kaluErr = avgMetrics(allAccStations.filter((s) => s.river_key === 'kalu'));
+            const nilwalaErr = avgMetrics(allAccStations.filter((s) => s.river_key === 'nilwala'));
+            const mahaweliErr = avgMetrics(allAccStations.filter((s) => s.river_key === 'mahaweli'));
 
             const exportForecastCsv = () => {
               const headers = [
@@ -1251,9 +1725,11 @@ export default function AdminPortalPage() {
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1.5">River Scope</label>
                         <select value={mlRunRiver} onChange={(e) => setMlRunRiver(e.target.value)} className={inputCls}>
-                          <option value="all">All Rivers (Kelani River &amp; Kalu Ganga)</option>
+                          <option value="all">All Rivers (Kelani, Kalu, Nilwala &amp; Mahaweli)</option>
                           <option value="kelani">Kelani River (7 Gauging Stations)</option>
                           <option value="kalu">Kalu Ganga (5 Gauging Stations)</option>
+                          <option value="nilwala">Nilwala Ganga (4 Gauging Stations)</option>
+                          <option value="mahaweli">Mahaweli Ganga (5 Gauging Stations)</option>
                         </select>
                       </div>
 
@@ -1349,9 +1825,11 @@ export default function AdminPortalPage() {
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1.5">Scheduled River Basin</label>
                       <select value={schedRiver} onChange={(e) => setSchedRiver(e.target.value)} className={inputCls}>
-                        <option value="all">All Rivers (Kelani &amp; Kalu Ganga)</option>
+                        <option value="all">All Rivers (Kelani, Kalu, Nilwala &amp; Mahaweli)</option>
                         <option value="kelani">Kelani River Only</option>
                         <option value="kalu">Kalu Ganga Only</option>
+                        <option value="nilwala">Nilwala Ganga Only</option>
+                        <option value="mahaweli">Mahaweli Ganga Only</option>
                       </select>
                     </div>
 
@@ -1448,6 +1926,8 @@ export default function AdminPortalPage() {
                         >
                           <option value="kelani">Kelani River</option>
                           <option value="kalu">Kalu Ganga</option>
+                          <option value="nilwala">Nilwala Ganga</option>
+                          <option value="mahaweli">Mahaweli Ganga</option>
                           <option value="all">All Rivers</option>
                         </select>
                       </div>
@@ -1561,6 +2041,20 @@ export default function AdminPortalPage() {
                             rmse: kaluErr.rmse,
                             pctColor: 'text-emerald-600',
                           },
+                          {
+                            name: 'Nilwala Ganga Basin',
+                            pct: accuracyReport.nilwala_accuracy_pct ?? 0,
+                            mae: nilwalaErr.mae,
+                            rmse: nilwalaErr.rmse,
+                            pctColor: 'text-teal-600',
+                          },
+                          {
+                            name: 'Mahaweli Ganga Basin',
+                            pct: accuracyReport.mahaweli_accuracy_pct ?? 0,
+                            mae: mahaweliErr.mae,
+                            rmse: mahaweliErr.rmse,
+                            pctColor: 'text-indigo-600',
+                          },
                         ].map((m) => (
                           <div
                             key={m.name}
@@ -1607,6 +2101,8 @@ export default function AdminPortalPage() {
                           ['all', 'All Rivers'],
                           ['kelani', 'Kelani River'],
                           ['kalu', 'Kalu Ganga'],
+                          ['nilwala', 'Nilwala Ganga'],
+                          ['mahaweli', 'Mahaweli Ganga'],
                         ].map(([rk, lbl]) => (
                           <button
                             key={rk}
@@ -2872,6 +3368,16 @@ export default function AdminPortalPage() {
                         <td className="py-2.5 px-3 text-right space-x-3">
                           <button
                             type="button"
+                            onClick={() => {
+                              setSelectedMailEmails([u.email]);
+                              setMailPopupOpen(true);
+                            }}
+                            className="text-emerald-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            Mail
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => startEdit(u)}
                             className="text-blue-600 font-semibold hover:underline cursor-pointer"
                           >
@@ -2893,49 +3399,542 @@ export default function AdminPortalPage() {
             </div>
           )}
 
-          {/* Module 5: Emergency Email Broadcast */}
+          {/* Module 5: Emergency Email Broadcast & Automated Alert Mail */}
           {tab === 'broadcast' && (
-            <form
-              onSubmit={sendBroadcast}
-              className="bg-white border border-slate-200 rounded-2xl p-6 max-w-2xl shadow-xs space-y-4"
-            >
-              <h3 className="text-base font-bold text-[#0F294A] flex items-center gap-2">
-                <i className="fas fa-envelope text-blue-600" />
-                <span>Dispatch Emergency Email Advisory</span>
-              </h3>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Target District</label>
-                <select value={bcDistrict} onChange={(e) => setBcDistrict(e.target.value)} className={inputCls}>
-                  <option value="">All Registered Subscribers ({subscribers.length})</option>
-                  {districts.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
+            <div className="space-y-6">
+              {/* SMTP Status & Diagnostic Card */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        mailStatus?.smtp_configured
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }`}
+                    >
+                      <i className={`fas ${mailStatus?.smtp_configured ? 'fa-circle-check' : 'fa-triangle-exclamation'}`} />
+                      {mailStatus?.smtp_configured ? 'Official SMTP Active (Anti-Spam Dual-MIME)' : 'SMTP Credentials Missing'}
+                    </span>
+                    {mailStatus && (
+                      <span className="text-xs font-mono text-slate-500">
+                        {mailStatus.smtp_host}:{mailStatus.smtp_port}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    {mailStatus?.smtp_configured
+                      ? `Sender: ${mailStatus.smtp_from_email} (${mailStatus.smtp_user_masked})`
+                      : 'Set SMTP_USER and SMTP_PASSWORD (Gmail App Password) in backend/.env to enable live email delivery.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setMailPopupOpen(true)}
+                    className="px-4 min-h-[40px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition"
+                  >
+                    <i className="fas fa-paper-plane mr-1.5" />
+                    Open Quick Mail Popup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={sendTestMail}
+                    disabled={testingMail}
+                    className="px-4 min-h-[40px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60 transition"
+                  >
+                    {testingMail ? 'Sending Test...' : 'Send Test Admin Email'}
+                  </button>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Subject</label>
-                <input value={bcSubject} onChange={(e) => setBcSubject(e.target.value)} required className={inputCls} />
+
+              {/* Automated Station Flood Alert Mail Dispatch */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-[#0F294A] flex items-center gap-2">
+                    <i className="fas fa-bell text-amber-600" />
+                    <span>Automated Flood Alert Mail System</span>
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    Active alerted stations:{' '}
+                    <strong className="text-[#0F294A]">{mailStatus?.active_alert_stations ?? 0}</strong>
+                    {mailStatus?.alert_station_names?.length
+                      ? ` (${mailStatus.alert_station_names.join(', ')})`
+                      : ''}{' '}
+                    &bull; Matched subscribers:{' '}
+                    <strong className="text-[#0F294A]">{mailStatus?.affected_subscribers ?? 0}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={dispatchActiveAlerts}
+                  disabled={dispatchingAlerts}
+                  className="px-4 min-h-[40px] rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60 shrink-0 transition"
+                >
+                  {dispatchingAlerts ? 'Dispatching Alerts...' : 'Dispatch Active Flood Alerts'}
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Advisory Message Body</label>
-                <textarea
-                  value={bcBody}
-                  onChange={(e) => setBcBody(e.target.value)}
-                  rows={6}
-                  required
-                  placeholder="Enter official flood warning details and evacuation instructions..."
-                  className={inputCls}
-                />
+
+              {/* Unified Mail Directory: Firestore Subscribers + Firebase Authentication Users */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-[#0F294A] flex items-center gap-2">
+                      <i className="fas fa-address-book text-blue-600" />
+                      <span>All DB &amp; Authentication Mail Directory ({filteredMailRecipients.length})</span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Search, filter area-wise, multi-select Firestore &amp; Firebase Auth users, or control Auth verification/reset emails.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedMailEmails(
+                          Array.from(new Set([...selectedMailEmails, ...filteredMailRecipients.map((r) => r.email)])),
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold cursor-pointer hover:bg-blue-100"
+                    >
+                      Select All Filtered ({filteredMailRecipients.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMailEmails([])}
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer hover:bg-slate-200"
+                    >
+                      Clear ({selectedMailEmails.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMailPopupOpen(true)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer hover:bg-emerald-700"
+                    >
+                      Quick Mail Selected ({selectedMailEmails.length + parsedExtraEmails.length})
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search + Area-wise Filters */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                  <input
+                    value={mailSearch}
+                    onChange={(e) => setMailSearch(e.target.value)}
+                    placeholder="Search name, email, GN zone..."
+                    className={`${inputCls} lg:col-span-2`}
+                  />
+                  <select
+                    value={mailSourceFilter}
+                    onChange={(e) => setMailSourceFilter(e.target.value as 'all' | 'firestore' | 'firebase_auth' | 'both')}
+                    className={inputCls}
+                  >
+                    <option value="all">All Sources (DB + Auth)</option>
+                    <option value="firestore">Firestore Subscribers</option>
+                    <option value="firebase_auth">Firebase Auth Users</option>
+                    <option value="both">Synced (Auth + DB)</option>
+                  </select>
+                  <select
+                    value={mailRiverFilter}
+                    onChange={(e) => setMailRiverFilter(e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="">All River Basins</option>
+                    <option value="kelani">Kelani River</option>
+                    <option value="kalu">Kalu Ganga</option>
+                    <option value="nilwala">Nilwala Ganga</option>
+                    <option value="mahaweli">Mahaweli Ganga</option>
+                  </select>
+                  <select
+                    value={mailDistrictFilter}
+                    onChange={(e) => {
+                      setMailDistrictFilter(e.target.value);
+                      setMailAuthorityFilter('');
+                      setMailGnFilter('');
+                    }}
+                    className={inputCls}
+                  >
+                    <option value="">All Districts</option>
+                    {Array.from(new Set(mailRecipients.map((r) => r.district).filter(Boolean)))
+                      .sort()
+                      .map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    value={mailAuthorityFilter}
+                    onChange={(e) => {
+                      setMailAuthorityFilter(e.target.value);
+                      setMailGnFilter('');
+                    }}
+                    className={inputCls}
+                  >
+                    <option value="">All Local Authorities</option>
+                    {Array.from(
+                      new Set(
+                        mailRecipients
+                          .filter((r) => !mailDistrictFilter || r.district === mailDistrictFilter)
+                          .map((r) => r.local_authority)
+                          .filter(Boolean),
+                      ),
+                    )
+                      .sort()
+                      .map((la) => (
+                        <option key={la} value={la}>
+                          {la}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {/* GN Zone filter + Extra custom emails */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select value={mailGnFilter} onChange={(e) => setMailGnFilter(e.target.value)} className={inputCls}>
+                    <option value="">All GN Zones</option>
+                    {Array.from(
+                      new Set(
+                        mailRecipients
+                          .filter(
+                            (r) =>
+                              (!mailDistrictFilter || r.district === mailDistrictFilter) &&
+                              (!mailAuthorityFilter || r.local_authority === mailAuthorityFilter),
+                          )
+                          .map((r) => r.gn_zone)
+                          .filter(Boolean),
+                      ),
+                    )
+                      .sort()
+                      .map((gn) => (
+                        <option key={gn} value={gn}>
+                          {gn}
+                        </option>
+                      ))}
+                  </select>
+                  <input
+                    value={extraEmailsInput}
+                    onChange={(e) => setExtraEmailsInput(e.target.value)}
+                    placeholder="Add extra emails (comma or space separated)..."
+                    className={inputCls}
+                  />
+                </div>
+
+                {/* Recipients Table with Multi-Select & Auth Controls */}
+                <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-80">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600 font-semibold sticky top-0 border-b border-slate-200">
+                      <tr>
+                        <th className="p-2.5 w-8">Select</th>
+                        <th className="p-2.5">User &amp; Email</th>
+                        <th className="p-2.5">Source &amp; Auth Status</th>
+                        <th className="p-2.5">Area (River / District / GN Zone)</th>
+                        <th className="p-2.5 text-right">Quick &amp; Auth Mail Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredMailRecipients.map((r) => {
+                        const checked = selectedMailEmails.includes(r.email);
+                        const hasAuth = r.source === 'firebase_auth' || r.source === 'both';
+                        return (
+                          <tr key={r.email} className={checked ? 'bg-blue-50/50' : 'hover:bg-slate-50'}>
+                            <td className="p-2.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleMailEmail(r.email)}
+                                className="w-4 h-4 accent-blue-600 cursor-pointer"
+                              />
+                            </td>
+                            <td className="p-2.5">
+                              <div className="font-semibold text-[#0F294A]">{r.name}</div>
+                              <div className="text-slate-500 font-mono text-[11px]">{r.email}</div>
+                            </td>
+                            <td className="p-2.5 space-y-1">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  r.source === 'both'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : r.source === 'firebase_auth'
+                                      ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                      : 'bg-blue-50 text-blue-700 border border-blue-200'
+                                }`}
+                              >
+                                {r.source === 'both'
+                                  ? 'Auth + Firestore'
+                                  : r.source === 'firebase_auth'
+                                    ? 'Firebase Auth'
+                                    : 'Firestore DB'}
+                              </span>
+                              {hasAuth && (
+                                <div className="text-[10px] text-slate-500">
+                                  {r.email_verified ? 'Verified' : 'Unverified'} &bull;{' '}
+                                  {r.disabled ? 'Disabled' : 'Active'}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-slate-600">
+                              {r.district || r.gn_zone ? (
+                                <>
+                                  <div>
+                                    {r.river_key ? `${r.river_key.toUpperCase()} • ` : ''}
+                                    {r.district || '—'}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {r.local_authority} {r.gn_zone ? `• ${r.gn_zone}` : ''}
+                                  </div>
+                                </>
+                              ) : (
+                                <span className="text-slate-400 italic">Auth-only user (no zone set)</span>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-right whitespace-nowrap space-x-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedMailEmails([r.email]);
+                                  setMailPopupOpen(true);
+                                }}
+                                className="text-blue-600 font-semibold hover:underline cursor-pointer"
+                              >
+                                Quick Mail
+                              </button>
+                              {hasAuth && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={authActionBusy === `${r.email}:send_verification`}
+                                    onClick={() => handleAuthMailAction(r.email, 'send_verification')}
+                                    className="text-emerald-700 font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                                  >
+                                    Verify Mail
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={authActionBusy === `${r.email}:send_password_reset`}
+                                    onClick={() => handleAuthMailAction(r.email, 'send_password_reset')}
+                                    className="text-amber-700 font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                                  >
+                                    Reset Mail
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      authActionBusy === `${r.email}:${r.disabled ? 'enable_user' : 'disable_user'}`
+                                    }
+                                    onClick={() =>
+                                      handleAuthMailAction(r.email, r.disabled ? 'enable_user' : 'disable_user')
+                                    }
+                                    className="text-red-600 font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                                  >
+                                    {r.disabled ? 'Enable' : 'Disable'}
+                                  </button>
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredMailRecipients.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-slate-400">
+                            No matching DB or Authentication mail recipients found.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <button
-                disabled={sending}
-                className="w-full sm:w-auto px-6 min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase cursor-pointer disabled:opacity-60 shadow-xs transition"
+
+              {/* Manual Admin Broadcast Form with Quick Send Presets */}
+              <form
+                onSubmit={sendBroadcast}
+                className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-4"
               >
-                {sending ? 'Dispatching...' : 'Send Broadcast Alert'}
-              </button>
-            </form>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h3 className="text-base font-bold text-[#0F294A] flex items-center gap-2">
+                    <i className="fas fa-envelope text-blue-600" />
+                    <span>Dispatch Official Email Advisory</span>
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applyQuickTemplate('alert')}
+                      className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Quick: Flood Alert
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickTemplate('evac')}
+                      className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Quick: Evacuation
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickTemplate('clear')}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Quick: All-Clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickTemplate('auth')}
+                      className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Quick: Auth Notice
+                    </button>
+                  </div>
+                </div>
+
+                {selectedMailEmails.length === 0 && parsedExtraEmails.length === 0 ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Fallback District Filter (or select specific users above)
+                    </label>
+                    <select value={bcDistrict} onChange={(e) => setBcDistrict(e.target.value)} className={inputCls}>
+                      <option value="">All Registered Subscribers ({subscribers.length})</option>
+                      {districts.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="text-xs bg-blue-50 border border-blue-200 text-blue-800 rounded-xl px-3.5 py-2.5">
+                    Targeting <strong>{selectedMailEmails.length}</strong> selected user(s)
+                    {parsedExtraEmails.length > 0 ? ` + ${parsedExtraEmails.length} extra email(s)` : ''}.
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Subject</label>
+                  <input value={bcSubject} onChange={(e) => setBcSubject(e.target.value)} required className={inputCls} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Advisory Message Body</label>
+                  <textarea
+                    value={bcBody}
+                    onChange={(e) => setBcBody(e.target.value)}
+                    rows={6}
+                    required
+                    placeholder="Enter official flood warning details and evacuation instructions..."
+                    className={inputCls}
+                  />
+                </div>
+                <button
+                  disabled={sending}
+                  className="w-full sm:w-auto px-6 min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase cursor-pointer disabled:opacity-60 shadow-xs transition"
+                >
+                  {sending ? 'Dispatching...' : 'Send Official Broadcast'}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* Quick Mail & Auth Control Popup Modal */}
+          {mailPopupOpen && (
+            <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-base font-bold text-[#0F294A] flex items-center gap-2">
+                      <i className="fas fa-paper-plane text-blue-600" />
+                      <span>Quick Official Mail &amp; Auth Composer</span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Recipients: {selectedMailEmails.length + parsedExtraEmails.length || subscribers.length} &bull;
+                      Dual-MIME Anti-Spam Headers Active
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMailPopupOpen(false)}
+                    className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                  >
+                    <i className="fas fa-times" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => applyQuickTemplate('alert')}
+                    className="px-3 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold cursor-pointer"
+                  >
+                    Quick: Flood Alert
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickTemplate('evac')}
+                    className="px-3 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 text-xs font-semibold cursor-pointer"
+                  >
+                    Quick: Evacuation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickTemplate('clear')}
+                    className="px-3 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold cursor-pointer"
+                  >
+                    Quick: All-Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyQuickTemplate('auth')}
+                    className="px-3 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-xs font-semibold cursor-pointer"
+                  >
+                    Quick: Auth Notice
+                  </button>
+                </div>
+
+                <form onSubmit={sendBroadcast} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Additional Emails (comma/space separated)
+                    </label>
+                    <input
+                      value={extraEmailsInput}
+                      onChange={(e) => setExtraEmailsInput(e.target.value)}
+                      placeholder="extra1@example.com, extra2@example.com"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Subject</label>
+                    <input value={bcSubject} onChange={(e) => setBcSubject(e.target.value)} required className={inputCls} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Message Body</label>
+                    <textarea
+                      value={bcBody}
+                      onChange={(e) => setBcBody(e.target.value)}
+                      rows={5}
+                      required
+                      placeholder="Write your official message..."
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setMailPopupOpen(false)}
+                      className="px-4 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      disabled={sending}
+                      className="px-5 min-h-[40px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {sending ? 'Sending...' : 'Send Official Mail'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
           )}
 
           {/* Module 6: Translation Reports */}

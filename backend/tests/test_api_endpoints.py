@@ -313,6 +313,9 @@ class FakeRepo:
             }
         ]
 
+    def list_subscribers(self) -> List[Dict[str, Any]]:
+        return list(self.subscribers.values())
+
     def get_subscriber(self, phone: str) -> Optional[Dict[str, Any]]:
         return self.subscribers.get(phone)
 
@@ -446,6 +449,8 @@ class FakeRepo:
             "overall_validation_accuracy_pct": 88.5,
             "kelani_accuracy_pct": 96.5,
             "kalu_accuracy_pct": 96.5,
+            "nilwala_accuracy_pct": 94.25,
+            "mahaweli_accuracy_pct": 95.8,
             "stations_evaluated": len(items),
             "stations": items,
         }
@@ -604,6 +609,12 @@ def test_river_scoped_ml_run_scheduler_intervals_and_accuracy() -> None:
     assert _station_model_slug("Station 1 - Nagalagam Street") == "nagalagam_street"
     assert _station_model_slug("Kalawellawa / Millakanda (Kuda Ganga)") == "kalawellawa"
     assert _station_model_slug("Magura (Maguru Ganga)") == "magura"
+    assert _station_model_slug("Thalgahagoda (Nilwala Ganga)") == "thalgahagoda"
+    assert _station_model_slug("Panadugama (Nilwala Ganga)") == "panadugama"
+    assert _station_model_slug("Urawa (Urubokka Ganga)") == "urawa"
+    assert _station_model_slug("Manampitiya (Mahaweli Ganga)") == "manampitiya"
+    assert _station_model_slug("Weraganthota (Mahaweli Ganga)") == "weraganthota"
+    assert _station_model_slug("Thaldena (Badulu Oya)") == "thaldena"
 
     client = _make_client()
 
@@ -626,6 +637,8 @@ def test_river_scoped_ml_run_scheduler_intervals_and_accuracy() -> None:
     assert acc.json()["timezone"] == "Asia/Colombo"
     assert acc.json()["stations_evaluated"] == 3
     assert acc.json()["overall_live_accuracy_pct"] == 96.5
+    assert acc.json()["nilwala_accuracy_pct"] == 94.25
+    assert acc.json()["mahaweli_accuracy_pct"] == 95.8
 
     # Scheduler requires admin auth
     assert client.get("/api/admin/ml-scheduler").status_code == 401
@@ -642,3 +655,128 @@ def test_river_scoped_ml_run_scheduler_intervals_and_accuracy() -> None:
 
     bad = client.post("/api/admin/ml-scheduler", json={"enabled": True, "interval_key": "15m", "river_key": "all"})
     assert bad.status_code == 400
+
+
+def test_admin_and_alert_mail_systems(monkeypatch) -> None:
+    from app.core import mailer
+    from app.core.config import Settings
+
+    client = _make_client()
+
+    # Protected routes require admin session
+    assert client.get("/api/admin/mail-status").status_code == 401
+    assert client.post("/api/admin/mail-test", json={}).status_code == 401
+    assert client.post("/api/admin/alerts/dispatch", json={}).status_code == 401
+
+    client.post("/api/admin/login", json={"username": "admin", "password": "admin123"})
+
+    status_res = client.get("/api/admin/mail-status")
+    assert status_res.status_code == 200
+    status_body = status_res.json()
+    assert "smtp_configured" in status_body
+    assert status_body["active_alert_stations"] >= 0
+
+    sent_calls: list[tuple[str, list[str], str]] = []
+
+    class DummySMTP:
+        def __init__(self, host, port, timeout=15, context=None):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, user, password):
+            pass
+
+        def sendmail(self, sender, to_addrs, raw_msg):
+            sent_calls.append((sender, list(to_addrs), raw_msg))
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", DummySMTP)
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", DummySMTP)
+    monkeypatch.setattr(
+        mailer,
+        "get_settings",
+        lambda: Settings(
+            smtp_host="smtp.gmail.com",
+            smtp_port=587,
+            smtp_user="alerts@floodmind.lk",
+            smtp_password="app-password",
+            smtp_from_email="colombomc09@gmail.com",
+        ),
+    )
+
+    test_res = client.post("/api/admin/mail-test", json={"to_email": "admin@floodmind.lk"})
+    assert test_res.status_code == 200
+    assert test_res.json()["success"] is True
+    assert test_res.json()["sent"] == 1
+
+    bc_res = client.post(
+        "/api/admin/broadcast",
+        json={
+            "recipients": [{"email": "sub@floodmind.lk", "name": "Test Sub", "language": "si"}],
+            "subject": "Admin Flood Advisory",
+            "body": "Test advisory body",
+        },
+    )
+    assert bc_res.status_code == 200
+    assert bc_res.json()["success"] is True
+    assert bc_res.json()["sent"] == 1
+
+    disp_res = client.post("/api/admin/alerts/dispatch", json={"notify_admin": True})
+    assert disp_res.status_code == 200
+    disp_body = disp_res.json()
+    assert disp_body["success"] is True
+    assert len(sent_calls) >= 2
+
+    # Verify official anti-spam dual-MIME headers in sent email
+    _, _, raw_sample = sent_calls[-1]
+    assert "Message-ID:" in raw_sample
+    assert "Reply-To:" in raw_sample
+    assert "X-Mailer: FloodMind-EarlyWarning/2.0" in raw_sample
+    assert "Content-Type: text/plain" in raw_sample
+    assert "Content-Type: text/html" in raw_sample
+
+    # Unified Auth + Firestore mail recipients & Auth mail action
+    from app.api import routes as api_routes
+    monkeypatch.setattr(
+        api_routes,
+        "list_firebase_auth_users",
+        lambda: [
+            {
+                "uid": "uid-1",
+                "email": "authuser@floodmind.lk",
+                "display_name": "Auth User",
+                "phone_number": "",
+                "email_verified": False,
+                "disabled": False,
+                "providers": ["password"],
+            }
+        ],
+    )
+    recs_res = client.get("/api/admin/mail-recipients")
+    assert recs_res.status_code == 200
+    assert any(r["email"] == "authuser@floodmind.lk" and r["source"] == "firebase_auth" for r in recs_res.json())
+
+    monkeypatch.setattr(
+        api_routes,
+        "perform_firebase_auth_action",
+        lambda target, action: {
+            "uid": "uid-1",
+            "email": "authuser@floodmind.lk",
+            "display_name": "Auth User",
+            "link": "https://floodmind.lk/verify?oobCode=test",
+        },
+    )
+    auth_mail_res = client.post(
+        "/api/admin/auth-mail-action",
+        json={"email_or_uid": "authuser@floodmind.lk", "action": "send_verification"},
+    )
+    assert auth_mail_res.status_code == 200
+    assert auth_mail_res.json()["success"] is True
+    assert auth_mail_res.json()["sent"] == 1

@@ -59,6 +59,15 @@ STATION_SCALE_M: Dict[str, float] = {
     "rathnapura": 7.50,
     "ellagawa": 10.70,
     "putupaula": 4.00,
+    "thalgahagoda": 2.80,
+    "panadugama": 7.50,
+    "pitabeddara": 6.50,
+    "urawa": 6.00,
+    "nawalapitiya": 6.00,
+    "peradeniya": 9.00,
+    "thaldena": 5.00,
+    "weraganthota": 8.00,
+    "manampitiya": 6.00,
 }
 
 
@@ -155,6 +164,7 @@ def train_river_dataset(csv_path: Path, river_key: str) -> Dict[str, Any]:
         slug = station_model_slug(station_name)
         st_df = df[df["station"] == station_name].copy()
         level_range = float(st_df["current_level_m"].max() - st_df["current_level_m"].min())
+        min_level_floor = 0.0 if float(st_df["current_level_m"].min()) >= 0.0 else -10.0
 
         day_metrics: Dict[str, Any] = {}
         maes: List[float] = []
@@ -195,7 +205,7 @@ def train_river_dataset(csv_path: Path, river_key: str) -> Dict[str, Any]:
             eval_model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
 
             preds_delta = eval_model.predict(X_val)
-            preds_level = np.maximum(0.0, X_val["current_level_m"].to_numpy() + preds_delta)
+            preds_level = np.maximum(min_level_floor, X_val["current_level_m"].to_numpy() + preds_delta)
             actual_level = X_val["current_level_m"].to_numpy() + y_val.to_numpy()
 
             mae = float(mean_absolute_error(actual_level, preds_level))
@@ -252,6 +262,8 @@ def main() -> None:
     datasets: List[Tuple[str, Path]] = [
         ("kelani", DATASETS_DIR / "river_data.csv"),
         ("kalu", DATASETS_DIR / "kalu_river_data.csv"),
+        ("nilwala", DATASETS_DIR / "nilwala_river_data.csv"),
+        ("mahaweli", DATASETS_DIR / "mahaweli_river_data.csv"),
     ]
 
     all_stations: Dict[str, Any] = {}
@@ -282,6 +294,8 @@ def main() -> None:
             "overall": river_summary(None),
             "kelani": river_summary("kelani"),
             "kalu": river_summary("kalu"),
+            "nilwala": river_summary("nilwala"),
+            "mahaweli": river_summary("mahaweli"),
         },
         "stations": all_stations,
     }

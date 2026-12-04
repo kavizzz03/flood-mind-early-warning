@@ -90,3 +90,55 @@ def verify_google_id_token(id_token: str) -> Dict[str, Any]:
     """Verify a Firebase Auth Google ID token and return decoded claims."""
     app = _initialize_firebase_app()
     return firebase_auth.verify_id_token(id_token, app=app)
+
+
+def list_firebase_auth_users(max_users: int = 1000) -> list[Dict[str, Any]]:
+    """List Firebase Authentication users (for unified Auth + Firestore mail directory)."""
+    try:
+        app = _initialize_firebase_app()
+        users: list[Dict[str, Any]] = []
+        for u in firebase_auth.list_users(app=app).iterate_all():
+            users.append(
+                {
+                    "uid": u.uid,
+                    "email": (u.email or "").strip(),
+                    "display_name": (u.display_name or "").strip(),
+                    "phone_number": (u.phone_number or "").strip(),
+                    "email_verified": bool(u.email_verified),
+                    "disabled": bool(u.disabled),
+                    "providers": [p.provider_id for p in (u.provider_data or [])],
+                }
+            )
+            if len(users) >= max_users:
+                break
+        return users
+    except Exception as exc:
+        logger.warning("Unable to list Firebase Auth users: %s", exc)
+        return []
+
+
+def perform_firebase_auth_action(email_or_uid: str, action: str) -> Dict[str, Any]:
+    """Generate official Auth email links or toggle disabled status for a Firebase Auth user."""
+    app = _initialize_firebase_app()
+    target = (email_or_uid or "").strip()
+    if "@" in target:
+        user_rec = firebase_auth.get_user_by_email(target, app=app)
+    else:
+        user_rec = firebase_auth.get_user(target, app=app)
+
+    email = (user_rec.email or "").strip()
+    if action == "send_verification":
+        if not email:
+            raise ValueError("Firebase Auth user does not have an email address.")
+        link = firebase_auth.generate_email_verification_link(email, app=app)
+        return {"uid": user_rec.uid, "email": email, "display_name": user_rec.display_name or "", "link": link}
+    if action == "send_password_reset":
+        if not email:
+            raise ValueError("Firebase Auth user does not have an email address.")
+        link = firebase_auth.generate_password_reset_link(email, app=app)
+        return {"uid": user_rec.uid, "email": email, "display_name": user_rec.display_name or "", "link": link}
+    if action in ("enable_user", "disable_user"):
+        disabled = action == "disable_user"
+        firebase_auth.update_user(user_rec.uid, disabled=disabled, app=app)
+        return {"uid": user_rec.uid, "email": email, "disabled": disabled}
+    raise ValueError(f"Unsupported auth action: {action}")

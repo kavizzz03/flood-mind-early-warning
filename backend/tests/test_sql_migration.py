@@ -1,4 +1,4 @@
-"""Tests for SQL seed dump parsing and Firestore river linkage enrichment (Kelani & Kalu Ganga)."""
+"""Tests for SQL seed dump parsing and Firestore river linkage enrichment (Kelani, Kalu, Nilwala, Mahaweli)."""
 
 from pathlib import Path
 
@@ -16,13 +16,13 @@ def test_sql_dump_parses_all_expected_tables_and_counts() -> None:
     assert SQL_DUMP.exists(), f"Missing SQL dump at {SQL_DUMP}"
     tables = parse_sql_dump(SQL_DUMP.read_text(encoding="utf-8"))
 
-    # Multi-river support: Kelani River (id=1) + Kalu Ganga (id=2, RB 03)
-    assert len(tables["rivers"]) == 2
+    # Multi-river support: Kelani (1) + Kalu (2, RB 03) + Nilwala (3, RB 12) + Mahaweli (4, RB 60)
+    assert len(tables["rivers"]) == 4
     river_keys = [r["key"] for r in tables["rivers"]]
-    assert river_keys == ["kelani", "kalu"]
+    assert river_keys == ["kelani", "kalu", "nilwala", "mahaweli"]
 
-    # 7 Kelani stations + 5 Kalu Ganga stations = 12
-    assert len(tables["stations"]) == 12
+    # 7 Kelani + 5 Kalu + 4 Nilwala + 5 Mahaweli = 21 stations
+    assert len(tables["stations"]) == 21
     kalu_stations = [s for s in tables["stations"] if s.get("river_key") == "kalu"]
     assert len(kalu_stations) == 5
     magura = next(s for s in kalu_stations if s["id"] == 8)
@@ -30,28 +30,61 @@ def test_sql_dump_parses_all_expected_tables_and_counts() -> None:
     assert magura["minor_flood_m"] == 6.0
     assert magura["major_flood_m"] == 7.5
 
-    # 67 Kelani GN zones + 138 Kalu Ganga GN zones = 205
-    assert len(tables["administrative_zones"]) == 205
+    nilwala_stations = [s for s in tables["stations"] if s.get("river_key") == "nilwala"]
+    assert len(nilwala_stations) == 4
+    thalgahagoda = next(s for s in nilwala_stations if s["id"] == 13)
+    assert thalgahagoda["alert_flood_m"] == 1.4
+    assert thalgahagoda["minor_flood_m"] == 1.7
+    assert thalgahagoda["major_flood_m"] == 2.8
+
+    # 67 Kelani + 138 Kalu + 108 Nilwala + 145 Mahaweli GN zones = 458
+    assert len(tables["administrative_zones"]) == 458
     kalu_zones = [z for z in tables["administrative_zones"] if z.get("river_key") == "kalu"]
     assert len(kalu_zones) == 138
+    nilwala_zones = [z for z in tables["administrative_zones"] if z.get("river_key") == "nilwala"]
+    assert len(nilwala_zones) == 108
+    assert {z["district"] for z in nilwala_zones} == {"Matara", "Galle"}
+    mahaweli_zones = [z for z in tables["administrative_zones"] if z.get("river_key") == "mahaweli"]
+    assert len(mahaweli_zones) == 145
+    assert {z["district"] for z in mahaweli_zones} == {
+        "Kandy",
+        "Nuwara Eliya",
+        "Badulla",
+        "Matale",
+        "Polonnaruwa",
+        "Trincomalee",
+        "Batticaloa",
+    }
 
-    # 140 Kelani logs + 50 Kalu Ganga logs = 190
-    assert len(tables["water_level_logs"]) == 190
+    # 140 Kelani + 50 Kalu + 24 Nilwala + 30 Mahaweli + 42 (4-Dec-2026 17:00/18:00) = 286
+    assert len(tables["water_level_logs"]) == 286
     nagalagam_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 1]
-    assert nagalagam_logs[-1]["scaled_depth_meters"] == 2.35
+    assert nagalagam_logs[-1]["scaled_depth_meters"] == 1.20
     hanwella_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 2]
-    assert hanwella_logs[-1]["scaled_depth_meters"] == 3.33
-    assert hanwella_logs[-1]["rainfall"] == 28.9
+    assert hanwella_logs[-1]["scaled_depth_meters"] == 2.22
+    assert hanwella_logs[-1]["rainfall"] == 0.0
     magura_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 8]
-    assert magura_logs[-2]["scaled_depth_meters"] == 3.40
-    assert magura_logs[-1]["scaled_depth_meters"] == 3.54
-    assert magura_logs[-1]["alert_status"] == "NORMAL"
-    assert magura_logs[-1]["rainfall"] == 65.3
+    assert magura_logs[-2]["scaled_depth_meters"] == 4.71
+    assert magura_logs[-1]["scaled_depth_meters"] == 4.69
+    assert magura_logs[-1]["alert_status"] == "ALERT"
+    assert magura_logs[-1]["rainfall"] == 40.5
+    thalgahagoda_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 13]
+    assert thalgahagoda_logs[-1]["scaled_depth_meters"] == 1.55
+    assert thalgahagoda_logs[-1]["alert_status"] == "ALERT"
+    panadugama_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 14]
+    assert panadugama_logs[-1]["scaled_depth_meters"] == 4.94
+    assert panadugama_logs[-1]["rainfall"] == 15.6
+    weraganthota_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 20]
+    assert weraganthota_logs[-1]["scaled_depth_meters"] == -1.82
+    assert weraganthota_logs[-1]["alert_status"] == "NORMAL"
+    manampitiya_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 21]
+    assert manampitiya_logs[-1]["scaled_depth_meters"] == 1.87
+    assert manampitiya_logs[-1]["rainfall"] == 27.5
 
-    assert len(tables["future_predictions"]) == 457
-    assert len(tables["station_thresholds"]) == 15
-    assert len(tables["impact_zones"]) == 5
-    assert len(tables["weather_forecast_logs"]) == 20
+    assert len(tables["future_predictions"]) == 493
+    assert len(tables["station_thresholds"]) == 42
+    assert len(tables["impact_zones"]) == 14
+    assert len(tables["weather_forecast_logs"]) == 56
     assert len(tables["admins"]) == 1
     assert len(tables["user_subscribers"]) == 1
 

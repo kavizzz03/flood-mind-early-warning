@@ -211,6 +211,8 @@ export interface PredictionAccuracyReport {
   overall_validation_accuracy_pct: number;
   kelani_accuracy_pct: number;
   kalu_accuracy_pct: number;
+  nilwala_accuracy_pct?: number;
+  mahaweli_accuracy_pct?: number;
   stations_evaluated: number;
   stations: StationAccuracyItem[];
 }

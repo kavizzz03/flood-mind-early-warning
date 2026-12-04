@@ -1,21 +1,29 @@
 """FastAPI router exposing the complete FloodMind Kelani Python API backed by Firebase Firestore."""
 
 from collections import defaultdict
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-import html
 import re
-import smtplib
-import ssl
 import time
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from app.core.alerts_i18n import normalize_language, render_email_alert
+from app.core.alerts_i18n import normalize_language
 from app.core.config import get_settings
-from app.core.firebase import check_firebase_connection, get_firestore_client, verify_google_id_token
+from app.core.firebase import (
+    check_firebase_connection,
+    get_firestore_client,
+    list_firebase_auth_users,
+    perform_firebase_auth_action,
+    verify_google_id_token,
+)
+from app.core.mailer import (
+    effective_from_email,
+    is_smtp_configured,
+    mask_email,
+    render_station_alert_email,
+    send_smtp_messages,
+)
 from app.core.postgres import check_postgres_connection
 from app.core.security import (
     create_admin_token,
@@ -609,6 +617,311 @@ def admin_delete_subscriber(
     return {"success": True, "message": "Subscriber deleted."}
 
 
+def _find_active_alert_stations_and_targets(
+    repo: FirestoreRepository,
+    river_key: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Identify stations currently in Alert/Minor/Major/Critical and subscribers in their zones."""
+    stations = repo.list_stations_with_latest(river_key or None)
+    locations = repo.list_locations(river_key or None)
+    subscribers = repo.list_subscribers()
+
+    alerted: List[Dict[str, Any]] = []
+    station_zones: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+    for loc in locations:
+        sid = loc.get("station_id")
+        if sid is not None:
+            station_zones[int(sid)].append(loc)
+
+    for st in stations:
+        status_str = str(st.get("alert_status") or "").strip()
+        status_low = status_str.lower()
+        if status_low in ("normal", "", "unknown"):
+            continue
+        alerted.append(st)
+
+    targets: List[Dict[str, Any]] = []
+    seen_emails: set[str] = set()
+
+    for st in alerted:
+        sid = int(st["id"])
+        zones = station_zones.get(sid, [])
+        gn_set = {str(z.get("gn_zone") or "").strip().lower() for z in zones if z.get("gn_zone")}
+        la_set = {str(z.get("local_authority") or "").strip().lower() for z in zones if z.get("local_authority")}
+        dist_set = {str(z.get("district") or "").strip().lower() for z in zones if z.get("district")}
+
+        status_low = str(st.get("alert_status") or "").strip().lower()
+        level_m = float(st.get("water_level_m") or st.get("scaled_depth_meters") or 0.0)
+        if "critical" in status_low:
+            thr_m = float(st.get("critical_flood_m") or 0.0)
+        elif "major" in status_low:
+            thr_m = float(st.get("major_flood_m") or 0.0)
+        elif "minor" in status_low:
+            thr_m = float(st.get("minor_flood_m") or 0.0)
+        else:
+            thr_m = float(st.get("alert_flood_m") or st.get("minor_flood_m") or 0.0)
+
+        for sub in subscribers:
+            email_addr = str(sub.get("email") or "").strip()
+            if not email_addr or email_addr.lower() in seen_emails:
+                continue
+            sub_gn = str(sub.get("gn_zone") or "").strip().lower()
+            sub_la = str(sub.get("local_authority") or "").strip().lower()
+            sub_dist = str(sub.get("district") or "").strip().lower()
+            if (sub_gn and sub_gn in gn_set) or (sub_la and sub_la in la_set) or (sub_dist and sub_dist in dist_set):
+                seen_emails.add(email_addr.lower())
+                targets.append(
+                    {
+                        "email": email_addr,
+                        "name": sub.get("full_name") or "Subscriber",
+                        "language": sub.get("language") or "en",
+                        "station_name": st.get("name") or f"Station {sid}",
+                        "alert_status": st.get("alert_status") or "Alert",
+                        "water_level_m": level_m,
+                        "threshold_m": thr_m,
+                    }
+                )
+
+    return alerted, targets
+
+
+@router.get("/admin/mail-recipients")
+def admin_list_mail_recipients(
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> List[Dict[str, Any]]:
+    """Return merged mail recipients from Firestore subscribers and Firebase Authentication users."""
+    _require_admin(request, repo)
+    subs = repo.list_subscribers()
+    auth_users = list_firebase_auth_users()
+
+    by_email: Dict[str, Dict[str, Any]] = {}
+    for s in subs:
+        email = str(s.get("email") or "").strip()
+        if not email:
+            continue
+        key = email.lower()
+        by_email[key] = {
+            "email": email,
+            "name": s.get("full_name") or "Subscriber",
+            "phone_number": s.get("phone_number") or "",
+            "river_key": s.get("river_key") or "",
+            "district": s.get("district") or "",
+            "local_authority": s.get("local_authority") or "",
+            "gn_zone": s.get("gn_zone") or "",
+            "language": s.get("language") or "en",
+            "source": "firestore",
+            "uid": s.get("google_uid") or "",
+            "email_verified": False,
+            "disabled": False,
+            "providers": [],
+        }
+
+    for au in auth_users:
+        email = str(au.get("email") or "").strip()
+        if not email:
+            continue
+        key = email.lower()
+        if key in by_email:
+            by_email[key]["source"] = "both"
+            by_email[key]["uid"] = au.get("uid") or by_email[key]["uid"]
+            by_email[key]["email_verified"] = bool(au.get("email_verified"))
+            by_email[key]["disabled"] = bool(au.get("disabled"))
+            by_email[key]["providers"] = au.get("providers") or []
+            if by_email[key]["name"] == "Subscriber" and au.get("display_name"):
+                by_email[key]["name"] = au["display_name"]
+        else:
+            by_email[key] = {
+                "email": email,
+                "name": au.get("display_name") or email.split("@")[0],
+                "phone_number": au.get("phone_number") or "",
+                "river_key": "",
+                "district": "",
+                "local_authority": "",
+                "gn_zone": "",
+                "language": "en",
+                "source": "firebase_auth",
+                "uid": au.get("uid") or "",
+                "email_verified": bool(au.get("email_verified")),
+                "disabled": bool(au.get("disabled")),
+                "providers": au.get("providers") or [],
+            }
+
+    return sorted(by_email.values(), key=lambda x: (str(x.get("name") or "").lower(), str(x.get("email") or "").lower()))
+
+
+@router.post("/admin/auth-mail-action")
+def admin_auth_mail_action(
+    request: Request,
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Control Firebase Authentication emails (verification/reset) and account status via official SMTP."""
+    _require_admin(request, repo)
+    target = str(payload.get("email_or_uid") or payload.get("email") or "").strip()
+    action = str(payload.get("action") or "").strip().lower()
+    if not target or not action:
+        return {"success": False, "message": "email_or_uid and action are required."}
+
+    try:
+        res = perform_firebase_auth_action(target, action)
+    except Exception as exc:
+        return {"success": False, "message": f"Auth action failed: {exc}"}
+
+    if action in ("send_verification", "send_password_reset"):
+        link = res.get("link") or ""
+        to_email = res.get("email") or target
+        to_name = res.get("display_name") or "User"
+        is_verify = action == "send_verification"
+
+        def build_auth_email(_rec: Dict[str, Any], _lang: str) -> Tuple[str, str]:
+            if is_verify:
+                return (
+                    "FloodMind Official Account Verification",
+                    f"Dear {to_name},\n\n"
+                    "Please verify your email address for your FloodMind Early Warning account by opening the official link below:\n\n"
+                    f"{link}\n\n"
+                    "If you did not request this, you can safely ignore this message.",
+                )
+            return (
+                "FloodMind Official Password Reset Request",
+                f"Dear {to_name},\n\n"
+                "An administrator initiated a password reset for your FloodMind Early Warning account. "
+                "Use the official link below to set a new password:\n\n"
+                f"{link}\n\n"
+                "If you did not request this, please contact support.",
+            )
+
+        mail_res = send_smtp_messages(
+            [{"email": to_email, "name": to_name, "language": "en"}],
+            build_auth_email,
+            header_title="Official FloodMind Account Security",
+        )
+        mail_res["action"] = action
+        mail_res["email"] = to_email
+        return mail_res
+
+    return {"success": True, "action": action, **res, "message": f"Updated account status for {res.get('email') or target}."}
+
+
+@router.get("/admin/mail-status")
+def admin_mail_status(
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Return SMTP readiness and count of active flood alert stations/affected subscribers."""
+    admin = _require_admin(request, repo)
+    settings = get_settings()
+    alerted, targets = _find_active_alert_stations_and_targets(repo)
+    return {
+        "smtp_configured": is_smtp_configured(settings),
+        "smtp_host": settings.smtp_host,
+        "smtp_port": settings.smtp_port,
+        "smtp_user_masked": mask_email(settings.smtp_user),
+        "smtp_from_email": effective_from_email(settings),
+        "admin_email": admin.get("email") or "",
+        "active_alert_stations": len(alerted),
+        "alert_station_names": [str(s.get("name") or "") for s in alerted],
+        "affected_subscribers": len(targets),
+    }
+
+
+@router.post("/admin/mail-test")
+def admin_send_test_mail(
+    request: Request,
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Send a diagnostic test email to the admin email (or specified to_email)."""
+    admin = _require_admin(request, repo)
+    to_email = str(payload.get("to_email") or admin.get("email") or "").strip()
+    if not to_email or "@" not in to_email:
+        return {"success": False, "message": "A valid recipient email is required."}
+
+    def build_test(_rec: Dict[str, Any], _lang: str) -> Tuple[str, str]:
+        return (
+            "FloodMind Admin Mail System — Test Verification",
+            "This is a test email from the FloodMind Early Warning Admin Mail System.\n\n"
+            "Your SMTP configuration is active and delivering HTML alerts correctly.",
+        )
+
+    return send_smtp_messages(
+        [{"email": to_email, "name": admin.get("full_name") or "Admin", "language": "en"}],
+        build_test,
+        header_title="Admin Mail System Diagnostic",
+    )
+
+
+@router.post("/admin/alerts/dispatch")
+def admin_dispatch_flood_alerts(
+    request: Request,
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Dispatch localized flood alert emails for all currently alerted stations to affected subscribers and admins."""
+    admin = _require_admin(request, repo)
+    river_key = str(payload.get("river_key") or "").strip().lower() or None
+    include_admin = bool(payload.get("notify_admin", True))
+
+    alerted, targets = _find_active_alert_stations_and_targets(repo, river_key=river_key)
+    if not alerted:
+        return {
+            "success": True,
+            "alert_stations": 0,
+            "affected_subscribers": 0,
+            "sent": 0,
+            "failed": 0,
+            "message": "No stations are currently in Alert, Minor, Major, or Critical status.",
+        }
+
+    recipients: List[Dict[str, Any]] = list(targets)
+    admin_email = str(admin.get("email") or "").strip()
+    if include_admin and admin_email and "@" in admin_email and all(r["email"].lower() != admin_email.lower() for r in recipients):
+        summary_lines = [
+            f"- {s.get('name')}: {float(s.get('water_level_m') or 0.0):.2f} m ({s.get('alert_status')})"
+            for s in alerted
+        ]
+        recipients.append(
+            {
+                "email": admin_email,
+                "name": admin.get("full_name") or "Admin",
+                "language": "en",
+                "is_admin_summary": True,
+                "summary_text": "\n".join(summary_lines),
+            }
+        )
+
+    if not recipients:
+        return {
+            "success": True,
+            "alert_stations": len(alerted),
+            "affected_subscribers": 0,
+            "sent": 0,
+            "failed": 0,
+            "message": f"{len(alerted)} station(s) in Alert status, but no subscribers matched their GN zones.",
+        }
+
+    def build_alert(rec: Dict[str, Any], lang_code: str) -> Tuple[str, str]:
+        if rec.get("is_admin_summary"):
+            return (
+                f"FloodMind Alert Dispatch Summary — {len(alerted)} Active Station(s)",
+                f"Automated flood alert emails were triggered for {len(alerted)} station(s) and {len(targets)} subscriber(s):\n\n"
+                f"{rec.get('summary_text')}",
+            )
+        return render_station_alert_email(
+            lang_code,
+            str(rec.get("alert_status") or "Alert"),
+            str(rec.get("station_name") or ""),
+            float(rec.get("water_level_m") or 0.0),
+            float(rec.get("threshold_m") or 0.0),
+        )
+
+    res = send_smtp_messages(recipients, build_alert, header_title="Automated Station Flood Alert")
+    res["alert_stations"] = len(alerted)
+    res["affected_subscribers"] = len(targets)
+    return res
+
+
 @router.post("/admin/broadcast")
 def admin_send_broadcast(
     body: BroadcastIn,
@@ -617,65 +930,23 @@ def admin_send_broadcast(
 ) -> Dict[str, Any]:
     """Dispatch HTML emergency flood broadcast emails via Python smtplib (localized per subscriber language)."""
     _require_admin(request, repo)
-    settings = get_settings()
-    use_template = body.severity in ("minor", "major", "critical") and bool(body.station_name)
+    use_template = body.severity in ("alert", "minor", "major", "critical") and bool(body.station_name)
     if not body.recipients or (not use_template and (not body.subject.strip() or not body.body.strip())):
         return {"success": False, "message": "Recipients, subject, and body are required."}
 
-    if not settings.smtp_user or not settings.smtp_password:
-        return {
-            "success": False,
-            "message": "SMTP credentials are not configured in python_backend/.env (set SMTP_USER and SMTP_PASSWORD).",
-        }
+    def build_msg(rec: Dict[str, Any], lang_code: str) -> Tuple[str, str]:
+        if use_template:
+            return render_station_alert_email(
+                lang_code,
+                str(body.severity),
+                body.station_name or "",
+                float(body.water_level_m or 0.0),
+                float(body.threshold_m or 0.0),
+            )
+        return body.subject.strip(), body.body
 
-    def build_html(raw_body: str, lang_code: str) -> str:
-        formatted = raw_body if "<" in raw_body else html.escape(raw_body).replace("\n", "<br>")
-        return f"""<!DOCTYPE html>
-<html lang="{lang_code}"><body style="font-family:system-ui,sans-serif;background:#f8fafc;padding:24px;">
-<div style="max-width:600px;margin:0 auto;background:#fff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;">
-  <div style="background:#0f172a;padding:24px 28px;border-bottom:3px solid #0284c7;color:#fff;">
-    <div style="color:#38bdf8;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;">Official Automated Flood Early Warning</div>
-    <h1 style="margin:6px 0 0;font-size:20px;">FloodMind</h1>
-  </div>
-  <div style="padding:28px;color:#334155;font-size:15px;line-height:1.6;">{formatted}</div>
-</div></body></html>"""
-
-    sent = 0
-    failed = 0
-    last_error = ""
-    context = ssl.create_default_context()
-    try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
-            server.starttls(context=context)
-            server.login(settings.smtp_user, settings.smtp_password)
-            for r in body.recipients:
-                try:
-                    lang_code = normalize_language(r.language)
-                    if use_template:
-                        subj, content = render_email_alert(
-                            lang_code,
-                            body.severity,  # type: ignore[arg-type]
-                            body.station_name or "",
-                            float(body.water_level_m or 0.0),
-                            float(body.threshold_m or 0.0),
-                        )
-                    else:
-                        subj = body.subject.strip()
-                        content = body.body
-                    msg = MIMEMultipart("alternative")
-                    msg["Subject"] = subj
-                    msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email}>"
-                    msg["To"] = r.email
-                    msg.attach(MIMEText(build_html(content, lang_code), "html", "utf-8"))
-                    server.sendmail(settings.smtp_from_email, [r.email], msg.as_string())
-                    sent += 1
-                except Exception as exc:
-                    failed += 1
-                    last_error = str(exc)
-    except Exception as exc:
-        return {"success": False, "message": f"SMTP connection error: {exc}"}
-
-    return {"success": sent > 0, "sent": sent, "failed": failed, "last_error": last_error}
+    recipients = [{"email": r.email, "name": r.name, "language": r.language} for r in body.recipients]
+    return send_smtp_messages(recipients, build_msg)
 
 
 # ==============================================================================

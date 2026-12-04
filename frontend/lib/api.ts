@@ -94,6 +94,61 @@ export const api = {
       'admin/broadcast',
       { recipients, subject, body },
     ),
+  adminMailStatus: () =>
+    get<{
+      smtp_configured: boolean;
+      smtp_host: string;
+      smtp_port: number;
+      smtp_user_masked: string;
+      smtp_from_email: string;
+      admin_email: string;
+      active_alert_stations: number;
+      alert_station_names: string[];
+      affected_subscribers: number;
+    }>('admin/mail-status'),
+  adminMailTest: (to_email?: string) =>
+    send<{ success: boolean; sent?: number; failed?: number; message?: string; last_error?: string }>(
+      'POST',
+      'admin/mail-test',
+      to_email ? { to_email } : {},
+    ),
+  adminDispatchAlerts: (river_key?: string) =>
+    send<{
+      success: boolean;
+      alert_stations?: number;
+      affected_subscribers?: number;
+      sent?: number;
+      failed?: number;
+      message?: string;
+      last_error?: string;
+    }>('POST', 'admin/alerts/dispatch', { river_key: river_key || '', notify_admin: true }),
+  adminMailRecipients: () =>
+    get<
+      Array<{
+        email: string;
+        name: string;
+        phone_number: string;
+        river_key: string;
+        district: string;
+        local_authority: string;
+        gn_zone: string;
+        language: string;
+        source: 'both' | 'firestore' | 'firebase_auth';
+        uid: string;
+        email_verified: boolean;
+        disabled: boolean;
+        providers: string[];
+      }>
+    >('admin/mail-recipients'),
+  adminAuthMailAction: (
+    email_or_uid: string,
+    action: 'send_verification' | 'send_password_reset' | 'enable_user' | 'disable_user',
+  ) =>
+    send<{ success: boolean; message?: string; last_error?: string; sent?: number; disabled?: boolean }>(
+      'POST',
+      'admin/auth-mail-action',
+      { email_or_uid, action },
+    ),
   submitTranslationFeedback: (payload: {
     page_url: string;
     language: 'en' | 'si' | 'ta';
