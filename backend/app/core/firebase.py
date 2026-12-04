@@ -1,9 +1,11 @@
 """Firebase Admin SDK initialization and Firestore client accessor."""
 
+import json
 import logging
 import os
 import threading
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 # Use the OS native DNS resolver for gRPC on Windows (avoids c-ares IPv4/IPv6 End-of-TCP-stream errors)
@@ -32,8 +34,17 @@ def _initialize_firebase_app() -> firebase_admin.App:
         if settings.firebase_database_url:
             options["databaseURL"] = settings.firebase_database_url
 
+        if (settings.firebase_credentials_json or "").strip():
+            cred = credentials.Certificate(json.loads(settings.firebase_credentials_json))
+            return firebase_admin.initialize_app(cred, options or None)
+
         if cred_path.exists():
             cred = credentials.Certificate(str(cred_path))
+            return firebase_admin.initialize_app(cred, options or None)
+
+        render_secret = Path("/etc/secrets/serviceAccountKey.json")
+        if render_secret.exists():
+            cred = credentials.Certificate(str(render_secret))
             return firebase_admin.initialize_app(cred, options or None)
 
         # Fallback to Application Default Credentials (e.g. Cloud Run / GCP / GOOGLE_APPLICATION_CREDENTIALS)

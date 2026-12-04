@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://postgres:postgres@127.0.0.1:5432/floodmind_kelani"
 
     firebase_credentials_path: str = "./serviceAccountKey.json"
+    firebase_credentials_json: str = ""
     firebase_database_id: str = "default"
     firebase_database_url: str = ""
 
