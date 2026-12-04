@@ -104,6 +104,7 @@ class ProfileOut(BaseModel):
     district: str
     local_authority: str
     gn_zone: str
+    language: str = "en"
     auth_provider: Optional[str] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
@@ -133,6 +134,7 @@ class AuthActionIn(BaseModel):
     district: str = ""
     local_authority: str = ""
     gn_zone: str = ""
+    language: str = "en"
     google_id_token: str = ""
 
 
@@ -263,18 +265,24 @@ class AdminSubscriberIn(BaseModel):
     district: str
     local_authority: str
     gn_zone: str
+    language: str = "en"
     password: str = ""
 
 
 class BroadcastRecipientIn(BaseModel):
     email: str
     name: str = "Subscriber"
+    language: str = "en"
 
 
 class BroadcastIn(BaseModel):
     recipients: List[BroadcastRecipientIn]
-    subject: str
-    body: str
+    subject: str = ""
+    body: str = ""
+    severity: Optional[str] = None
+    station_name: Optional[str] = None
+    water_level_m: Optional[float] = None
+    threshold_m: Optional[float] = None
 
 
 class MLRunRequestIn(BaseModel):
@@ -352,4 +360,30 @@ class PredictionAccuracyReportOut(BaseModel):
     kalu_accuracy_pct: float
     stations_evaluated: int
     stations: List[StationAccuracyItemOut] = Field(default_factory=list)
+
+
+class TranslationFeedbackIn(BaseModel):
+    page_url: str = Field(..., min_length=1, max_length=500)
+    language: str = Field(..., pattern="^(en|si|ta)$")
+    original_text: str = Field(..., min_length=1, max_length=500)
+    suggested_text: str = Field(..., min_length=1, max_length=500)
+    message_key: Optional[str] = Field(default=None, max_length=200)
+
+
+class TranslationFeedbackPatchIn(BaseModel):
+    status: str = Field(..., pattern="^(pending|approved|rejected)$")
+    message_key: Optional[str] = Field(default=None, max_length=200)
+    suggested_text: Optional[str] = Field(default=None, min_length=1, max_length=500)
+
+
+class TranslationFeedbackOut(BaseModel):
+    id: str
+    page_url: str
+    language: str
+    original_text: str
+    suggested_text: str
+    message_key: Optional[str] = None
+    status: str = "pending"
+    created_at: str
+    reviewed_at: Optional[str] = None
 

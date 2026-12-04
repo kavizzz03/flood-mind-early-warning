@@ -437,7 +437,8 @@ class PostgresRepository:
         with get_pg_conn() as conn, conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT phone_number, full_name, email, address, district, local_authority, gn_zone
+                SELECT phone_number, full_name, email, address, district, local_authority, gn_zone,
+                       COALESCE(language, 'en') AS language
                 FROM user_subscribers
                 WHERE phone_number = %s;
                 """,
@@ -447,12 +448,14 @@ class PostgresRepository:
             return dict(row) if row else None
 
     def create_subscriber(self, data: Dict[str, str]) -> None:
+        raw_lang = str(data.get("language") or "en").lower()
+        lang = raw_lang if raw_lang in ("en", "si", "ta") else "en"
         with get_pg_conn() as conn, conn.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO user_subscribers
-                    (phone_number, password_hash, full_name, email, address, district, local_authority, gn_zone)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+                    (phone_number, password_hash, full_name, email, address, district, local_authority, gn_zone, language)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
                 """,
                 (
                     data["phone_number"],
@@ -463,17 +466,20 @@ class PostgresRepository:
                     data["district"],
                     data["local_authority"],
                     data["gn_zone"],
+                    lang,
                 ),
             )
             conn.commit()
 
     def update_subscriber(self, phone_number: str, updates: Dict[str, str]) -> None:
+        raw_lang = str(updates.get("language") or "en").lower()
+        lang = raw_lang if raw_lang in ("en", "si", "ta") else "en"
         with get_pg_conn() as conn, conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE user_subscribers
                 SET full_name = %s, email = %s, address = %s,
-                    district = %s, local_authority = %s, gn_zone = %s
+                    district = %s, local_authority = %s, gn_zone = %s, language = %s
                 WHERE phone_number = %s;
                 """,
                 (
@@ -483,6 +489,7 @@ class PostgresRepository:
                     updates["district"],
                     updates["local_authority"],
                     updates["gn_zone"],
+                    lang,
                     phone_number,
                 ),
             )
@@ -492,3 +499,108 @@ class PostgresRepository:
         with get_pg_conn() as conn, conn.cursor() as cur:
             cur.execute("DELETE FROM user_subscribers WHERE phone_number = %s;", (phone_number,))
             conn.commit()
+
+    # ------------------------------------------------------------------
+    # Translation Feedback
+    # ------------------------------------------------------------------
+    def create_translation_feedback(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        with get_pg_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO translation_feedback
+                    (page_url, language, original_text, suggested_text, message_key, status)
+                VALUES (%s, %s, %s, %s, %s, 'pending')
+                RETURNING id, page_url, language, original_text, suggested_text, message_key, status, created_at, reviewed_at;
+                """,
+                (
+                    str(data["page_url"]).strip()[:500],
+                    str(data["language"]).strip().lower(),
+                    str(data["original_text"]).strip()[:500],
+                    str(data["suggested_text"]).strip()[:500],
+                    str(data["message_key"]).strip()[:200] if data.get("message_key") else None,
+                ),
+            )
+            row = cur.fetchone()
+            conn.commit()
+        return {
+            "id": str(row["id"]),
+            "page_url": row["page_url"],
+            "language": row["language"],
+            "original_text": row["original_text"],
+            "suggested_text": row["suggested_text"],
+            "message_key": row["message_key"],
+            "status": row["status"],
+            "created_at": _fmt_dt(row["created_at"]) or "",
+            "reviewed_at": _fmt_dt(row["reviewed_at"]),
+        }
+
+    def list_translation_feedback(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        with get_pg_conn() as conn, conn.cursor() as cur:
+            if status:
+                cur.execute(
+                    """
+                    SELECT id, page_url, language, original_text, suggested_text, message_key, status, created_at, reviewed_at
+                    FROM translation_feedback
+                    WHERE status = %s
+                    ORDER BY created_at DESC;
+                    """,
+                    (status,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, page_url, language, original_text, suggested_text, message_key, status, created_at, reviewed_at
+                    FROM translation_feedback
+                    ORDER BY created_at DESC;
+                    """
+                )
+            rows = cur.fetchall()
+        return [
+            {
+                "id": str(r["id"]),
+                "page_url": r["page_url"],
+                "language": r["language"],
+                "original_text": r["original_text"],
+                "suggested_text": r["suggested_text"],
+                "message_key": r["message_key"],
+                "status": r["status"],
+                "created_at": _fmt_dt(r["created_at"]) or "",
+                "reviewed_at": _fmt_dt(r["reviewed_at"]),
+            }
+            for r in rows
+        ]
+
+    def update_translation_feedback(self, feedback_id: str, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        with get_pg_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE translation_feedback
+                SET status = %s,
+                    message_key = COALESCE(%s, message_key),
+                    suggested_text = COALESCE(%s, suggested_text),
+                    reviewed_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                RETURNING id, page_url, language, original_text, suggested_text, message_key, status, created_at, reviewed_at;
+                """,
+                (
+                    updates["status"],
+                    updates.get("message_key"),
+                    updates.get("suggested_text"),
+                    int(feedback_id),
+                ),
+            )
+            row = cur.fetchone()
+            conn.commit()
+        if not row:
+            return None
+        return {
+            "id": str(row["id"]),
+            "page_url": row["page_url"],
+            "language": row["language"],
+            "original_text": row["original_text"],
+            "suggested_text": row["suggested_text"],
+            "message_key": row["message_key"],
+            "status": row["status"],
+            "created_at": _fmt_dt(row["created_at"]) or "",
+            "reviewed_at": _fmt_dt(row["reviewed_at"]),
+        }

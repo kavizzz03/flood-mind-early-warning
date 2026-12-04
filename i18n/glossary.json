@@ -1,0 +1,82 @@
+{
+  "water level": {
+    "si": "ජල මට්ටම",
+    "ta": "நீர் மட்டம்",
+    "needsReview": true
+  },
+  "rainfall": {
+    "si": "වර්ෂාපතනය",
+    "ta": "மழைவீழ்ச்சி",
+    "needsReview": true
+  },
+  "humidity": {
+    "si": "ආර්ද්‍රතාවය",
+    "ta": "ஈரப்பதன்",
+    "needsReview": true
+  },
+  "temperature": {
+    "si": "උෂ්ණත්වය",
+    "ta": "வெப்பநிலை",
+    "needsReview": true
+  },
+  "gauging station": {
+    "si": "ජල මිනුම් මධ්‍යස්ථානය",
+    "ta": "நீர் அளவீட்டு நிலையம்",
+    "needsReview": true
+  },
+  "minor flood": {
+    "si": "සුළු ගංවතුර",
+    "ta": "சிறு வெள்ளம்",
+    "needsReview": true
+  },
+  "major flood": {
+    "si": "මහා ගංවතුර",
+    "ta": "பெரு வெள்ளம்",
+    "needsReview": true
+  },
+  "critical level": {
+    "si": "අවදානම් මට්ටම",
+    "ta": "அபாய மட்டம்",
+    "needsReview": true
+  },
+  "forecast": {
+    "si": "අනාවැකිය",
+    "ta": "முன்னறிவிப்பு",
+    "needsReview": true
+  },
+  "evacuation centre": {
+    "si": "ආරක්ෂිත මධ්‍යස්ථානය",
+    "ta": "பாதுகாப்பு மையம்",
+    "needsReview": true
+  },
+  "subscriber": {
+    "si": "ග්‍රාහකයා",
+    "ta": "சந்தாதாரர்",
+    "needsReview": true
+  },
+  "alert": {
+    "si": "අනතුරු ඇඟවීම",
+    "ta": "எச்சரிக்கை",
+    "needsReview": true
+  },
+  "district": {
+    "si": "දිස්ත්‍රික්කය",
+    "ta": "மாவட்டம்",
+    "needsReview": true
+  },
+  "local authority": {
+    "si": "පළාත් පාලන ආයතනය",
+    "ta": "உள்ளூராட்சி சபை",
+    "needsReview": true
+  },
+  "GN zone": {
+    "si": "ග්‍රාම නිලධාරී වසම",
+    "ta": "கிராம சேவகர் பிரிவு",
+    "needsReview": true
+  },
+  "river basin": {
+    "si": "ගංගා ද්‍රෝණිය",
+    "ta": "ஆற்றுப் படுகை",
+    "needsReview": true
+  }
+}

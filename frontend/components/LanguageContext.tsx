@@ -1,90 +1,99 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from 'react';
+import { useLocale } from 'next-intl';
+import { usePathname, useRouter } from '@/i18n/navigation';
 
 export type Lang = 'en' | 'si' | 'ta';
 
 const STORAGE_KEY = 'floodmind_lang';
+const SCROLL_KEY = 'floodmind_switch_scroll_y';
+export const MODAL_STATE_KEY = 'floodmind_switch_modal_state';
 
 interface LanguageCtx {
   lang: Lang;
   setLang: (l: Lang) => void;
+  isSwitchingLocale: boolean;
 }
 
-const Ctx = createContext<LanguageCtx>({ lang: 'en', setLang: () => {} });
+const Ctx = createContext<LanguageCtx>({
+  lang: 'en',
+  setLang: () => {},
+  isSwitchingLocale: false,
+});
 
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>('en');
+export function LanguageProvider({
+  initialLocale = 'en',
+  children,
+}: {
+  initialLocale?: Lang;
+  children: React.ReactNode;
+}) {
+  const activeLocale = useLocale() as Lang;
+  const router = useRouter();
+  const pathname = usePathname();
+  const [lang, setLangState] = useState<Lang>(activeLocale || initialLocale);
+  const [isPending, startTransition] = useTransition();
 
-  // Restore saved choice after mount (avoids SSR hydration mismatch)
   useEffect(() => {
+    const next = (activeLocale || initialLocale) as Lang;
+    // Keep local lang state in sync with the active route locale.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLangState(next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = next;
+    }
+  }, [activeLocale, initialLocale]);
+
+  // Restore scroll position after a locale switch if one was captured
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved === 'en' || saved === 'si' || saved === 'ta') setLangState(saved);
+      const savedY = window.sessionStorage.getItem(SCROLL_KEY);
+      if (savedY !== null) {
+        window.sessionStorage.removeItem(SCROLL_KEY);
+        const y = Number(savedY);
+        if (Number.isFinite(y) && y > 0) {
+          window.requestAnimationFrame(() => {
+            window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior });
+          });
+        }
+      }
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [activeLocale]);
 
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
+  const setLang = useCallback(
+    (l: Lang) => {
+      if (l === lang) return;
+      setLangState(l);
+      try {
+        localStorage.setItem(STORAGE_KEY, l);
+        document.cookie = `NEXT_LOCALE=${l}; path=/; max-age=31536000; samesite=lax`;
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.setItem(SCROLL_KEY, String(window.scrollY));
+        }
+      } catch {
+        /* ignore */
+      }
 
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l);
-    try {
-      localStorage.setItem(STORAGE_KEY, l);
-    } catch {
-      /* ignore */
-    }
-  }, []);
+      const qs = typeof window !== 'undefined' ? window.location.search : '';
+      const target = `${pathname || '/'}${qs}`;
+      startTransition(() => {
+        router.replace(target, { locale: l, scroll: false });
+      });
+    },
+    [lang, pathname, router]
+  );
 
-  const value = useMemo(() => ({ lang, setLang }), [lang, setLang]);
+  const value = useMemo(
+    () => ({ lang, setLang, isSwitchingLocale: isPending }),
+    [lang, setLang, isPending]
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export function useLanguage(): LanguageCtx {
   return useContext(Ctx);
 }
-
-/** Header strings (nav + actions) in each language. */
-export const HEADER_COPY: Record<
-  Lang,
-  {
-    overview: string;
-    forecast: string;
-    history: string;
-    analytics: string;
-    liveMonitor: string;
-    emergency: string;
-    signIn: string;
-  }
-> = {
-  en: {
-    overview: 'Overview',
-    forecast: 'Forecast',
-    history: 'History',
-    analytics: 'Analytics',
-    liveMonitor: 'Live monitor',
-    emergency: 'Emergency 117',
-    signIn: 'Sign in',
-  },
-  si: {
-    overview: 'දළ බැල්ම',
-    forecast: 'අනාවැකිය',
-    history: 'ඉතිහාසය',
-    analytics: 'විශ්ලේෂණ',
-    liveMonitor: 'සජීවී',
-    emergency: 'හදිසි 117',
-    signIn: 'පිවිසෙන්න',
-  },
-  ta: {
-    overview: 'கண்ணோட்டம்',
-    forecast: 'முன்னறிவிப்பு',
-    history: 'வரலாறு',
-    analytics: 'பகுப்பாய்வு',
-    liveMonitor: 'நேரலை',
-    emergency: 'அவசரம் 117',
-    signIn: 'உள்நுழை',
-  },
-};

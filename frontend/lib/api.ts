@@ -12,6 +12,7 @@ import type {
   RiverInfo,
   StationInfo,
   StationPredictionNode,
+  TranslationFeedbackItem,
   Zone,
   ZoneData,
 } from './types';
@@ -25,13 +26,14 @@ async function get<T>(path: string): Promise<T> {
   return res.json();
 }
 
-async function send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE}/${path}`, {
     method,
     credentials: 'include',
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
   return res.json();
 }
 
@@ -86,10 +88,25 @@ export const api = {
     send<{ success: boolean; message: string }>('PUT', `admin/subscribers/${encodeURIComponent(phone)}`, payload),
   adminDeleteSubscriber: (phone: string) =>
     send<{ success: boolean; message: string }>('DELETE', `admin/subscribers/${encodeURIComponent(phone)}`),
-  adminBroadcast: (recipients: { email: string; name: string }[], subject: string, body: string) =>
+  adminBroadcast: (recipients: { email: string; name: string; language?: string }[], subject: string, body: string) =>
     send<{ success: boolean; sent?: number; failed?: number; message?: string; last_error?: string }>(
       'POST',
       'admin/broadcast',
       { recipients, subject, body },
     ),
+  submitTranslationFeedback: (payload: {
+    page_url: string;
+    language: 'en' | 'si' | 'ta';
+    original_text: string;
+    suggested_text: string;
+    message_key?: string;
+  }) => send<TranslationFeedbackItem>('POST', 'translation-feedback', payload),
+  adminListTranslationFeedback: (status?: string) =>
+    get<TranslationFeedbackItem[]>(
+      status ? `admin/translation-feedback?status=${encodeURIComponent(status)}` : 'admin/translation-feedback'
+    ),
+  adminUpdateTranslationFeedback: (
+    id: string,
+    payload: { status: 'pending' | 'approved' | 'rejected'; message_key?: string; suggested_text?: string }
+  ) => send<TranslationFeedbackItem>('PATCH', `admin/translation-feedback/${encodeURIComponent(id)}`, payload),
 };

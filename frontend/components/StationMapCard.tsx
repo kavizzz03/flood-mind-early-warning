@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 import { api } from '@/lib/api';
 import { getRiverMapMeta } from '@/lib/rivers';
+import { formatDecimal, getLocalizedStationName } from '@/i18n/format';
 import type { StationInfo } from '@/lib/types';
 
 interface Props {
@@ -113,6 +115,12 @@ export default function StationMapCard({
   stationId,
   onSelectStation,
 }: Props) {
+  const locale = useLocale();
+  const tTools = useTranslations('tools');
+  const tErrors = useTranslations('errors');
+  const tRead = useTranslations('readings');
+  const tCommon = useTranslations('common');
+
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<google.maps.Map | null>(null);
   const markersRef = useRef<Map<number, { marker: google.maps.Marker; station: StationInfo }>>(new Map());
@@ -136,7 +144,7 @@ export default function StationMapCard({
 
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
   const mapsError = !apiKey
-    ? 'Google Maps API key is not configured (NEXT_PUBLIC_GOOGLE_MAPS_API_KEY).'
+    ? tErrors('mapsNoKey')
     : mapsLoadError;
   const riverLoading = Boolean(riverKey && mapReady && !mapsError && loadedRiverMapKey !== riverKey);
   const missingPathNote = Boolean(riverKey && missingPathRiverKey === riverKey);
@@ -152,9 +160,10 @@ export default function StationMapCard({
 
     loadGoogleMapsOnce(apiKey)
       .then((mapsLib) => {
-        if (cancelled || !mapContainerRef.current || mapInstanceRef.current) return;
+        const el = mapContainerRef.current;
+        if (cancelled || !el || !(el instanceof Element) || !el.isConnected || mapInstanceRef.current) return;
 
-        const map = new mapsLib.Map(mapContainerRef.current, {
+        const map = new mapsLib.Map(el, {
           center: initialMeta.fallbackCenter,
           zoom: initialMeta.fallbackZoom,
           mapTypeId: mapMode === 'k' ? 'satellite' : 'roadmap',
@@ -179,7 +188,7 @@ export default function StationMapCard({
       })
       .catch(() => {
         if (!cancelled) {
-          setMapsLoadError('Could not load Google Maps. Check your API key and network connection.');
+          setMapsLoadError(tErrors('mapsLoadFailed'));
         }
       });
 
@@ -322,11 +331,11 @@ export default function StationMapCard({
           const entry = markersRef.current.get(activeTargetId);
           if (entry && infoWindowRef.current) {
             const levelNum = parseFloat(entry.station.current_water_level);
-            const levelText = Number.isFinite(levelNum) ? `${levelNum.toFixed(2)} m` : 'No reading';
+            const levelText = Number.isFinite(levelNum) ? `${formatDecimal(levelNum, locale, 2)} ${tCommon('unitMeters')}` : tRead('noReading');
             infoWindowRef.current.setContent(
               `<div style="font-family:system-ui,sans-serif;padding:2px 4px;color:#111827;">
-                <div style="font-weight:700;font-size:12px;">${escapeHtml(entry.station.name)}</div>
-                <div style="font-size:11px;color:#4B5563;margin-top:2px;">Water level: <strong>${escapeHtml(levelText)}</strong></div>
+                <div style="font-weight:700;font-size:12px;">${escapeHtml(getLocalizedStationName(entry.station.name, locale))}</div>
+                <div style="font-size:11px;color:#4B5563;margin-top:2px;">${escapeHtml(tTools('mapWaterLevel', { level: levelText }))}</div>
               </div>`
             );
             infoWindowRef.current.open({ map, anchor: entry.marker });
@@ -386,11 +395,11 @@ export default function StationMapCard({
         }
         if (infoWindowRef.current) {
           const levelNum = parseFloat(entry.station.current_water_level);
-          const levelText = Number.isFinite(levelNum) ? `${levelNum.toFixed(2)} m` : 'No reading';
+          const levelText = Number.isFinite(levelNum) ? `${formatDecimal(levelNum, locale, 2)} ${tCommon('unitMeters')}` : tRead('noReading');
           infoWindowRef.current.setContent(
             `<div style="font-family:system-ui,sans-serif;padding:2px 4px;color:#111827;">
-              <div style="font-weight:700;font-size:12px;">${escapeHtml(entry.station.name)}</div>
-              <div style="font-size:11px;color:#4B5563;margin-top:2px;">Water level: <strong>${escapeHtml(levelText)}</strong></div>
+              <div style="font-weight:700;font-size:12px;">${escapeHtml(getLocalizedStationName(entry.station.name, locale))}</div>
+              <div style="font-size:11px;color:#4B5563;margin-top:2px;">${escapeHtml(tTools('mapWaterLevel', { level: levelText }))}</div>
             </div>`
           );
           infoWindowRef.current.open({ map, anchor: entry.marker });
@@ -399,6 +408,8 @@ export default function StationMapCard({
     }
 
     prevStationIdRef.current = stationId;
+    // Intentionally excludes translation helpers/locale so the map isn't re-synced on every language switch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stationId, riverKey, mapReady, mapMode, stations]);
 
   const currentStations = loadedKey === riverKey ? stations : [];
@@ -408,7 +419,7 @@ export default function StationMapCard({
 
   const mapLat = assignedStation ? parseFloat(assignedStation.latitude) : riverLat;
   const mapLon = assignedStation ? parseFloat(assignedStation.longitude) : riverLon;
-  const mapTitle = assignedStation ? assignedStation.name : riverName;
+  const mapTitle = assignedStation ? getLocalizedStationName(assignedStation.name, locale) : riverName;
 
   const mapsExternalUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapLat},${mapLon}`)}`;
 
@@ -436,7 +447,8 @@ export default function StationMapCard({
           href={mapsExternalUrl}
           target="_blank"
           rel="noreferrer"
-          title="Open in Google Maps"
+          title={tTools('openGoogleMaps')}
+          aria-label={tTools('openGoogleMaps')}
           className="w-11 h-11 rounded-full bg-[#F5F2EB] border border-[#DDD7C9] flex items-center justify-center text-[#0E5A64] hover:bg-[#0E5A64] hover:text-white transition text-xs shrink-0"
         >
           <i className="fas fa-arrow-up-right-from-square" />
@@ -450,7 +462,7 @@ export default function StationMapCard({
             <p>{mapsError}</p>
           </div>
         ) : (
-          <div ref={mapContainerRef} className="w-full h-full min-h-[220px] sm:min-h-[260px]" aria-label={`${mapTitle} Map`} />
+          <div ref={mapContainerRef} className="w-full h-full min-h-[220px] sm:min-h-[260px]" aria-label={tTools('mapAria', { title: mapTitle })} />
         )}
 
         <div className="absolute top-2.5 left-2.5 z-10 flex bg-white/95 border border-[#DDD7C9] rounded-lg p-0.5 shadow-sm text-xs font-semibold">
@@ -461,7 +473,7 @@ export default function StationMapCard({
               mapMode === 'm' ? 'bg-[#0E5A64] text-white' : 'text-[#374151] hover:bg-[#F5F2EB]'
             }`}
           >
-            Map
+            {tTools('mapModeMap')}
           </button>
           <button
             type="button"
@@ -470,7 +482,7 @@ export default function StationMapCard({
               mapMode === 'k' ? 'bg-[#0E5A64] text-white' : 'text-[#374151] hover:bg-[#F5F2EB]'
             }`}
           >
-            Satellite
+            {tTools('mapModeSatellite')}
           </button>
         </div>
 
@@ -478,14 +490,14 @@ export default function StationMapCard({
           <div className="absolute inset-0 z-10 bg-white/55 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
             <div className="px-3 py-1.5 rounded-full bg-white border border-[#DDD7C9] shadow-sm text-xs font-semibold text-[#0E5A64] flex items-center gap-2">
               <span className="w-3 h-3 rounded-full border-2 border-[#0E5A64] border-t-transparent animate-spin" />
-              <span>Loading river…</span>
+              <span>{tTools('loadingRiver')}</span>
             </div>
           </div>
         )}
 
         {missingPathNote && !riverLoading && !mapsError && (
           <div className="absolute bottom-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md bg-white/95 border border-[#DDD7C9] shadow-sm text-xs font-medium text-[#6B7280]">
-            River path not available yet
+            {tTools('riverPathUnavailable')}
           </div>
         )}
 
@@ -494,7 +506,7 @@ export default function StationMapCard({
             type="button"
             onClick={() => handleZoom(1)}
             className="w-11 h-11 hover:bg-[#F5F2EB] border-b border-[#E6E1D6] cursor-pointer"
-            aria-label="Zoom in"
+            aria-label={tTools('zoomIn')}
           >
             +
           </button>
@@ -502,7 +514,7 @@ export default function StationMapCard({
             type="button"
             onClick={() => handleZoom(-1)}
             className="w-11 h-11 hover:bg-[#F5F2EB] cursor-pointer"
-            aria-label="Zoom out"
+            aria-label={tTools('zoomOut')}
           >
             −
           </button>

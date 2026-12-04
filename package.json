@@ -14,6 +14,11 @@
     "seed:emulator": "python backend/scripts/seed_firestore_emulator.py",
     "test": "python -m pytest backend/tests -v && node --test frontend/tests/alert_and_zone.test.mjs",
     "test:backend": "python -m pytest backend/tests -v",
-    "test:frontend": "node --test frontend/tests/alert_and_zone.test.mjs"
+    "test:frontend": "node --test frontend/tests/alert_and_zone.test.mjs",
+    "i18n:sync-alerts": "node scripts/sync-alerts.mjs",
+    "i18n:translate": "node --experimental-strip-types scripts/translate.ts",
+    "i18n:validate": "node --experimental-strip-types scripts/validate-translations.ts",
+    "i18n:apply-feedback": "node --experimental-strip-types scripts/apply-feedback.ts",
+    "migrate:language": "python backend/scripts/migrate_add_subscriber_language.py"
   }
 }

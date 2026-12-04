@@ -1,12 +1,18 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useLocale } from 'next-intl';
+import { usePathname, useRouter } from '@/i18n/navigation';
 import { api } from '@/lib/api';
+import { getLocalizedRiverName } from '@/i18n/format';
 
 export interface RiverConfig {
   id: string;
   name: string;
+  nameEn: string;
+  nameSi?: string | null;
+  nameTa?: string | null;
   stationCount: number;
   latitude: number;
   longitude: number;
@@ -14,10 +20,10 @@ export interface RiverConfig {
 }
 
 export const RIVERS: RiverConfig[] = [
-  { id: 'mahaweli', name: 'Mahaweli River', stationCount: 0, latitude: 7.2906, longitude: 80.6337, isActive: true },
-  { id: 'kelani', name: 'Kelani River', stationCount: 7, latitude: 6.9481, longitude: 79.96, isActive: true },
-  { id: 'kalu', name: 'Kalu River', stationCount: 0, latitude: 6.6828, longitude: 80.3992, isActive: true },
-  { id: 'nilwala', name: 'Nilwala River', stationCount: 0, latitude: 5.9549, longitude: 80.555, isActive: true },
+  { id: 'mahaweli', name: 'Mahaweli River', nameEn: 'Mahaweli River', nameSi: 'මහවැලි ගඟ', nameTa: 'மகாவலி கங்கை', stationCount: 0, latitude: 7.2906, longitude: 80.6337, isActive: true },
+  { id: 'kelani', name: 'Kelani River', nameEn: 'Kelani River', nameSi: 'කැලණි ගඟ', nameTa: 'களனி கங்கை', stationCount: 7, latitude: 6.9481, longitude: 79.96, isActive: true },
+  { id: 'kalu', name: 'Kalu River', nameEn: 'Kalu River', nameSi: 'කළු ගඟ', nameTa: 'களு கங்கை', stationCount: 0, latitude: 6.6828, longitude: 80.3992, isActive: true },
+  { id: 'nilwala', name: 'Nilwala River', nameEn: 'Nilwala River', nameSi: 'නිල්වලා ගඟ', nameTa: 'நில்வளா கங்கை', stationCount: 0, latitude: 5.9549, longitude: 80.555, isActive: true },
 ];
 
 const STORAGE_KEY = 'floodmind_selected_river';
@@ -41,6 +47,7 @@ export function RiverProvider({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const locale = useLocale();
   const urlRiver = (searchParams.get('river') || '').toLowerCase();
 
   const [apiRivers, setApiRivers] = useState<RiverConfig[] | null>(null);
@@ -58,6 +65,9 @@ export function RiverProvider({
           const entry: RiverConfig = {
             id,
             name: r.name,
+            nameEn: r.name,
+            nameSi: r.name_si || (idx >= 0 ? merged[idx].nameSi : null),
+            nameTa: r.name_ta || (idx >= 0 ? merged[idx].nameTa : null),
             stationCount: idx >= 0 ? merged[idx].stationCount : 0,
             latitude: r.latitude,
             longitude: r.longitude,
@@ -74,7 +84,13 @@ export function RiverProvider({
     };
   }, []);
 
-  const rivers = apiRivers ?? RIVERS;
+  const rivers = useMemo(() => {
+    const base = apiRivers ?? RIVERS;
+    return base.map((r) => ({
+      ...r,
+      name: getLocalizedRiverName(r.id, locale, r.nameEn, r.nameSi, r.nameTa),
+    }));
+  }, [apiRivers, locale]);
 
   const [storedRiverId, setStoredRiverId] = useState<string>(() => {
     if (urlRiver && RIVERS.some((r) => r.id === urlRiver)) return urlRiver;

@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { api } from '@/lib/api';
 import type { HistoryPoint } from '@/lib/types';
+import { getLocalizedStationName } from '@/i18n/format';
 import WaterLevelTrendChart from './WaterLevelTrendChart';
 
 function mergeHistoryPoints(existing: HistoryPoint[], incoming: HistoryPoint[]): HistoryPoint[] {
@@ -31,6 +33,10 @@ export default function PastTrendCard({
   criticalFloodM = null,
   onExpand,
 }: Props) {
+  const locale = useLocale();
+  const tCharts = useTranslations('charts');
+  const tTools = useTranslations('tools');
+
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [loadedStationId, setLoadedStationId] = useState<number | null>(null);
   const [rangeLabel, setRangeLabel] = useState('');
@@ -62,6 +68,7 @@ export default function PastTrendCard({
 
   const loading = Boolean(stationId && loadedStationId !== stationId);
   const visibleHistory = stationId && loadedStationId === stationId ? history : [];
+  const targetLabel = stationName ? getLocalizedStationName(stationName, locale) : riverName;
 
   const handleNeedEarlier = useCallback(
     async (earliestMs: number) => {
@@ -94,7 +101,7 @@ export default function PastTrendCard({
     <section
       role="button"
       tabIndex={0}
-      aria-label="Expand Water Level Trends chart and data table"
+      aria-label={tCharts('trendExpandAria')}
       onClick={openModal}
       onKeyDown={(e) => {
         if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
@@ -105,18 +112,18 @@ export default function PastTrendCard({
       className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-5 space-y-3 h-full min-h-[380px] flex flex-col cursor-pointer hover:border-[#0E5A64]/50 transition focus:outline-none focus:ring-2 focus:ring-[#0E5A64]"
     >
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <i className="fas fa-chart-line text-[#0E5A64] text-sm" />
-            <h2 className="text-sm font-bold text-[#111827]">
-              Water Level Trends {stationName ? `· ${stationName}` : `· ${riverName}`}
+            <i className="fas fa-chart-line text-[#0E5A64] text-sm shrink-0" />
+            <h2 className="text-sm font-bold text-[#111827] break-words">
+              {tCharts('trendTitle', { target: targetLabel })}
             </h2>
           </div>
           {rangeLabel && visibleHistory.length > 0 && (
             <p className="text-[11px] font-mono text-[#0E5A64] mt-0.5">{rangeLabel}</p>
           )}
         </div>
-        <span className="text-[11px] font-medium text-[#6B7280] shrink-0">Expand ↗</span>
+        <span className="text-[11px] font-medium text-[#6B7280] shrink-0">{tTools('expand')}</span>
       </div>
 
       {loading ? (
@@ -136,7 +143,7 @@ export default function PastTrendCard({
         />
       ) : (
         <div className="flex-1 rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-4 flex items-center justify-center text-xs text-[#6B7280] text-center">
-          No historical water level readings available for <strong>{stationName || riverName}</strong> yet.
+          {tCharts('noHistory', { target: targetLabel })}
         </div>
       )}
     </section>

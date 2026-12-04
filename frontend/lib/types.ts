@@ -71,6 +71,7 @@ export interface HistoryPoint { recorded_at: string; scaled_depth_meters: string
 export interface Profile {
   phone_number: string; full_name: string; email: string; address: string;
   district: string; local_authority: string; gn_zone: string;
+  language?: 'en' | 'si' | 'ta';
   auth_provider?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -212,5 +213,17 @@ export interface PredictionAccuracyReport {
   kalu_accuracy_pct: number;
   stations_evaluated: number;
   stations: StationAccuracyItem[];
+}
+
+export interface TranslationFeedbackItem {
+  id: string;
+  page_url: string;
+  language: 'en' | 'si' | 'ta';
+  original_text: string;
+  suggested_text: string;
+  message_key?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+  reviewed_at?: string | null;
 }
 
