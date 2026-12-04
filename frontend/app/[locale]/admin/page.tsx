@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Line } from 'react-chartjs-2';
+import '@/lib/chart';
 import { Link } from '@/i18n/navigation';
 import { api } from '@/lib/api';
 import { KELANI_ZONES } from '@/lib/kelaniZones';
@@ -16,7 +18,12 @@ import type {
 } from '@/lib/types';
 import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
 import TranslationFeedbackAdmin from '@/components/TranslationFeedbackAdmin';
+import GNZoneMap from '@/components/GNZoneMap';
+import { FloodMindMark } from '@/components/FloodMindLogo';
 import Footer from '@/components/Footer';
+
+type AdminTab = 'overview' | 'ml' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
+type Severity = 'normal' | 'warning' | 'critical';
 
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
 
@@ -30,11 +37,140 @@ const SCHEDULER_OPTIONS = [
   { key: '1w', label: '1 Week' },
 ] as const;
 
+const CORE_RIVERS: Array<{
+  key: string;
+  label: string;
+  headerBg: string;
+  iconBg: string;
+  iconClass: string;
+}> = [
+  {
+    key: 'kelani',
+    label: 'Kelani River',
+    headerBg: 'bg-sky-50/90 border-sky-200',
+    iconBg: 'bg-blue-600 text-white',
+    iconClass: 'fa-water',
+  },
+  {
+    key: 'kalu',
+    label: 'Kalu Ganga',
+    headerBg: 'bg-emerald-50/90 border-emerald-200',
+    iconBg: 'bg-emerald-600 text-white',
+    iconClass: 'fa-water',
+  },
+  {
+    key: 'mahaweli',
+    label: 'Mahaweli River',
+    headerBg: 'bg-indigo-50/80 border-indigo-200',
+    iconBg: 'bg-indigo-600 text-white',
+    iconClass: 'fa-water',
+  },
+  {
+    key: 'gin',
+    label: 'Gin Ganga',
+    headerBg: 'bg-cyan-50/85 border-cyan-200',
+    iconBg: 'bg-cyan-600 text-white',
+    iconClass: 'fa-water',
+  },
+];
+
+function getStationSeverity(station: StationInfo): Severity {
+  const status = (station.alert_status || '').toUpperCase();
+  if (status.includes('CRITICAL')) return 'critical';
+  if (status.includes('MAJOR') || status.includes('MINOR') || status.includes('ALERT') || status.includes('WARN')) {
+    return 'warning';
+  }
+  if (!status) {
+    const level = parseFloat(station.current_water_level || '0');
+    const crit = parseFloat(station.critical_flood_m || '999');
+    const minor = parseFloat(station.minor_flood_m || '999');
+    if (level >= crit) return 'critical';
+    if (level >= minor) return 'warning';
+  }
+  return 'normal';
+}
+
+function MiniWaveSparkline({ severity }: { severity: Severity }) {
+  const stroke =
+    severity === 'critical' ? '#DC2626' : severity === 'warning' ? '#D97706' : '#0284C7';
+  const fill =
+    severity === 'critical'
+      ? 'rgba(220, 38, 38, 0.12)'
+      : severity === 'warning'
+      ? 'rgba(217, 119, 6, 0.12)'
+      : 'rgba(2, 132, 199, 0.12)';
+
+  return (
+    <svg viewBox="0 0 96 28" className="w-24 h-7 shrink-0" aria-hidden="true">
+      <path
+        d="M2 18 C 14 10, 24 22, 36 14 C 48 6, 58 20, 70 13 C 80 7, 88 15, 94 12 L 94 26 L 2 26 Z"
+        fill={fill}
+      />
+      <path
+        d="M2 18 C 14 10, 24 22, 36 14 C 48 6, 58 20, 70 13 C 80 7, 88 15, 94 12"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function PaginationBar({
+  page,
+  totalItems,
+  pageSize,
+  onPageChange,
+}: {
+  page: number;
+  totalItems: number;
+  pageSize: number;
+  onPageChange: (nextPage: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const end = Math.min(totalItems, safePage * pageSize);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 text-xs text-slate-600">
+      <span>
+        Showing <strong className="text-[#0F294A]">{start}–{end}</strong> of{' '}
+        <strong className="text-[#0F294A]">{totalItems}</strong>
+      </span>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(safePage - 1)}
+          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition"
+        >
+          Previous
+        </button>
+        <span className="px-2.5 py-1 font-mono text-[11px] font-semibold text-[#0F294A]">
+          Page {safePage} / {totalPages}
+        </span>
+        <button
+          type="button"
+          disabled={safePage >= totalPages}
+          onClick={() => onPageChange(safePage + 1)}
+          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminPortalPage() {
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [tab, setTab] = useState<'overview' | 'ml' | 'rivers' | 'subscribers' | 'broadcast'>('overview');
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [rivers, setRivers] = useState<RiverInfo[]>([]);
@@ -45,6 +181,11 @@ export default function AdminPortalPage() {
   const [accuracyReport, setAccuracyReport] = useState<PredictionAccuracyReport | null>(null);
   const [slClock, setSlClock] = useState('');
 
+  // Telemetry filters & view state
+  const [riverFilter, setRiverFilter] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [collapsedRivers, setCollapsedRivers] = useState<Record<string, boolean>>({});
+
   // ML Runner & Scheduler form state
   const [mlRunRiver, setMlRunRiver] = useState('all');
   const [mlRunning, setMlRunning] = useState(false);
@@ -53,6 +194,8 @@ export default function AdminPortalPage() {
   const [schedRiver, setSchedRiver] = useState('all');
   const [schedSaving, setSchedSaving] = useState(false);
   const [accRiverFilter, setAccRiverFilter] = useState('all');
+  const [chartRiverFilter, setChartRiverFilter] = useState('kelani');
+  const [showAllAccuracyRows, setShowAllAccuracyRows] = useState(false);
 
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
@@ -72,6 +215,25 @@ export default function AdminPortalPage() {
   const [bcBody, setBcBody] = useState('');
   const [sending, setSending] = useState(false);
 
+  // Rivers Management state
+  const [riversSubTab, setRiversSubTab] = useState<'rivers' | 'stations' | 'zones' | 'districts'>('rivers');
+  const [selectedRiverKey, setSelectedRiverKey] = useState('kelani');
+  const [riverSearch, setRiverSearch] = useState('');
+  const [stationSearch, setStationSearch] = useState('');
+  const [riverFormMode, setRiverFormMode] = useState<'station' | 'river'>('station');
+  const [newStationName, setNewStationName] = useState('');
+  const [newStationCode, setNewStationCode] = useState('');
+  const [newStationDistrict, setNewStationDistrict] = useState('');
+  const [newStationZone, setNewStationZone] = useState('');
+  const [stationsPage, setStationsPage] = useState(1);
+  const [zonesPage, setZonesPage] = useState(1);
+  const [stationsListSearch, setStationsListSearch] = useState('');
+  const [zonesSearch, setZonesSearch] = useState('');
+  const [zonesRiverFilter, setZonesRiverFilter] = useState('all');
+  const [zonesDistrictFilter, setZonesDistrictFilter] = useState('');
+  const [zonesAuthorityFilter, setZonesAuthorityFilter] = useState('');
+  const [selectedGnZone, setSelectedGnZone] = useState<Zone | null>(null);
+
   // New River state
   const [rvKey, setRvKey] = useState('');
   const [rvName, setRvName] = useState('');
@@ -81,25 +243,30 @@ export default function AdminPortalPage() {
   const [rvLon, setRvLon] = useState('79.9600');
 
   const refreshAdminData = useCallback(async () => {
-    const [st, rvs, sta, subs, locs, sched, acc] = await Promise.all([
-      api.adminStats(),
-      api.rivers(),
-      api.stations(),
-      api.adminSubscribers(),
-      api.locations().catch(() => KELANI_ZONES),
-      api.adminGetScheduler(),
-      api.predictionAccuracy('all'),
-    ]);
-    setStats(st);
-    setRivers(rvs);
-    setStations(sta);
-    setSubscribers(subs);
-    setLocations(locs.length > 0 ? locs : KELANI_ZONES);
-    setScheduler(sched);
-    setSchedEnabled(sched.enabled);
-    setSchedInterval(sched.interval_key);
-    setSchedRiver(sched.river_key || 'all');
-    setAccuracyReport(acc);
+    setRefreshing(true);
+    try {
+      const [st, rvs, sta, subs, locs, sched, acc] = await Promise.all([
+        api.adminStats(),
+        api.rivers(),
+        api.stations(),
+        api.adminSubscribers(),
+        api.locations().catch(() => KELANI_ZONES),
+        api.adminGetScheduler(),
+        api.predictionAccuracy('all'),
+      ]);
+      setStats(st);
+      setRivers(rvs);
+      setStations(sta);
+      setSubscribers(subs);
+      setLocations(locs.length > 0 ? locs : KELANI_ZONES);
+      setScheduler(sched);
+      setSchedEnabled(sched.enabled);
+      setSchedInterval(sched.interval_key);
+      setSchedRiver(sched.river_key || 'all');
+      setAccuracyReport(acc);
+    } finally {
+      setRefreshing(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -132,6 +299,66 @@ export default function AdminPortalPage() {
       .catch(() => setAuthError('Cannot reach the Python FastAPI backend on port 8000.'))
       .finally(() => setLoading(false));
   }, [refreshAdminData]);
+
+  // Group stations by river basin (Kelani, Kalu, Mahaweli, Gin Ganga + any extra rivers)
+  const riverGroups = useMemo(() => {
+    const coreMap = new Map(CORE_RIVERS.map((r) => [r.key, r]));
+    const orderedKeys: string[] = CORE_RIVERS.map((r) => r.key);
+
+    for (const r of rivers) {
+      const k = r.key.toLowerCase();
+      if (!orderedKeys.includes(k)) orderedKeys.push(k);
+    }
+    for (const s of stations) {
+      const k = (s.river_key || 'kelani').toLowerCase();
+      if (!orderedKeys.includes(k)) orderedKeys.push(k);
+    }
+
+    return orderedKeys.map((key) => {
+      const meta = coreMap.get(key);
+      const riverObj = rivers.find((r) => r.key.toLowerCase() === key);
+      const label = meta?.label || riverObj?.name || key.charAt(0).toUpperCase() + key.slice(1);
+      const groupStations = stations.filter((s) => (s.river_key || 'kelani').toLowerCase() === key);
+
+      let normalCount = 0;
+      let warningCount = 0;
+      let criticalCount = 0;
+      for (const st of groupStations) {
+        const sev = getStationSeverity(st);
+        if (sev === 'critical') criticalCount += 1;
+        else if (sev === 'warning') warningCount += 1;
+        else normalCount += 1;
+      }
+
+      return {
+        key,
+        label,
+        headerBg: meta?.headerBg || 'bg-slate-50 border-slate-200',
+        iconBg: meta?.iconBg || 'bg-blue-600 text-white',
+        stations: groupStations,
+        normalCount,
+        warningCount,
+        criticalCount,
+      };
+    });
+  }, [rivers, stations]);
+
+  const visibleRiverGroups = useMemo(() => {
+    if (riverFilter === 'all') return riverGroups;
+    return riverGroups.filter((g) => g.key === riverFilter);
+  }, [riverGroups, riverFilter]);
+
+  const isRiverCollapsed = (key: string, count: number) => {
+    if (key in collapsedRivers) return collapsedRivers[key];
+    return count === 0;
+  };
+
+  const toggleRiverCollapse = (key: string, count: number) => {
+    setCollapsedRivers((prev) => ({
+      ...prev,
+      [key]: !(key in prev ? prev[key] : count === 0),
+    }));
+  };
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -233,7 +460,7 @@ export default function AdminPortalPage() {
 
   if (loading) {
     return (
-      <div className="min-h-dvh bg-[#090d16] text-slate-300 flex items-center justify-center font-mono text-xs">
+      <div className="min-h-dvh bg-[#F4F7FB] text-slate-600 flex items-center justify-center font-mono text-xs">
         Checking administrator session...
       </div>
     );
@@ -241,45 +468,55 @@ export default function AdminPortalPage() {
 
   if (!admin) {
     return (
-      <main className="min-h-dvh bg-[#090d16] text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-slate-900/80 border border-cyan-500/30 p-5 sm:p-7 shadow-2xl space-y-5">
+      <main className="min-h-dvh bg-[#F4F7FB] text-[#0F294A] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-6 sm:p-8 shadow-xl space-y-5">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <span className="text-xs font-mono uppercase tracking-widest text-cyan-400">FloodMind Sri Lanka EWS</span>
-              <h1 className="text-xl sm:text-2xl font-black mt-0.5">Admin Command Center</h1>
+            <div className="flex items-center gap-3 min-w-0">
+              <FloodMindMark size={38} variant="light" />
+              <div className="min-w-0">
+                <span className="text-[11px] font-mono uppercase tracking-widest text-blue-600 font-semibold">
+                  FloodMind Sri Lanka EWS
+                </span>
+                <h1 className="text-xl sm:text-2xl font-black text-[#0F294A] leading-tight">
+                  Command Center
+                </h1>
+              </div>
             </div>
-            <Link href="/dashboard" className="text-xs text-slate-400 hover:text-cyan-300 font-mono min-h-[44px] flex items-center shrink-0">
+            <Link
+              href="/dashboard"
+              className="text-xs text-slate-500 hover:text-blue-600 font-medium min-h-[44px] flex items-center shrink-0"
+            >
               ← Dashboard
             </Link>
           </div>
 
           {authError && (
-            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-300 text-xs">
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
               {authError}
             </div>
           )}
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs text-slate-300 mb-1 font-medium">Administrator Username</label>
+              <label className="block text-xs text-slate-700 mb-1 font-semibold">Administrator Username</label>
               <input
                 name="username"
                 defaultValue="admin"
                 required
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-cyan-400"
+                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-300 mb-1 font-medium">Password</label>
+              <label className="block text-xs text-slate-700 mb-1 font-semibold">Password</label>
               <input
                 name="password"
                 type="password"
                 required
                 placeholder="••••••••"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-cyan-400"
+                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 min-h-[44px] py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
               />
             </div>
-            <button className="w-full min-h-[44px] py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-xs font-black uppercase tracking-wider cursor-pointer">
+            <button className="w-full min-h-[44px] py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shadow-sm transition">
               Authenticate Command Session
             </button>
           </form>
@@ -300,657 +537,2413 @@ export default function AdminPortalPage() {
   });
 
   const districts = Array.from(new Set(locations.map((l) => l.district))).sort();
-  const inputCls = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-3 min-h-[44px] py-2 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-cyan-400';
+  const inputCls =
+    'w-full bg-white border border-slate-300 rounded-xl px-3 min-h-[44px] py-2 text-base sm:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100';
+
+  const navItems: Array<{ key: AdminTab; label: string; icon: string }> = [
+    { key: 'overview', label: 'Station Telemetry', icon: 'fa-tower-broadcast' },
+    { key: 'ml', label: 'ML Forecast & Auto-Scheduler', icon: 'fa-robot' },
+    { key: 'rivers', label: 'Rivers Management', icon: 'fa-water' },
+    { key: 'subscribers', label: 'Subscriber Directory', icon: 'fa-users' },
+    { key: 'broadcast', label: 'Emergency Email Broadcast', icon: 'fa-envelope' },
+    { key: 'translations', label: 'Translation Reports', icon: 'fa-language' },
+  ];
 
   return (
-    <div className="min-h-dvh bg-[#090d16] text-slate-100 flex flex-col overflow-x-hidden">
-      <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md sticky top-0 z-40 pt-[env(safe-area-inset-top)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-black tracking-tight text-white flex items-center gap-2">
-              <i className="fas fa-shield-halved text-cyan-400" />
-              <span>FloodMind Command Center</span>
-            </h1>
-            <p className="text-[11px] font-mono text-slate-400">
-              Signed in as {admin.full_name} ({admin.username}) &bull; Firebase Firestore Live &bull; SLT (Asia/Colombo):{' '}
-              <span className="text-cyan-300">{slClock}</span>
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-mono">
-            <Link href="/predictions" className="px-3.5 min-h-[44px] flex items-center rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-cyan-300">
-              ML Predictions
-            </Link>
-            <Link href="/dashboard" className="px-3.5 min-h-[44px] flex items-center rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-200">
-              Public Dashboard
-            </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="px-3.5 min-h-[44px] rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-300 hover:bg-rose-950 cursor-pointer"
-            >
-              Sign Out
-            </button>
+    <div className="min-h-dvh bg-[#F4F7FB] text-[#0F294A] flex overflow-x-hidden">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-gradient-to-b from-[#071933] via-[#0B2549] to-[#0E315E] text-white sticky top-0 h-dvh select-none shadow-xl z-30">
+        <div className="px-5 py-5 border-b border-white/10 flex items-center gap-3">
+          <FloodMindMark size={38} variant="dark" />
+          <div className="leading-tight">
+            <div className="text-base font-black tracking-tight text-white">FloodMind</div>
+            <div className="text-[11px] font-medium text-sky-200/80">Command Center</div>
           </div>
         </div>
-      </header>
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 flex-1">
-        {/* KPI Row */}
-        {stats && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 font-mono">
-            {[
-              ['Subscribers', stats.total_subscribers, 'text-cyan-400'],
-              ['Stations', stats.total_stations, 'text-sky-400'],
-              ['Active Alerts', stats.active_alerts, 'text-amber-400'],
-              ['Critical Alerts', stats.critical_alerts, 'text-rose-400'],
-              ['ML Accuracy', accuracyReport ? `${accuracyReport.overall_live_accuracy_pct.toFixed(1)}%` : '--', 'text-emerald-400'],
-              ['Auto-Scheduler', scheduler?.enabled ? `ON (${scheduler.interval_key})` : 'PAUSED', scheduler?.enabled ? 'text-emerald-400' : 'text-slate-400'],
-            ].map(([lbl, val, clr]) => (
-              <div key={String(lbl)} className="bg-slate-900/70 border border-slate-800 p-4 rounded-2xl">
-                <div className="text-[10px] uppercase text-slate-400">{lbl}</div>
-                <div className={`text-2xl font-black mt-1 ${clr}`}>{val}</div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {notice && (
-          <div
-            className={`p-3.5 rounded-xl border text-xs font-mono ${notice.ok ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-rose-950/50 border-rose-500/40 text-rose-300'
-              }`}
-          >
-            {notice.text}
-          </div>
-        )}
-
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-800 pb-3 text-xs font-bold">
-          {[
-            ['overview', 'Station Telemetry'],
-            ['ml', 'ML Forecast & Auto-Scheduler'],
-            ['rivers', `Rivers Table (${rivers.length})`],
-            ['subscribers', `Subscriber Directory (${subscribers.length})`],
-            ['broadcast', 'Emergency Email Broadcast'],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key as typeof tab)}
-              className={`px-4 py-2 rounded-xl cursor-pointer transition ${tab === key ? 'bg-cyan-600 text-white' : 'bg-slate-900 text-slate-400 hover:text-white'
+        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
+          {navItems.map((item) => {
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setTab(item.key)}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left text-[13px] font-semibold transition cursor-pointer ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-950/40'
+                    : 'text-slate-200/85 hover:bg-white/10 hover:text-white'
                 }`}
-            >
-              {label}
-            </button>
-          ))}
+              >
+                <i className={`fas ${item.icon} w-4 text-center ${active ? 'text-white' : 'text-sky-300/80'}`} />
+                <span className="leading-snug">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-white/10 bg-gradient-to-t from-[#051428]/90 to-transparent">
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-[11px] text-sky-100/85 space-y-1">
+            <div className="font-bold text-white flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
+              <span>Basin Telemetry Online</span>
+            </div>
+            <div className="text-sky-200/70">Sri Lanka River Network</div>
+          </div>
         </div>
+      </aside>
 
-        {/* Tab: ML Forecast Runner, Auto-Scheduler & Prediction vs Actual Accuracy */}
-        {tab === 'ml' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Manual River-Scoped ML Runner */}
-              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                      <i className="fas fa-robot text-cyan-400" />
-                      Run 4-Day XGBoost Flood Forecast
-                    </h3>
-                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                      Uses latest DB water levels &amp; Sri Lanka time (Asia/Colombo)
-                    </p>
-                  </div>
-                  <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    48 Station-Day Models
-                  </span>
-                </div>
-
+      {/* Mobile Sidebar Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-gradient-to-b from-[#071933] to-[#0E315E] text-white flex flex-col h-full shadow-2xl z-10">
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <FloodMindMark size={34} variant="dark" />
                 <div>
-                  <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Select River Scope</label>
-                  <select
-                    value={mlRunRiver}
-                    onChange={(e) => setMlRunRiver(e.target.value)}
-                    className={inputCls}
+                  <div className="text-sm font-black text-white">FloodMind</div>
+                  <div className="text-[11px] text-sky-200/80">Command Center</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                className="p-2 text-slate-300 hover:text-white cursor-pointer"
+                aria-label="Close navigation"
+              >
+                <i className="fas fa-times" />
+              </button>
+            </div>
+            <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
+              {navItems.map((item) => {
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.key);
+                      setMobileNavOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm font-semibold transition cursor-pointer ${
+                      active ? 'bg-blue-600 text-white' : 'text-slate-200 hover:bg-white/10'
+                    }`}
                   >
-                    <option value="all">All Rivers (Kelani River &amp; Kalu Ganga)</option>
-                    <option value="kelani">Kelani River (7 Gauging Stations)</option>
-                    <option value="kalu">Kalu Ganga (5 Gauging Stations)</option>
-                  </select>
+                    <i className={`fas ${item.icon} w-4 text-center`} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top White Header */}
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 pt-[env(safe-area-inset-top)]">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                className="lg:hidden p-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                aria-label="Open menu"
+              >
+                <i className="fas fa-bars" />
+              </button>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#0F294A]">
+                  <i className="fas fa-user-shield text-slate-400" />
+                  <span>
+                    Signed in as <strong>{admin.full_name}</strong> ({admin.username})
+                  </span>
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Firebase Firestore Live
+                </span>
+                <span className="hidden md:inline-flex items-center gap-1.5 text-slate-500 font-mono text-[11px]">
+                  SLT (Asia/Colombo): <strong className="text-[#0F294A]">{slClock}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              <Link
+                href="/predictions"
+                className="px-3.5 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition"
+              >
+                <i className="fas fa-chart-line" />
+                <span>ML Predictions</span>
+              </Link>
+              <Link
+                href="/dashboard"
+                className="px-3.5 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 transition"
+              >
+                <i className="fas fa-arrow-up-right-from-square text-slate-400" />
+                <span>Public Dashboard</span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-3.5 min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-xs cursor-pointer transition"
+              >
+                <i className="fas fa-power-off" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5 flex-1">
+          {/* KPI Summary Row */}
+          {stats && tab !== 'ml' && tab !== 'rivers' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
+              {[
+                {
+                  label: 'Subscribers',
+                  value: stats.total_subscribers,
+                  icon: 'fa-users',
+                  badgeBg: 'bg-blue-50 text-blue-600',
+                  valColor: 'text-[#0F294A]',
+                },
+                {
+                  label: 'Stations',
+                  value: stats.total_stations,
+                  icon: 'fa-tower-broadcast',
+                  badgeBg: 'bg-emerald-50 text-emerald-600',
+                  valColor: 'text-[#0F294A]',
+                },
+                {
+                  label: 'Active Alerts',
+                  value: stats.active_alerts,
+                  icon: 'fa-bell',
+                  badgeBg: 'bg-amber-50 text-amber-600',
+                  valColor: 'text-amber-600',
+                },
+                {
+                  label: 'Critical Alerts',
+                  value: stats.critical_alerts,
+                  icon: 'fa-triangle-exclamation',
+                  badgeBg: 'bg-red-50 text-red-600',
+                  valColor: 'text-red-600',
+                },
+                {
+                  label: 'ML Accuracy',
+                  value: accuracyReport ? `${accuracyReport.overall_live_accuracy_pct.toFixed(1)}%` : '--',
+                  icon: 'fa-layer-group',
+                  badgeBg: 'bg-indigo-50 text-indigo-600',
+                  valColor: 'text-[#0F294A]',
+                },
+                {
+                  label: 'Auto-Scheduler',
+                  value: scheduler?.enabled ? `ON (${scheduler.interval_key})` : 'PAUSED',
+                  icon: 'fa-calendar-check',
+                  badgeBg: scheduler?.enabled ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-600',
+                  valColor: scheduler?.enabled ? 'text-emerald-600' : 'text-[#0F294A]',
+                },
+              ].map((kpi) => (
+                <div
+                  key={kpi.label}
+                  className="bg-white border border-slate-200 rounded-2xl px-4 py-3.5 shadow-xs flex items-center gap-3.5"
+                >
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${kpi.badgeBg}`}>
+                    <i className={`fas ${kpi.icon} text-base`} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-slate-500 truncate">{kpi.label}</div>
+                    <div className={`text-xl font-black tracking-tight truncate ${kpi.valColor}`}>{kpi.value}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {notice && (
+            <div
+              className={`p-3.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-3 ${
+                notice.ok
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-800'
+              }`}
+            >
+              <span>{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="text-xs opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <i className="fas fa-times" />
+              </button>
+            </div>
+          )}
+
+          {/* Module 1: Station Telemetry (River-wise Categorisation) */}
+          {tab === 'overview' && (
+            <div className="space-y-4">
+              {/* Telemetry Header */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-black text-[#0F294A] flex items-center gap-2.5">
+                    <i className="fas fa-tower-broadcast text-blue-600 text-lg" />
+                    <span>Station Telemetry</span>
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Real-time water levels from all monitoring stations, organized by river basin.
+                  </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={mlRunning}
-                  onClick={async () => {
-                    setMlRunning(true);
-                    setNotice(null);
-                    try {
-                      const res = await api.runPredictions(mlRunRiver);
-                      if (res.success) {
-                        setNotice({
-                          text: `ML Forecast complete (${res.river_key.toUpperCase()}): ${res.predictions_generated} predictions generated across ${res.stations_processed} stations at ${res.generated_at} (${res.timezone}).`,
-                          ok: true,
-                        });
-                        await refreshAdminData();
-                      } else {
-                        setNotice({ text: 'ML forecast failed to generate predictions.', ok: false });
-                      }
-                    } catch {
-                      setNotice({ text: 'Error triggering ML forecast on Python backend.', ok: false });
-                    } finally {
-                      setMlRunning(false);
-                    }
-                  }}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-xs font-black uppercase tracking-wider text-white cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
-                >
-                  <i className={`fas ${mlRunning ? 'fa-spinner fa-spin' : 'fa-play'}`} />
-                  <span>{mlRunning ? 'Running XGBoost Pipeline...' : 'Run 4-Day Forecast Now'}</span>
-                </button>
-
-                {scheduler && scheduler.history.length > 0 && (
-                  <div className="pt-2 border-t border-slate-800/80 space-y-2">
-                    <div className="text-[10px] font-mono uppercase text-slate-400">Recent Forecast Runs (SLT)</div>
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                      {scheduler.history.slice(0, 5).map((h, idx) => (
-                        <div
-                          key={`${h.executed_at}-${idx}`}
-                          className="flex items-center justify-between text-[11px] font-mono bg-slate-950/60 border border-slate-800/70 px-3 py-1.5 rounded-lg"
-                        >
-                          <span className="text-slate-300">{h.executed_at}</span>
-                          <span className="text-cyan-300 uppercase">{h.river_key}</span>
-                          <span className="text-slate-400">{h.trigger}</span>
-                          <span className="text-emerald-400 font-bold">{h.predictions_generated} preds</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Automated Scheduler */}
-              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                      <i className="fas fa-clock text-amber-400" />
-                      Automated ML Model Scheduler
-                    </h3>
-                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                      Runs automatically in Sri Lanka Time (Asia/Colombo)
-                    </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 font-mono flex items-center gap-1.5 shadow-xs">
+                    <i className="far fa-clock text-slate-400" />
+                    <span>Last updated: {slClock}</span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSchedEnabled((prev) => !prev)}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold border cursor-pointer transition ${
-                      schedEnabled
-                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                        : 'bg-slate-800 border-slate-700 text-slate-400'
+                    onClick={() => refreshAdminData()}
+                    disabled={refreshing}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-60 transition"
+                  >
+                    <i className={`fas fa-rotate-right ${refreshing ? 'fa-spin' : ''}`} />
+                    <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* River Filters + Grid/List Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRiverFilter('all')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition ${
+                      riverFilter === 'all'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    {schedEnabled ? 'AUTO-RUN ENABLED' : 'AUTO-RUN PAUSED'}
+                    <i className="fas fa-water text-[11px]" />
+                    <span>All Rivers ({stations.length})</span>
+                  </button>
+
+                  {riverGroups.map((g) => {
+                    const active = riverFilter === g.key;
+                    return (
+                      <button
+                        key={g.key}
+                        type="button"
+                        onClick={() => setRiverFilter(g.key)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+                          active
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <i className={`fas fa-water text-[11px] ${active ? 'text-white' : 'text-blue-600'}`} />
+                        <span>
+                          {g.label} ({g.stations.length})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl p-1 shadow-xs">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    title="Grid view"
+                    className={`px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${
+                      viewMode === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <i className="fas fa-th-large" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    title="List view"
+                    className={`px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${
+                      viewMode === 'list' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <i className="fas fa-list" />
                   </button>
                 </div>
-
-                <div>
-                  <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Scheduled River Basin</label>
-                  <select
-                    value={schedRiver}
-                    onChange={(e) => setSchedRiver(e.target.value)}
-                    className={inputCls}
-                  >
-                    <option value="all">All Rivers (Kelani &amp; Kalu Ganga)</option>
-                    <option value="kelani">Kelani River Only</option>
-                    <option value="kalu">Kalu Ganga Only</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-mono text-slate-400 mb-1.5">Run Interval</label>
-                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 font-mono">
-                    {SCHEDULER_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => setSchedInterval(opt.key)}
-                        className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition ${
-                          schedInterval === opt.key
-                            ? 'bg-cyan-600 border-cyan-400 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-[11px] font-mono bg-slate-950/60 border border-slate-800/80 p-3 rounded-xl">
-                  <div>
-                    <div className="text-slate-500 uppercase text-[9px]">Last Executed (SLT)</div>
-                    <div className="text-slate-200 mt-0.5">{scheduler?.last_run_at || 'Not run yet'}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500 uppercase text-[9px]">Next Scheduled Run (SLT)</div>
-                    <div className="text-cyan-300 mt-0.5">{scheduler?.next_run_at || 'Paused'}</div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={schedSaving}
-                  onClick={async () => {
-                    setSchedSaving(true);
-                    setNotice(null);
-                    try {
-                      const updated = await api.adminUpdateScheduler({
-                        enabled: schedEnabled,
-                        interval_key: schedInterval,
-                        river_key: schedRiver,
-                      });
-                      setScheduler(updated);
-                      setNotice({
-                        text: `Scheduler saved: ${updated.enabled ? 'ENABLED' : 'PAUSED'} (${updated.interval_label}, ${updated.river_key.toUpperCase()}) in ${updated.timezone}.`,
-                        ok: true,
-                      });
-                    } catch {
-                      setNotice({ text: 'Failed to update ML scheduler.', ok: false });
-                    } finally {
-                      setSchedSaving(false);
-                    }
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold uppercase text-white cursor-pointer disabled:opacity-60"
-                >
-                  {schedSaving ? 'Saving Schedule...' : 'Save Automated Schedule'}
-                </button>
               </div>
-            </div>
 
-            {/* Prediction vs Current Actual Water Level Accuracy */}
-            {accuracyReport && (
-              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div>
-                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                      <i className="fas fa-bullseye text-emerald-400" />
-                      Prediction vs Current Actual Water Level Accuracy
-                    </h3>
-                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                      Evaluated at {accuracyReport.evaluated_at} (Asia/Colombo) &bull; Models trained:{' '}
-                      {accuracyReport.model_trained_at || 'Latest'}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                    {[
-                      ['all', 'All Rivers'],
-                      ['kelani', 'Kelani River'],
-                      ['kalu', 'Kalu Ganga'],
-                    ].map(([rk, lbl]) => (
+              {/* Expandable River Sections */}
+              <div className="space-y-4">
+                {visibleRiverGroups.map((group) => {
+                  const collapsed = isRiverCollapsed(group.key, group.stations.length);
+                  return (
+                    <section
+                      key={group.key}
+                      className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden"
+                    >
+                      {/* River Summary Header */}
                       <button
-                        key={rk}
                         type="button"
-                        onClick={() => setAccRiverFilter(rk)}
-                        className={`px-3 py-1.5 rounded-xl border cursor-pointer ${
-                          accRiverFilter === rk
-                            ? 'bg-cyan-600 border-cyan-400 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
-                        }`}
+                        onClick={() => toggleRiverCollapse(group.key, group.stations.length)}
+                        className={`w-full px-4 sm:px-5 py-3.5 border-b ${
+                          collapsed ? 'border-transparent' : 'border-slate-200'
+                        } ${group.headerBg} flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer transition`}
                       >
-                        {lbl}
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span
+                            className={`w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0 shadow-xs ${group.iconBg}`}
+                          >
+                            <i className="fas fa-water text-xs" />
+                          </span>
+                          <span className="text-base sm:text-lg font-extrabold text-[#0F294A]">
+                            {group.label}
+                          </span>
+                          <span className="text-slate-300 font-light">|</span>
+                          <span className="text-xs font-semibold text-slate-700">
+                            {group.stations.length} {group.stations.length === 1 ? 'Station' : 'Stations'}
+                          </span>
+                          <span className="hidden sm:inline text-slate-300 font-light">|</span>
+
+                          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+                            <span className="inline-flex items-center gap-1.5 text-slate-700">
+                              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                              Normal: {group.normalCount}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 text-slate-700">
+                              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                              Warning: {group.warningCount}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 text-slate-700">
+                              <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
+                              Critical: {group.criticalCount}
+                            </span>
+                          </div>
+                        </div>
+
+                        <span className="text-slate-600 text-sm px-2">
+                          <i className={`fas ${collapsed ? 'fa-chevron-down' : 'fa-chevron-up'}`} />
+                        </span>
                       </button>
-                    ))}
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono">
-                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
-                    <div className="text-[10px] text-slate-400 uppercase">Live Prediction Accuracy</div>
-                    <div className="text-2xl font-black text-emerald-400 mt-1">
-                      {accuracyReport.overall_live_accuracy_pct.toFixed(1)}%
-                    </div>
-                  </div>
-                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
-                    <div className="text-[10px] text-slate-400 uppercase">Holdout Validation Accuracy</div>
-                    <div className="text-2xl font-black text-cyan-400 mt-1">
-                      {accuracyReport.overall_validation_accuracy_pct.toFixed(1)}%
-                    </div>
-                  </div>
-                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
-                    <div className="text-[10px] text-slate-400 uppercase">Kelani Basin Accuracy</div>
-                    <div className="text-2xl font-black text-sky-400 mt-1">
-                      {accuracyReport.kelani_accuracy_pct.toFixed(1)}%
-                    </div>
-                  </div>
-                  <div className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl">
-                    <div className="text-[10px] text-slate-400 uppercase">Kalu Ganga Accuracy</div>
-                    <div className="text-2xl font-black text-indigo-400 mt-1">
-                      {accuracyReport.kalu_accuracy_pct.toFixed(1)}%
-                    </div>
-                  </div>
-                </div>
+                      {/* Station Cards */}
+                      {!collapsed && (
+                        <div className="p-4 sm:p-5 bg-white">
+                          {group.stations.length === 0 ? (
+                            <div className="py-6 text-center text-xs text-slate-500">
+                              No monitoring stations currently linked to {group.label}.
+                            </div>
+                          ) : viewMode === 'grid' ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                              {group.stations.map((s) => {
+                                const sev = getStationSeverity(s);
+                                const badgeCls =
+                                  sev === 'critical'
+                                    ? 'bg-red-600 text-white'
+                                    : sev === 'warning'
+                                    ? 'bg-amber-500 text-white'
+                                    : 'bg-emerald-600 text-white';
+                                const levelCls =
+                                  sev === 'critical'
+                                    ? 'text-red-700'
+                                    : sev === 'warning'
+                                    ? 'text-amber-700'
+                                    : 'text-[#0F294A]';
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs font-mono border-collapse min-w-[780px]">
-                    <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 text-[10px] uppercase">
-                        <th className="py-2.5 px-3">Station</th>
-                        <th className="py-2.5 px-3">River</th>
-                        <th className="py-2.5 px-3">Current Actual (DB)</th>
-                        <th className="py-2.5 px-3">ML Predicted</th>
-                        <th className="py-2.5 px-3">Variance (|Δ|)</th>
-                        <th className="py-2.5 px-3">Live Accuracy %</th>
-                        <th className="py-2.5 px-3">Model Validation %</th>
-                        <th className="py-2.5 px-3">Status Match</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60">
-                      {accuracyReport.stations
-                        .filter((s) => accRiverFilter === 'all' || s.river_key === accRiverFilter)
-                        .map((s) => (
-                          <tr key={s.station_id} className="hover:bg-slate-800/30">
-                            <td className="py-2.5 px-3 font-sans font-semibold text-white">
-                              <div>{s.station_name}</div>
-                              <div className="text-[10px] font-mono text-slate-500">
-                                DB Sync: {s.actual_recorded_at || 'N/A'}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 uppercase text-cyan-300">{s.river_key}</td>
-                            <td className="py-2.5 px-3 font-bold text-white">{s.actual_level_m.toFixed(2)} m</td>
-                            <td className="py-2.5 px-3 font-bold text-cyan-300">
-                              {s.predicted_level_m.toFixed(2)} m
-                              <span className="text-[10px] text-slate-500 ml-1">(D+{s.prediction_day})</span>
-                            </td>
-                            <td className="py-2.5 px-3 text-amber-300">{s.abs_error_m.toFixed(2)} m</td>
-                            <td className="py-2.5 px-3">
-                              <div className="flex items-center gap-2">
-                                <div className="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                return (
                                   <div
-                                    className={`h-full ${
-                                      s.live_accuracy_pct >= 90
-                                        ? 'bg-emerald-400'
-                                        : s.live_accuracy_pct >= 75
-                                        ? 'bg-cyan-400'
-                                        : 'bg-amber-400'
-                                    }`}
-                                    style={{ width: `${Math.min(100, s.live_accuracy_pct)}%` }}
-                                  />
-                                </div>
-                                <span className="font-bold text-emerald-300">{s.live_accuracy_pct.toFixed(1)}%</span>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-slate-300">
-                              {s.validation_accuracy_pct.toFixed(1)}%
-                              <span className="text-[10px] text-slate-500 ml-1">(MAE {s.mae_m.toFixed(2)}m)</span>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] border ${
-                                  s.status_match
-                                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                                    : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                                }`}
-                              >
-                                {s.status_match ? `MATCH (${s.actual_status})` : `${s.actual_status} vs ${s.predicted_status}`}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+                                    key={s.id}
+                                    className="rounded-2xl bg-white border border-slate-200 p-4 shadow-xs hover:shadow-md hover:border-blue-200 transition space-y-3"
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <i className="fas fa-location-dot text-slate-400 text-xs shrink-0" />
+                                        <h3 className="text-sm font-bold text-[#0F294A] truncate">{s.name}</h3>
+                                        <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-mono font-bold text-slate-600 shrink-0">
+                                          S{s.id}
+                                        </span>
+                                      </div>
+                                      <span
+                                        className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide shrink-0 ${badgeCls}`}
+                                      >
+                                        {s.alert_status || 'NORMAL'}
+                                      </span>
+                                    </div>
 
-        {/* Tab: Rivers Table */}
-        {tab === 'rivers' && (
-          <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setNotice(null);
-                try {
-                  await api.adminCreateRiver({
-                    key: rvKey,
-                    name: rvName,
-                    name_si: rvNameSi,
-                    name_ta: rvNameTa,
-                    latitude: parseFloat(rvLat) || 6.9481,
-                    longitude: parseFloat(rvLon) || 79.96,
-                  });
-                  setNotice({ text: `River "${rvName}" added to Firestore rivers collection.`, ok: true });
-                  setRvKey('');
-                  setRvName('');
-                  setRvNameSi('');
-                  setRvNameTa('');
-                  await refreshAdminData();
-                } catch {
-                  setNotice({ text: 'Failed to create river.', ok: false });
-                }
-              }}
-              className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3"
-            >
-              <h3 className="text-sm font-bold text-white">Add River to Firestore</h3>
-              <input value={rvKey} onChange={(e) => setRvKey(e.target.value)} placeholder="River Key (e.g. kalu)" required className={`${inputCls} font-mono`} />
-              <input value={rvName} onChange={(e) => setRvName(e.target.value)} placeholder="English Name (e.g. Kalu River)" required className={inputCls} />
-              <input value={rvNameSi} onChange={(e) => setRvNameSi(e.target.value)} placeholder="Sinhala Name (optional)" className={inputCls} />
-              <input value={rvNameTa} onChange={(e) => setRvNameTa(e.target.value)} placeholder="Tamil Name (optional)" className={inputCls} />
-              <div className="grid grid-cols-2 gap-2">
-                <input value={rvLat} onChange={(e) => setRvLat(e.target.value)} placeholder="Latitude" required className={`${inputCls} font-mono`} />
-                <input value={rvLon} onChange={(e) => setRvLon(e.target.value)} placeholder="Longitude" required className={`${inputCls} font-mono`} />
-              </div>
-              <button className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold uppercase cursor-pointer">
-                Add River
-              </button>
-            </form>
+                                    <div className="flex items-center justify-between gap-3">
+                                      <div className={`text-3xl font-black tracking-tight ${levelCls}`}>
+                                        {parseFloat(s.current_water_level || '0').toFixed(2)} m
+                                      </div>
+                                      <MiniWaveSparkline severity={sev} />
+                                    </div>
 
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
-              <table className="w-full text-left text-xs font-mono border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400 text-[10px] uppercase">
-                    <th className="py-2.5 px-3">ID</th>
-                    <th className="py-2.5 px-3">Key</th>
-                    <th className="py-2.5 px-3">River Name</th>
-                    <th className="py-2.5 px-3">Coordinates</th>
-                    <th className="py-2.5 px-3">Stations Linked</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {rivers.map((r) => (
-                    <tr key={r.key}>
-                      <td className="py-2.5 px-3 text-slate-400">{r.id}</td>
-                      <td className="py-2.5 px-3 text-cyan-300">{r.key}</td>
-                      <td className="py-2.5 px-3 font-sans font-semibold text-white">{r.name}</td>
-                      <td className="py-2.5 px-3 text-slate-400">
-                        {r.latitude.toFixed(4)}, {r.longitude.toFixed(4)}
-                      </td>
-                      <td className="py-2.5 px-3 text-emerald-400">
-                        {stations.filter((s) => (s.river_key || 'kelani') === r.key).length} stations
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 pt-1 border-t border-slate-100">
+                                      {s.alert_flood_m && (
+                                        <span className="inline-flex items-center gap-1">
+                                          <span className="w-2 h-2 rounded-full bg-sky-500" />
+                                          Alert: <strong className="text-slate-800">{s.alert_flood_m} m</strong>
+                                        </span>
+                                      )}
+                                      <span className="inline-flex items-center gap-1">
+                                        <span className="w-2 h-2 rounded-full bg-blue-500" />
+                                        Minor: <strong className="text-slate-800">{s.minor_flood_m} m</strong>
+                                      </span>
+                                      <span className="inline-flex items-center gap-1">
+                                        <span className="w-2 h-2 rounded-full bg-amber-500" />
+                                        Major: <strong className="text-slate-800">{s.major_flood_m} m</strong>
+                                      </span>
+                                      <span className="inline-flex items-center gap-1">
+                                        <span className="w-2 h-2 rounded-full bg-red-600" />
+                                        Critical: <strong className="text-slate-800">{s.critical_flood_m} m</strong>
+                                      </span>
+                                    </div>
+
+                                    <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1.5">
+                                      <i className="far fa-clock text-slate-400" />
+                                      <span>Last sync: {s.recorded_at || 'N/A'}</span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs border-collapse min-w-[680px]">
+                                <thead>
+                                  <tr className="border-b border-slate-200 text-slate-500 text-[11px] uppercase">
+                                    <th className="py-2.5 px-3">Station</th>
+                                    <th className="py-2.5 px-3">Water Level</th>
+                                    <th className="py-2.5 px-3">Status</th>
+                                    <th className="py-2.5 px-3">Thresholds (Minor / Major / Critical)</th>
+                                    <th className="py-2.5 px-3">Last Sync</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {group.stations.map((s) => {
+                                    const sev = getStationSeverity(s);
+                                    const badgeCls =
+                                      sev === 'critical'
+                                        ? 'bg-red-600 text-white'
+                                        : sev === 'warning'
+                                        ? 'bg-amber-500 text-white'
+                                        : 'bg-emerald-600 text-white';
+                                    return (
+                                      <tr key={s.id} className="hover:bg-slate-50">
+                                        <td className="py-2.5 px-3 font-bold text-[#0F294A]">
+                                          {s.name}{' '}
+                                          <span className="ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono text-slate-600">
+                                            S{s.id}
+                                          </span>
+                                        </td>
+                                        <td className="py-2.5 px-3 font-black text-base text-[#0F294A]">
+                                          {parseFloat(s.current_water_level || '0').toFixed(2)} m
+                                        </td>
+                                        <td className="py-2.5 px-3">
+                                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${badgeCls}`}>
+                                            {s.alert_status || 'NORMAL'}
+                                          </span>
+                                        </td>
+                                        <td className="py-2.5 px-3 font-mono text-slate-600">
+                                          {s.minor_flood_m}m / {s.major_flood_m}m / {s.critical_flood_m}m
+                                        </td>
+                                        <td className="py-2.5 px-3 font-mono text-slate-500">{s.recorded_at || 'N/A'}</td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Tab 1: Overview */}
-        {tab === 'overview' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 font-mono">
-            {stations.map((s) => (
-              <div key={s.id} className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-2">
-                <div className="flex justify-between items-start">
-                  <h3 className="text-sm font-bold text-white">{s.name}</h3>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    {s.alert_status || 'NORMAL'}
+          {/* Module 2: ML Forecast Runner, Auto-Scheduler & Accuracy */}
+          {tab === 'ml' && (() => {
+            const latestRun = scheduler?.history?.[0];
+            const allAccStations = accuracyReport?.stations || [];
+            const chartStations = allAccStations.filter(
+              (s) => chartRiverFilter === 'all' || s.river_key === chartRiverFilter,
+            );
+            const filteredAccStations = allAccStations.filter(
+              (s) => accRiverFilter === 'all' || s.river_key === accRiverFilter,
+            );
+            const displayedAccStations = showAllAccuracyRows
+              ? filteredAccStations
+              : filteredAccStations.slice(0, 7);
+
+            const avgMetrics = (rows: typeof allAccStations) => {
+              if (!rows.length) return { mae: 0, rmse: 0 };
+              const mae = rows.reduce((acc, r) => acc + r.mae_m, 0) / rows.length;
+              const rmse = rows.reduce((acc, r) => acc + r.rmse_m, 0) / rows.length;
+              return { mae, rmse };
+            };
+            const overallErr = avgMetrics(allAccStations);
+            const kelaniErr = avgMetrics(allAccStations.filter((s) => s.river_key === 'kelani'));
+            const kaluErr = avgMetrics(allAccStations.filter((s) => s.river_key === 'kalu'));
+
+            const exportForecastCsv = () => {
+              const headers = [
+                'Station',
+                'River',
+                'Actual (m)',
+                'Predicted (m)',
+                'Error |Delta| (m)',
+                'Live Accuracy %',
+                'Validation %',
+                'Status',
+              ];
+              const rows = filteredAccStations.map((s) => [
+                `"${s.station_name.replace(/"/g, '""')}"`,
+                s.river_key,
+                s.actual_level_m.toFixed(2),
+                s.predicted_level_m.toFixed(2),
+                s.abs_error_m.toFixed(2),
+                s.live_accuracy_pct.toFixed(1),
+                s.validation_accuracy_pct.toFixed(1),
+                `"${s.status_match ? `MATCH (${s.actual_status})` : `${s.actual_status} vs ${s.predicted_status}`}"`,
+              ]);
+              const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `floodmind-forecast-accuracy-${accRiverFilter}.csv`;
+              a.click();
+              URL.revokeObjectURL(url);
+            };
+
+            const saveSchedulerState = async (enabledVal: boolean) => {
+              setSchedSaving(true);
+              setNotice(null);
+              try {
+                const updated = await api.adminUpdateScheduler({
+                  enabled: enabledVal,
+                  interval_key: schedInterval,
+                  river_key: schedRiver,
+                });
+                setScheduler(updated);
+                setSchedEnabled(updated.enabled);
+                setNotice({
+                  text: `Scheduler saved: ${updated.enabled ? 'ENABLED' : 'PAUSED'} (${updated.interval_label}, ${updated.river_key.toUpperCase()}) in ${updated.timezone}.`,
+                  ok: true,
+                });
+              } catch {
+                setNotice({ text: 'Failed to update ML scheduler.', ok: false });
+              } finally {
+                setSchedSaving(false);
+              }
+            };
+
+            return (
+              <div className="space-y-5">
+                {/* ML Page Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                      <i className="fas fa-brain text-lg" />
+                    </div>
+                    <div>
+                      <h1 className="text-xl sm:text-2xl font-black text-[#0F294A]">
+                        ML Forecast &amp; Auto-Scheduler
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Run XGBoost flood forecasts, automate predictions, and monitor model performance.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold self-start sm:self-auto">
+                    <i className="fas fa-microchip text-[11px]" />
+                    <span>XGBoost Model v1.0</span>
                   </span>
                 </div>
-                <div className="text-3xl font-black text-cyan-400">{parseFloat(s.current_water_level).toFixed(2)} m</div>
-                <div className="text-[11px] text-slate-400">
-                  {s.alert_flood_m ? `Alert: ${s.alert_flood_m}m | ` : ''}Minor: {s.minor_flood_m}m | Major: {s.major_flood_m}m | Critical: {s.critical_flood_m}m
-                </div>
-                <div className="text-[10px] text-slate-500">Last sync: {s.recorded_at || 'N/A'}</div>
-              </div>
-            ))}
-          </div>
-        )}
 
-        {/* Tab 2: Subscribers CRUD */}
-        {tab === 'subscribers' && (
-          <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
-            <form onSubmit={saveSubscriber} className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="text-sm font-bold text-white">
-                  {editingPhone ? `Edit Subscriber (${editingPhone})` : 'Add New Subscriber'}
-                </h3>
-                {editingPhone && (
-                  <button type="button" onClick={resetSubForm} className="text-[11px] text-slate-400 hover:text-white cursor-pointer">
-                    Cancel
-                  </button>
-                )}
-              </div>
-              <input
-                value={formPhone}
-                onChange={(e) => setFormPhone(e.target.value)}
-                disabled={Boolean(editingPhone)}
-                placeholder="Phone (947XXXXXXXX)"
-                required
-                className={`${inputCls} font-mono disabled:opacity-50`}
-              />
-              <input value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="Full Name" required className={inputCls} />
-              <input value={formEmail} onChange={(e) => setFormEmail(e.target.value)} type="email" placeholder="Email Address" required className={inputCls} />
-              <input value={formAddress} onChange={(e) => setFormAddress(e.target.value)} placeholder="Postal Address" required className={inputCls} />
-              <div className="space-y-2 pt-1">
-                <ZoneSelects locations={locations} value={formZone} onChange={setFormZone} selectClass={inputCls} required />
-              </div>
-              <input
-                value={formPassword}
-                onChange={(e) => setFormPassword(e.target.value)}
-                type="password"
-                placeholder={editingPhone ? 'New Password (optional)' : 'Password'}
-                required={!editingPhone}
-                className={inputCls}
-              />
-              <button className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold uppercase cursor-pointer">
-                {editingPhone ? 'Update Subscriber' : 'Create Subscriber'}
-              </button>
-            </form>
-
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 overflow-x-auto">
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, phone, email, or GN zone..."
-                className={inputCls}
-              />
-
-              {/* Mobile stacked subscriber cards */}
-              <div className="md:hidden space-y-3">
-                {filteredSubs.map((u) => (
-                  <div key={u.phone_number} className="rounded-xl bg-slate-950/80 border border-slate-800 p-3.5 space-y-2 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-white break-words">{u.full_name}</div>
-                        <div className="font-mono text-cyan-300">+{u.phone_number}</div>
+                {/* Top 4 ML KPI Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                      <i className="fas fa-bullseye text-lg" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-2xl font-black text-[#0F294A]">
+                        {accuracyReport ? `${accuracyReport.overall_live_accuracy_pct.toFixed(1)}%` : '--'}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button type="button" onClick={() => startEdit(u)} className="px-3 min-h-[44px] rounded-lg bg-slate-900 border border-slate-700 text-cyan-400 cursor-pointer">
-                          Edit
-                        </button>
-                        <button type="button" onClick={() => removeSubscriber(u.phone_number)} className="px-3 min-h-[44px] rounded-lg bg-rose-950/50 border border-rose-500/40 text-rose-400 cursor-pointer">
-                          Delete
+                      <div className="text-xs font-medium text-slate-500">Live Prediction Accuracy</div>
+                      <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">
+                        Evaluated across {accuracyReport?.stations_evaluated ?? stations.length} stations
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                      <i className="fas fa-layer-group text-lg" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-2xl font-black text-[#0F294A]">
+                        {accuracyReport ? `${accuracyReport.overall_validation_accuracy_pct.toFixed(1)}%` : '--'}
+                      </div>
+                      <div className="text-xs font-medium text-slate-500">Holdout Validation</div>
+                      <div className="text-[11px] font-semibold text-blue-600 mt-0.5">
+                        48 Station-Day Models
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                      <i className="fas fa-water text-lg" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-2xl font-black text-[#0F294A]">{rivers.length || 2} Rivers</div>
+                      <div className="text-xs font-medium text-slate-500">Kelani, Kalu Ganga</div>
+                      <div className="text-[11px] font-medium text-slate-500 mt-0.5 flex items-center gap-1">
+                        <i className="fas fa-location-dot text-slate-400 text-[10px]" />
+                        <span>{stations.length} Stations</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                      <i className="fas fa-calendar-days text-lg" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-2xl font-black text-[#0F294A]">4 Days</div>
+                      <div className="text-xs font-medium text-slate-500">Forecast Horizon</div>
+                      <div className="text-[11px] font-medium text-slate-500 mt-0.5 flex items-center gap-1">
+                        <i className="far fa-clock text-slate-400 text-[10px]" />
+                        <span>96-hour prediction</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Forecast Runner & Automated Scheduler Panels */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {/* Left: Manual River-Scoped ML Runner */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-4">
+                    <div className="space-y-4">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
+                          <i className="fas fa-play text-xs ml-0.5" />
+                        </div>
+                        <div>
+                          <h3 className="text-base font-bold text-[#0F294A]">
+                            Run 4-Day XGBoost Flood Forecast
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Generate the latest water level predictions for selected rivers.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1.5">River Scope</label>
+                        <select value={mlRunRiver} onChange={(e) => setMlRunRiver(e.target.value)} className={inputCls}>
+                          <option value="all">All Rivers (Kelani River &amp; Kalu Ganga)</option>
+                          <option value="kelani">Kelani River (7 Gauging Stations)</option>
+                          <option value="kalu">Kalu Ganga (5 Gauging Stations)</option>
+                        </select>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={mlRunning}
+                        onClick={async () => {
+                          setMlRunning(true);
+                          setNotice(null);
+                          try {
+                            const res = await api.runPredictions(mlRunRiver);
+                            if (res.success) {
+                              setNotice({
+                                text: `ML Forecast complete (${res.river_key.toUpperCase()}): ${res.predictions_generated} predictions generated across ${res.stations_processed} stations at ${res.generated_at} (${res.timezone}).`,
+                                ok: true,
+                              });
+                              await refreshAdminData();
+                            } else {
+                              setNotice({ text: 'ML forecast failed to generate predictions.', ok: false });
+                            }
+                          } catch {
+                            setNotice({ text: 'Error triggering ML forecast on Python backend.', ok: false });
+                          } finally {
+                            setMlRunning(false);
+                          }
+                        }}
+                        className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold tracking-wide text-white cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 shadow-xs transition"
+                      >
+                        <i className={`fas ${mlRunning ? 'fa-spinner fa-spin' : 'fa-play'}`} />
+                        <span>{mlRunning ? 'Running XGBoost Pipeline...' : 'Run 4-Day Forecast Now'}</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100 text-xs">
+                      <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+                        <i className="far fa-clock text-slate-400" />
+                        <div className="min-w-0">
+                          <div className="text-[10px] text-slate-500">Last run</div>
+                          <div className="font-semibold text-[#0F294A] truncate font-mono text-[11px]">
+                            {latestRun?.executed_at || scheduler?.last_run_at || 'Not run yet'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+                        <i className="fas fa-layer-group text-slate-400" />
+                        <div className="min-w-0">
+                          <div className="text-[10px] text-slate-500">Predictions</div>
+                          <div className="font-semibold text-[#0F294A] truncate text-[11px]">
+                            {latestRun
+                              ? `${latestRun.predictions_generated} (${stations.length} stations × 4d)`
+                              : `${stations.length * 4} (${stations.length} × 4d)`}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+                        <i className="fas fa-circle-check text-emerald-600" />
+                        <div className="min-w-0">
+                          <div className="text-[10px] text-slate-500">Status</div>
+                          <div className="font-semibold text-emerald-700 text-[11px]">
+                            {mlRunning ? 'Running' : latestRun ? 'Completed' : 'Ready'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Automated Scheduler */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 text-blue-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-calendar-check" />
+                        </div>
+                        <div>
+                          <h3 className="text-base font-bold text-[#0F294A]">Automated ML Model Scheduler</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Run predictions automatically at a fixed interval (Asia/Colombo).
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 shrink-0 border ${
+                          schedEnabled
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-red-50 border-red-200 text-red-700'
+                        }`}
+                      >
+                        <i className={`fas ${schedEnabled ? 'fa-circle-check' : 'fa-pause-circle'}`} />
+                        <span>{schedEnabled ? 'Enabled' : 'Paused'}</span>
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1.5">Scheduled River Basin</label>
+                      <select value={schedRiver} onChange={(e) => setSchedRiver(e.target.value)} className={inputCls}>
+                        <option value="all">All Rivers (Kelani &amp; Kalu Ganga)</option>
+                        <option value="kelani">Kelani River Only</option>
+                        <option value="kalu">Kalu Ganga Only</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1.5">Run Interval</label>
+                      <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                        {SCHEDULER_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setSchedInterval(opt.key)}
+                            className={`py-2 px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition ${
+                              schedInterval === opt.key
+                                ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 p-3 rounded-xl">
+                      <div className="flex items-center gap-2.5">
+                        <i className="far fa-clock text-slate-400" />
+                        <div>
+                          <div className="text-[10px] text-slate-500">Last Execution</div>
+                          <div className="text-[#0F294A] font-semibold font-mono text-[11px] mt-0.5">
+                            {scheduler?.last_run_at || 'Not run yet'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <i className="far fa-calendar text-slate-400" />
+                        <div>
+                          <div className="text-[10px] text-slate-500">Next Execution</div>
+                          <div className="text-blue-700 font-semibold font-mono text-[11px] mt-0.5">
+                            {scheduler?.next_run_at || 'Not scheduled (paused)'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={schedSaving}
+                        onClick={() => saveSchedulerState(schedEnabled)}
+                        className="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white cursor-pointer disabled:opacity-60 shadow-xs inline-flex items-center justify-center gap-2 transition"
+                      >
+                        <i className="fas fa-floppy-disk" />
+                        <span>{schedSaving ? 'Saving...' : 'Save Automated Schedule'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={schedSaving}
+                        onClick={() => saveSchedulerState(!schedEnabled)}
+                        className={`py-2.5 px-4 rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-2 transition ${
+                          schedEnabled
+                            ? 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                            : 'bg-white border-slate-200 text-blue-700 hover:bg-blue-50'
+                        }`}
+                      >
+                        <i className={`fas ${schedEnabled ? 'fa-pause' : 'fa-play'}`} />
+                        <span>{schedEnabled ? 'Pause Scheduler' : 'Enable Scheduler'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Actual vs Predicted Chart + Separate Model Performance Metrics */}
+                {accuracyReport && (
+                  <div className="grid grid-cols-1 lg:grid-cols-[1.45fr_1fr] gap-5">
+                    {/* Chart Card */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <i className="fas fa-chart-column text-blue-600 text-base mt-1" />
+                          <div>
+                            <h3 className="text-base font-bold text-[#0F294A]">
+                              Prediction vs Actual Water Level
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              Actual vs. ML predicted water levels (latest run)
+                            </p>
+                          </div>
+                        </div>
+
+                        <select
+                          value={chartRiverFilter}
+                          onChange={(e) => setChartRiverFilter(e.target.value)}
+                          className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-[#0F294A] focus:outline-none focus:border-blue-600"
+                        >
+                          <option value="kelani">Kelani River</option>
+                          <option value="kalu">Kalu Ganga</option>
+                          <option value="all">All Rivers</option>
+                        </select>
+                      </div>
+
+                      <div className="h-64 w-full">
+                        {chartStations.length > 0 ? (
+                          <Line
+                            data={{
+                              labels: chartStations.map((s) =>
+                                s.station_name.replace(/^Station \d+\s*-\s*/i, ''),
+                              ),
+                              datasets: [
+                                {
+                                  label: 'Actual Water Level',
+                                  data: chartStations.map((s) => Number(s.actual_level_m.toFixed(2))),
+                                  borderColor: '#2563EB',
+                                  backgroundColor: 'rgba(37, 99, 235, 0.12)',
+                                  fill: true,
+                                  tension: 0.25,
+                                  pointRadius: 4,
+                                  pointBackgroundColor: '#2563EB',
+                                  borderWidth: 2.5,
+                                },
+                                {
+                                  label: 'ML Predicted Water Level',
+                                  data: chartStations.map((s) => Number(s.predicted_level_m.toFixed(2))),
+                                  borderColor: '#7C3AED',
+                                  backgroundColor: '#FFFFFF',
+                                  borderDash: [5, 4],
+                                  fill: false,
+                                  tension: 0.25,
+                                  pointRadius: 4,
+                                  pointBackgroundColor: '#FFFFFF',
+                                  pointBorderColor: '#7C3AED',
+                                  pointBorderWidth: 2,
+                                  borderWidth: 2,
+                                },
+                              ],
+                            }}
+                            options={{
+                              responsive: true,
+                              maintainAspectRatio: false,
+                              plugins: {
+                                legend: {
+                                  position: 'bottom',
+                                  labels: {
+                                    usePointStyle: true,
+                                    boxWidth: 8,
+                                    color: '#334155',
+                                    font: { size: 11, weight: 'bold' },
+                                  },
+                                },
+                              },
+                              scales: {
+                                y: {
+                                  beginAtZero: true,
+                                  title: {
+                                    display: true,
+                                    text: 'Water Level (m)',
+                                    color: '#64748B',
+                                    font: { size: 11 },
+                                  },
+                                  grid: { color: 'rgba(148, 163, 184, 0.2)' },
+                                  ticks: { color: '#64748B', font: { size: 11 } },
+                                },
+                                x: {
+                                  grid: { display: false },
+                                  ticks: { color: '#475569', font: { size: 10 } },
+                                },
+                              },
+                            }}
+                          />
+                        ) : (
+                          <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                            No station comparison data available for this river.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Separate Model Performance Metrics Card */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                      <div className="flex items-start gap-2.5">
+                        <i className="fas fa-award text-blue-600 text-base mt-1" />
+                        <div>
+                          <h3 className="text-base font-bold text-[#0F294A]">Model Performance</h3>
+                          <p className="text-xs text-slate-500">Model accuracy and error metrics.</p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        {[
+                          {
+                            name: 'Overall (All Rivers)',
+                            pct: accuracyReport.overall_live_accuracy_pct,
+                            mae: overallErr.mae,
+                            rmse: overallErr.rmse,
+                            pctColor: 'text-emerald-600',
+                          },
+                          {
+                            name: 'Kelani River Basin',
+                            pct: accuracyReport.kelani_accuracy_pct,
+                            mae: kelaniErr.mae,
+                            rmse: kelaniErr.rmse,
+                            pctColor: 'text-blue-600',
+                          },
+                          {
+                            name: 'Kalu Ganga Basin',
+                            pct: accuracyReport.kalu_accuracy_pct,
+                            mae: kaluErr.mae,
+                            rmse: kaluErr.rmse,
+                            pctColor: 'text-emerald-600',
+                          },
+                        ].map((m) => (
+                          <div
+                            key={m.name}
+                            className="bg-slate-50/80 border border-slate-200 rounded-xl px-4 py-3.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <i className="fas fa-water text-blue-600 text-sm shrink-0" />
+                              <span className="text-sm font-bold text-[#0F294A] truncate">{m.name}</span>
+                            </div>
+                            <div className="flex items-center gap-4 shrink-0">
+                              <span className={`text-xl font-black ${m.pctColor}`}>{m.pct.toFixed(1)}%</span>
+                              <div className="text-[11px] font-mono text-slate-600 text-right leading-tight">
+                                <div>
+                                  MAE: <strong className="text-[#0F294A]">{m.mae.toFixed(2)} m</strong>
+                                </div>
+                                <div>
+                                  RMSE: <strong className="text-[#0F294A]">{m.rmse.toFixed(2)} m</strong>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Station-wise Forecast Results Table */}
+                {accuracyReport && (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="flex items-start gap-2.5">
+                        <i className="fas fa-table-list text-blue-600 text-base mt-1" />
+                        <div>
+                          <h3 className="text-base font-bold text-[#0F294A]">Station-wise Forecast Results</h3>
+                          <p className="text-xs text-slate-500">
+                            Current water level, predicted level, error, and accuracy for each station.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                        {[
+                          ['all', 'All Rivers'],
+                          ['kelani', 'Kelani River'],
+                          ['kalu', 'Kalu Ganga'],
+                        ].map(([rk, lbl]) => (
+                          <button
+                            key={rk}
+                            type="button"
+                            onClick={() => {
+                              setAccRiverFilter(rk);
+                              setShowAllAccuracyRows(false);
+                            }}
+                            className={`px-3 py-1.5 rounded-xl border cursor-pointer transition ${
+                              accRiverFilter === rk
+                                ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={exportForecastCsv}
+                          className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <i className="fas fa-download text-slate-400" />
+                          <span>Export</span>
                         </button>
                       </div>
                     </div>
-                    <div className="text-slate-400 break-all">{u.email}</div>
-                    <div className="text-slate-300 break-words">{u.district} &bull; {u.gn_zone}</div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse min-w-[820px]">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 text-[11px] font-semibold">
+                            <th className="py-2.5 px-3 w-10">#</th>
+                            <th className="py-2.5 px-3">Station</th>
+                            <th className="py-2.5 px-3">River</th>
+                            <th className="py-2.5 px-3">Actual</th>
+                            <th className="py-2.5 px-3">Predicted (m)</th>
+                            <th className="py-2.5 px-3">Error |Δ|</th>
+                            <th className="py-2.5 px-3">Live Accuracy</th>
+                            <th className="py-2.5 px-3">Validation</th>
+                            <th className="py-2.5 px-3">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {displayedAccStations.map((s, idx) => {
+                            const statusUpper = `${s.actual_status} ${s.predicted_status}`.toUpperCase();
+                            const isCritical = statusUpper.includes('CRITICAL');
+                            const isMatch = s.status_match && !isCritical;
+                            const statusPillCls = isCritical
+                              ? 'bg-red-50 border-red-200 text-red-700'
+                              : isMatch
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-amber-50 border-amber-200 text-amber-800';
+                            const accColor =
+                              s.live_accuracy_pct >= 85
+                                ? 'text-emerald-700'
+                                : s.live_accuracy_pct >= 70
+                                ? 'text-blue-700'
+                                : 'text-amber-700';
+                            const barColor =
+                              s.live_accuracy_pct >= 85
+                                ? 'bg-emerald-500'
+                                : s.live_accuracy_pct >= 70
+                                ? 'bg-blue-500'
+                                : 'bg-amber-500';
+
+                            return (
+                              <tr key={s.station_id} className="hover:bg-slate-50/80">
+                                <td className="py-3 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                                <td className="py-3 px-3 font-bold text-[#0F294A]">
+                                  <div>{s.station_name}</div>
+                                  <div className="text-[10px] font-mono font-normal text-slate-400">
+                                    Sync: {s.actual_recorded_at || 'N/A'}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3">
+                                  <span className="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 font-semibold capitalize">
+                                    {s.river_key}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-3 font-bold text-[#0F294A] font-mono">
+                                  {s.actual_level_m.toFixed(2)} m
+                                </td>
+                                <td className="py-3 px-3 font-bold text-[#0F294A] font-mono">
+                                  {s.predicted_level_m.toFixed(2)} m{' '}
+                                  <span className="text-[10px] font-normal text-slate-400">
+                                    (D+{s.prediction_day})
+                                  </span>
+                                </td>
+                                <td className="py-3 px-3 font-mono text-slate-700">
+                                  {s.abs_error_m.toFixed(2)} m
+                                </td>
+                                <td className="py-3 px-3">
+                                  <div className="flex items-center gap-2">
+                                    <div className="w-20 h-2 bg-slate-200 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full ${barColor}`}
+                                        style={{ width: `${Math.min(100, s.live_accuracy_pct)}%` }}
+                                      />
+                                    </div>
+                                    <span className={`font-bold font-mono ${accColor}`}>
+                                      {s.live_accuracy_pct.toFixed(1)}%
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3 font-mono font-semibold text-slate-700">
+                                  {s.validation_accuracy_pct.toFixed(1)}%
+                                </td>
+                                <td className="py-3 px-3">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border font-semibold ${statusPillCls}`}
+                                  >
+                                    <i
+                                      className={`fas ${
+                                        isCritical
+                                          ? 'fa-triangle-exclamation'
+                                          : isMatch
+                                          ? 'fa-check'
+                                          : 'fa-triangle-exclamation'
+                                      } text-[10px]`}
+                                    />
+                                    <span>
+                                      {s.status_match
+                                        ? `MATCH (${s.actual_status})`
+                                        : `${s.actual_status} vs ${s.predicted_status}`}
+                                    </span>
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
+                      <span>
+                        Showing {displayedAccStations.length} of {filteredAccStations.length} stations
+                      </span>
+                      {filteredAccStations.length > 7 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllAccuracyRows((prev) => !prev)}
+                          className="text-blue-600 hover:text-blue-700 font-bold cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <span>
+                            {showAllAccuracyRows
+                              ? 'Show Fewer Stations'
+                              : `View All ${filteredAccStations.length} Stations →`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                ))}
+                )}
               </div>
+            );
+          })()}
 
-              {/* Desktop subscriber table */}
-              <table className="hidden md:table w-full text-left text-xs font-mono border-collapse min-w-[640px]">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400 text-[10px] uppercase">
-                    <th className="py-2.5 px-3">Phone</th>
-                    <th className="py-2.5 px-3">Name &amp; Email</th>
-                    <th className="py-2.5 px-3">Target Zone</th>
-                    <th className="py-2.5 px-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
+          {/* Module 3: Rivers Management */}
+          {tab === 'rivers' && (() => {
+            const activeRiver =
+              rivers.find((r) => r.key.toLowerCase() === selectedRiverKey.toLowerCase()) ||
+              rivers[0] || {
+                id: 1,
+                key: 'kelani',
+                name: 'Kelani River',
+                latitude: 6.9481,
+                longitude: 79.96,
+                is_active: true,
+              };
+
+            const filteredRivers = rivers.filter((r) => {
+              const q = riverSearch.trim().toLowerCase();
+              return !q || r.name.toLowerCase().includes(q) || r.key.toLowerCase().includes(q);
+            });
+
+            const riverStations = stations.filter(
+              (s) => (s.river_key || 'kelani').toLowerCase() === activeRiver.key.toLowerCase(),
+            );
+
+            const filteredRiverStations = riverStations.filter((s) => {
+              const q = stationSearch.trim().toLowerCase();
+              if (!q) return true;
+              const zone = locations.find((z) => z.station_id === s.id);
+              return (
+                s.name.toLowerCase().includes(q) ||
+                `s${s.id}`.includes(q) ||
+                (zone?.gn_zone || '').toLowerCase().includes(q) ||
+                (zone?.district || '').toLowerCase().includes(q)
+              );
+            });
+
+            const levels = riverStations.map((s) => parseFloat(s.current_water_level || '0')).filter(Number.isFinite);
+            const minLevel = levels.length ? Math.min(...levels) : 0;
+            const maxLevel = levels.length ? Math.max(...levels) : 0;
+            const avgLevel = levels.length ? levels.reduce((a, b) => a + b, 0) / levels.length : 0;
+
+            const hasCritical = riverStations.some((s) => getStationSeverity(s) === 'critical');
+            const hasWarning = riverStations.some((s) => getStationSeverity(s) === 'warning');
+            const overallStatus = hasCritical ? 'Critical' : hasWarning ? 'Warning' : 'Normal';
+            const overallStatusColor = hasCritical
+              ? 'text-red-600'
+              : hasWarning
+              ? 'text-amber-600'
+              : 'text-emerald-600';
+
+            const zonesForDistrict = Array.from(
+              new Set(
+                locations
+                  .filter((l) => !newStationDistrict || l.district === newStationDistrict)
+                  .map((l) => l.gn_zone),
+              ),
+            ).sort();
+
+            return (
+              <div className="space-y-5">
+                {/* Header + Info Callout + 4 Summary KPIs */}
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
+                        <i className="fas fa-water text-lg" />
+                      </div>
+                      <div>
+                        <h1 className="text-xl sm:text-2xl font-black text-[#0F294A]">Rivers Management</h1>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Manage rivers, their stations, GN zones, and districts. Water levels depend on Stations.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="px-3.5 py-2 rounded-xl bg-blue-50/90 border border-blue-200 text-xs text-blue-900 flex items-center gap-2">
+                      <i className="fas fa-circle-info text-blue-600 shrink-0" />
+                      <span>
+                        Water levels depend on the <strong>Station</strong> (not the River).
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+                    {[
+                      { label: 'Rivers', value: rivers.length, icon: 'fa-water', badge: 'bg-blue-50 text-blue-600' },
+                      { label: 'Stations', value: stations.length, icon: 'fa-location-dot', badge: 'bg-indigo-50 text-indigo-600' },
+                      { label: 'GN Zones', value: locations.length, icon: 'fa-landmark', badge: 'bg-purple-50 text-purple-600' },
+                      { label: 'Districts', value: districts.length, icon: 'fa-map', badge: 'bg-sky-50 text-sky-600' },
+                    ].map((card) => (
+                      <div
+                        key={card.label}
+                        className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-xs flex items-center gap-2.5"
+                      >
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${card.badge}`}>
+                          <i className={`fas ${card.icon} text-xs`} />
+                        </div>
+                        <div>
+                          <div className="text-base font-black text-[#0F294A] leading-none">{card.value}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{card.label}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Sub-navigation Pills */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { key: 'rivers', label: 'Rivers', icon: 'fa-water' },
+                    { key: 'stations', label: 'Stations', icon: 'fa-location-dot' },
+                    { key: 'zones', label: 'GN Zones', icon: 'fa-layer-group' },
+                    { key: 'districts', label: 'Districts', icon: 'fa-building-columns' },
+                  ].map((st) => {
+                    const active = riversSubTab === st.key;
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => setRiversSubTab(st.key as typeof riversSubTab)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition ${
+                          active
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <i className={`fas ${st.icon} text-[11px] ${active ? 'text-white' : 'text-slate-500'}`} />
+                        <span>{st.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Sub-tab 1: 3-Column Rivers + Stations + Contextual Form */}
+                {riversSubTab === 'rivers' && (
+                  <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] xl:grid-cols-[240px_1fr_290px] gap-4 items-start">
+                    {/* Left Column: Rivers List */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-extrabold text-[#0F294A]">Rivers ({rivers.length})</h3>
+                        <button
+                          type="button"
+                          onClick={() => setRiverFormMode('river')}
+                          className="text-[11px] font-bold text-blue-600 hover:text-blue-700 cursor-pointer"
+                        >
+                          + Add River
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <i className="fas fa-search text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          value={riverSearch}
+                          onChange={(e) => setRiverSearch(e.target.value)}
+                          placeholder="Search river by name or key..."
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        {filteredRivers.map((r) => {
+                          const isSelected = r.key.toLowerCase() === activeRiver.key.toLowerCase();
+                          const linkedCount = stations.filter(
+                            (s) => (s.river_key || 'kelani').toLowerCase() === r.key.toLowerCase(),
+                          ).length;
+                          return (
+                            <button
+                              key={r.key}
+                              type="button"
+                              onClick={() => setSelectedRiverKey(r.key)}
+                              className={`w-full text-left rounded-xl p-3 border transition cursor-pointer flex items-center justify-between gap-2 ${
+                                isSelected
+                                  ? 'bg-blue-50/80 border-blue-400 shadow-xs'
+                                  : 'bg-white border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                                    isSelected ? 'bg-blue-600 text-white' : 'bg-sky-50 text-blue-600'
+                                  }`}
+                                >
+                                  <i className="fas fa-water text-xs" />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-[#0F294A] truncate">{r.name}</div>
+                                  <div className="text-[11px] font-mono text-slate-500 truncate">Key: {r.key}</div>
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 shrink-0">
+                                {linkedCount} {linkedCount === 1 ? 'Station' : 'Stations'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Center Column: Selected River Details + Stations Table */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
+                            <i className="fas fa-water text-xs" />
+                          </span>
+                          <h2 className="text-lg font-black text-[#0F294A]">{activeRiver.name}</h2>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRiverFormMode('river');
+                              setNotice({
+                                text: `Editing "${activeRiver.name}" in Firestore requires a backend update endpoint; you can add new rivers on the right.`,
+                                ok: true,
+                              });
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <i className="fas fa-pen text-[11px] text-slate-500" />
+                            <span>Edit River</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNotice({
+                                text: `Delete river is disabled in UI to protect linked stations & historical logs for "${activeRiver.name}".`,
+                                ok: false,
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 hover:bg-red-100 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <i className="fas fa-trash text-[11px]" />
+                            <span>Delete River</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 4 River Summary Boxes */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-2.5">
+                          <i className="fas fa-location-dot text-slate-500 text-sm" />
+                          <div>
+                            <div className="text-[11px] text-slate-500">Stations</div>
+                            <div className="text-base font-black text-[#0F294A]">{riverStations.length}</div>
+                          </div>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-2.5">
+                          <i className="fas fa-water text-blue-600 text-sm" />
+                          <div>
+                            <div className="text-[11px] text-slate-500">Water Level (Live)</div>
+                            <div className="text-sm font-black text-[#0F294A]">
+                              {riverStations.length ? `${minLevel.toFixed(2)} – ${maxLevel.toFixed(2)} m` : '--'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-2.5">
+                          <i className="fas fa-chart-simple text-blue-600 text-sm" />
+                          <div>
+                            <div className="text-[11px] text-slate-500">Avg. Water Level</div>
+                            <div className="text-base font-black text-[#0F294A]">
+                              {riverStations.length ? `${avgLevel.toFixed(2)} m` : '--'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center gap-2.5">
+                          <i className={`fas fa-shield-halved text-sm ${overallStatusColor}`} />
+                          <div>
+                            <div className="text-[11px] text-slate-500">Overall Status</div>
+                            <div className={`text-sm font-black ${overallStatusColor}`}>{overallStatus}</div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Stations Table Toolbar */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <h3 className="text-sm font-extrabold text-[#0F294A]">
+                          Stations in {activeRiver.name} ({riverStations.length})
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="relative">
+                            <i className="fas fa-search text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              value={stationSearch}
+                              onChange={(e) => setStationSearch(e.target.value)}
+                              placeholder="Search station..."
+                              className="bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setRiverFormMode('station')}
+                            className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          >
+                            <i className="fas fa-plus text-[10px]" />
+                            <span>Add Station</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Stations Table */}
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse min-w-[700px]">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-slate-500 text-[11px] font-semibold">
+                              <th className="py-2.5 px-2.5 w-8">#</th>
+                              <th className="py-2.5 px-2.5">Station Name</th>
+                              <th className="py-2.5 px-2.5">Code</th>
+                              <th className="py-2.5 px-2.5">Zone</th>
+                              <th className="py-2.5 px-2.5">District</th>
+                              <th className="py-2.5 px-2.5">Current Water Level (m)</th>
+                              <th className="py-2.5 px-2.5">Status</th>
+                              <th className="py-2.5 px-2.5 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {filteredRiverStations.length === 0 ? (
+                              <tr>
+                                <td colSpan={8} className="py-6 text-center text-xs text-slate-500">
+                                  No stations found for {activeRiver.name}.
+                                </td>
+                              </tr>
+                            ) : (
+                              filteredRiverStations.map((s, idx) => {
+                                const sev = getStationSeverity(s);
+                                const linkedZone = locations.find((z) => z.station_id === s.id);
+                                const badgeCls =
+                                  sev === 'critical'
+                                    ? 'bg-red-100 text-red-700'
+                                    : sev === 'warning'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-emerald-100 text-emerald-700';
+                                const statusLabel =
+                                  sev === 'critical' ? 'Critical' : sev === 'warning' ? 'Warning' : 'Normal';
+
+                                return (
+                                  <tr key={s.id} className="hover:bg-slate-50/80">
+                                    <td className="py-2.5 px-2.5 text-slate-400 font-mono">{idx + 1}</td>
+                                    <td className="py-2.5 px-2.5 font-bold text-[#0F294A]">
+                                      {s.name.replace(/^Station \d+\s*-\s*/i, '')}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 font-mono text-slate-600">S{s.id}</td>
+                                    <td className="py-2.5 px-2.5 text-slate-600">{linkedZone?.gn_zone || '--'}</td>
+                                    <td className="py-2.5 px-2.5 text-slate-700 font-medium">
+                                      {linkedZone?.district || '--'}
+                                    </td>
+                                    <td className="py-2.5 px-2.5">
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-bold font-mono text-[#0F294A]">
+                                          {parseFloat(s.current_water_level || '0').toFixed(2)} m
+                                        </span>
+                                        <MiniWaveSparkline severity={sev} />
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 px-2.5">
+                                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badgeCls}`}>
+                                        {statusLabel}
+                                      </span>
+                                    </td>
+                                    <td className="py-2.5 px-2.5 text-right space-x-2">
+                                      <button
+                                        type="button"
+                                        title="Edit Station"
+                                        onClick={() => {
+                                          setRiverFormMode('station');
+                                          setNewStationName(s.name);
+                                          setNewStationCode(`S${s.id}`);
+                                          setNewStationDistrict(linkedZone?.district || '');
+                                          setNewStationZone(linkedZone?.gn_zone || '');
+                                        }}
+                                        className="text-blue-600 hover:text-blue-800 cursor-pointer"
+                                      >
+                                        <i className="fas fa-pen text-xs" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Delete Station"
+                                        onClick={() =>
+                                          setNotice({
+                                            text: `Station "${s.name}" cannot be deleted from UI while linked to historical telemetry.`,
+                                            ok: false,
+                                          })
+                                        }
+                                        className="text-red-500 hover:text-red-700 cursor-pointer"
+                                      >
+                                        <i className="fas fa-trash text-xs" />
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Right Column: Add New Station / Add New River Form */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-extrabold text-[#0F294A] flex items-center gap-2">
+                          <i
+                            className={`fas ${
+                              riverFormMode === 'station' ? 'fa-location-dot' : 'fa-water'
+                            } text-blue-600`}
+                          />
+                          <span>{riverFormMode === 'station' ? 'Add New Station' : 'Add New River'}</span>
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setRiverFormMode((m) => (m === 'station' ? 'river' : 'station'))}
+                          className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          {riverFormMode === 'station' ? 'Switch to River' : 'Switch to Station'}
+                        </button>
+                      </div>
+
+                      {riverFormMode === 'station' ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            setNotice({
+                              text: `Station form validated for "${newStationName}" (${newStationCode}) on ${activeRiver.name}. Add backend station-create endpoint to persist to Firestore.`,
+                              ok: true,
+                            });
+                          }}
+                          className="space-y-3"
+                        >
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">River</label>
+                            <select
+                              value={activeRiver.key}
+                              onChange={(e) => setSelectedRiverKey(e.target.value)}
+                              className={inputCls}
+                            >
+                              {rivers.map((r) => (
+                                <option key={r.key} value={r.key}>
+                                  {r.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">Station Name</label>
+                            <input
+                              value={newStationName}
+                              onChange={(e) => setNewStationName(e.target.value)}
+                              placeholder="e.g., Hanwella"
+                              required
+                              className={inputCls}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Station Code <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              value={newStationCode}
+                              onChange={(e) => setNewStationCode(e.target.value)}
+                              placeholder="e.g., S8"
+                              required
+                              className={`${inputCls} font-mono`}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              District <span className="text-red-500">*</span>
+                            </label>
+                            <select
+                              value={newStationDistrict}
+                              onChange={(e) => {
+                                setNewStationDistrict(e.target.value);
+                                setNewStationZone('');
+                              }}
+                              required
+                              className={inputCls}
+                            >
+                              <option value="">Select District</option>
+                              {districts.map((d) => (
+                                <option key={d} value={d}>
+                                  {d}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              GN Zone <span className="text-red-500">*</span>
+                            </label>
+                            <select
+                              value={newStationZone}
+                              onChange={(e) => setNewStationZone(e.target.value)}
+                              required
+                              className={inputCls}
+                            >
+                              <option value="">Select GN Zone</option>
+                              {zonesForDistrict.map((z) => (
+                                <option key={z} value={z}>
+                                  {z}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewStationName('');
+                                setNewStationCode('');
+                                setNewStationDistrict('');
+                                setNewStationZone('');
+                              }}
+                              className="py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              className="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white cursor-pointer shadow-xs inline-flex items-center justify-center gap-1.5"
+                            >
+                              <i className="fas fa-plus text-[10px]" />
+                              <span>Add Station</span>
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            setNotice(null);
+                            try {
+                              await api.adminCreateRiver({
+                                key: rvKey,
+                                name: rvName,
+                                name_si: rvNameSi,
+                                name_ta: rvNameTa,
+                                latitude: parseFloat(rvLat) || 6.9481,
+                                longitude: parseFloat(rvLon) || 79.96,
+                              });
+                              setNotice({ text: `River "${rvName}" added to Firestore rivers collection.`, ok: true });
+                              setRvKey('');
+                              setRvName('');
+                              setRvNameSi('');
+                              setRvNameTa('');
+                              await refreshAdminData();
+                            } catch {
+                              setNotice({ text: 'Failed to create river.', ok: false });
+                            }
+                          }}
+                          className="space-y-3"
+                        >
+                          <input
+                            value={rvKey}
+                            onChange={(e) => setRvKey(e.target.value)}
+                            placeholder="River Key (e.g. mahaweli)"
+                            required
+                            className={`${inputCls} font-mono`}
+                          />
+                          <input
+                            value={rvName}
+                            onChange={(e) => setRvName(e.target.value)}
+                            placeholder="English Name (e.g. Mahaweli River)"
+                            required
+                            className={inputCls}
+                          />
+                          <input
+                            value={rvNameSi}
+                            onChange={(e) => setRvNameSi(e.target.value)}
+                            placeholder="Sinhala Name (optional)"
+                            className={inputCls}
+                          />
+                          <input
+                            value={rvNameTa}
+                            onChange={(e) => setRvNameTa(e.target.value)}
+                            placeholder="Tamil Name (optional)"
+                            className={inputCls}
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              value={rvLat}
+                              onChange={(e) => setRvLat(e.target.value)}
+                              placeholder="Latitude"
+                              required
+                              className={`${inputCls} font-mono`}
+                            />
+                            <input
+                              value={rvLon}
+                              onChange={(e) => setRvLon(e.target.value)}
+                              placeholder="Longitude"
+                              required
+                              className={`${inputCls} font-mono`}
+                            />
+                          </div>
+                          <button className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase cursor-pointer shadow-xs transition">
+                            Add River
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Sub-tab 2: All Stations View */}
+                {riversSubTab === 'stations' && (() => {
+                  const pageSize = 8;
+                  const q = stationsListSearch.trim().toLowerCase();
+                  const filteredAllStations = stations.filter((s) => {
+                    if (!q) return true;
+                    return (
+                      s.name.toLowerCase().includes(q) ||
+                      `s${s.id}`.includes(q) ||
+                      (s.river_key || 'kelani').toLowerCase().includes(q)
+                    );
+                  });
+                  const totalPages = Math.max(1, Math.ceil(filteredAllStations.length / pageSize));
+                  const safePage = Math.min(stationsPage, totalPages);
+                  const pagedStations = filteredAllStations.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+                  return (
+                    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h3 className="text-sm font-extrabold text-[#0F294A]">
+                          All Stations ({filteredAllStations.length})
+                        </h3>
+                        <div className="relative w-full sm:w-64">
+                          <i className="fas fa-search text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            value={stationsListSearch}
+                            onChange={(e) => {
+                              setStationsListSearch(e.target.value);
+                              setStationsPage(1);
+                            }}
+                            placeholder="Search station, code, or river..."
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse min-w-[740px]">
+                          <thead>
+                            <tr className="border-b border-slate-200 text-slate-500 text-[11px] font-semibold">
+                              <th className="py-2.5 px-3">Code</th>
+                              <th className="py-2.5 px-3">Station Name</th>
+                              <th className="py-2.5 px-3">River</th>
+                              <th className="py-2.5 px-3">Water Level</th>
+                              <th className="py-2.5 px-3">Thresholds (Minor / Major / Critical)</th>
+                              <th className="py-2.5 px-3">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {pagedStations.map((s) => {
+                              const sev = getStationSeverity(s);
+                              const badgeCls =
+                                sev === 'critical'
+                                  ? 'bg-red-100 text-red-700'
+                                  : sev === 'warning'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-700';
+                              return (
+                                <tr key={s.id} className="hover:bg-slate-50">
+                                  <td className="py-2.5 px-3 font-mono text-slate-600">S{s.id}</td>
+                                  <td className="py-2.5 px-3 font-bold text-[#0F294A]">{s.name}</td>
+                                  <td className="py-2.5 px-3 capitalize text-blue-700 font-semibold">
+                                    {s.river_key || 'kelani'}
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono font-bold text-[#0F294A]">
+                                    {parseFloat(s.current_water_level || '0').toFixed(2)} m
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono text-slate-600">
+                                    {s.minor_flood_m}m / {s.major_flood_m}m / {s.critical_flood_m}m
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badgeCls}`}>
+                                      {s.alert_status || 'NORMAL'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <PaginationBar
+                        page={safePage}
+                        totalItems={filteredAllStations.length}
+                        pageSize={pageSize}
+                        onPageChange={setStationsPage}
+                      />
+                    </div>
+                  );
+                })()}
+
+                {/* Sub-tab 3: GN Zones View (Table + Interactive Google Map) */}
+                {riversSubTab === 'zones' && (() => {
+                  const pageSize = 10;
+                  const q = zonesSearch.trim().toLowerCase();
+                  const localAuthorities = Array.from(
+                    new Set(
+                      locations
+                        .filter(
+                          (z) =>
+                            (!zonesDistrictFilter || z.district === zonesDistrictFilter) &&
+                            (zonesRiverFilter === 'all' ||
+                              (z.river_key || 'kelani').toLowerCase() === zonesRiverFilter.toLowerCase()),
+                        )
+                        .map((z) => z.local_authority),
+                    ),
+                  ).sort();
+
+                  const filteredZones = locations.filter((z) => {
+                    const rk = (z.river_key || 'kelani').toLowerCase();
+                    if (zonesRiverFilter !== 'all' && rk !== zonesRiverFilter.toLowerCase()) return false;
+                    if (zonesDistrictFilter && z.district !== zonesDistrictFilter) return false;
+                    if (zonesAuthorityFilter && z.local_authority !== zonesAuthorityFilter) return false;
+                    if (!q) return true;
+                    return (
+                      z.gn_zone.toLowerCase().includes(q) ||
+                      z.local_authority.toLowerCase().includes(q) ||
+                      z.district.toLowerCase().includes(q) ||
+                      rk.includes(q)
+                    );
+                  });
+
+                  const totalPages = Math.max(1, Math.ceil(filteredZones.length / pageSize));
+                  const safePage = Math.min(zonesPage, totalPages);
+                  const pagedZones = filteredZones.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+                  const exportZonesCsv = () => {
+                    const headers = ['GN Zone', 'Local Authority', 'District', 'Linked Station', 'River'];
+                    const rows = filteredZones.map((z) => {
+                      const st = stations.find((s) => s.id === z.station_id);
+                      return [
+                        `"${z.gn_zone.replace(/"/g, '""')}"`,
+                        `"${z.local_authority.replace(/"/g, '""')}"`,
+                        `"${z.district.replace(/"/g, '""')}"`,
+                        `"${st ? st.name : z.station_id ? `S${z.station_id}` : ''}"`,
+                        z.river_key || 'kelani',
+                      ].join(',');
+                    });
+                    const csv = [headers.join(','), ...rows].join('\n');
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `floodmind-gn-zones.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  };
+
+                  return (
+                    <div className="grid grid-cols-1 xl:grid-cols-[1.1fr_1fr] gap-4 items-start">
+                      {/* Left Side: GN Zone Table */}
+                      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5 min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <h3 className="text-base font-extrabold text-[#0F294A]">
+                            GN Zones ({filteredZones.length})
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNotice({
+                                  text: 'New GN Zone creation requires a backend GN Zone create endpoint in Firestore.',
+                                  ok: true,
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                            >
+                              <i className="fas fa-plus text-[10px]" />
+                              <span>Add GN Zone</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNotice({
+                                  text: 'Bulk GN Zone GeoJSON/CSV import can be wired to Firestore migration script.',
+                                  ok: true,
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <i className="fas fa-file-import text-slate-400" />
+                              <span>Import</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={exportZonesCsv}
+                              className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <i className="fas fa-download text-slate-400" />
+                              <span>Export</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Search + District & Local Authority Filters */}
+                        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
+                          <div className="relative">
+                            <i className="fas fa-search text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              value={zonesSearch}
+                              onChange={(e) => {
+                                setZonesSearch(e.target.value);
+                                setZonesPage(1);
+                              }}
+                              placeholder="Search GN zone, authority, district..."
+                              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
+                            />
+                          </div>
+
+                          <select
+                            value={zonesDistrictFilter}
+                            onChange={(e) => {
+                              setZonesDistrictFilter(e.target.value);
+                              setZonesAuthorityFilter('');
+                              setZonesPage(1);
+                              setSelectedGnZone(null);
+                            }}
+                            className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-[#0F294A] focus:outline-none focus:border-blue-500"
+                          >
+                            <option value="">All Districts</option>
+                            {districts.map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            value={zonesAuthorityFilter}
+                            onChange={(e) => {
+                              setZonesAuthorityFilter(e.target.value);
+                              setZonesPage(1);
+                              setSelectedGnZone(null);
+                            }}
+                            className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-[#0F294A] focus:outline-none focus:border-blue-500 max-w-[180px]"
+                          >
+                            <option value="">All Authorities</option>
+                            {localAuthorities.map((la) => (
+                              <option key={la} value={la}>
+                                {la}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs border-collapse min-w-[600px]">
+                            <thead>
+                              <tr className="border-b border-slate-200 text-slate-500 text-[11px] font-semibold">
+                                <th className="py-2.5 px-2.5">GN Zone</th>
+                                <th className="py-2.5 px-2.5">Local Authority</th>
+                                <th className="py-2.5 px-2.5">District</th>
+                                <th className="py-2.5 px-2.5">Linked Station</th>
+                                <th className="py-2.5 px-2.5">River</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {pagedZones.length === 0 ? (
+                                <tr>
+                                  <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
+                                    No GN Zones match your filters.
+                                  </td>
+                                </tr>
+                              ) : (
+                                pagedZones.map((z, idx) => {
+                                  const linkedStation = stations.find((s) => s.id === z.station_id);
+                                  const isSelected =
+                                    selectedGnZone?.gn_zone === z.gn_zone &&
+                                    selectedGnZone?.district === z.district &&
+                                    selectedGnZone?.local_authority === z.local_authority;
+                                  return (
+                                    <tr
+                                      key={`${z.district}-${z.gn_zone}-${idx}`}
+                                      onClick={() => setSelectedGnZone(z)}
+                                      className={`cursor-pointer transition ${
+                                        isSelected ? 'bg-blue-50/90' : 'hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <td className="py-2.5 px-2.5 font-bold text-[#0F294A]">{z.gn_zone}</td>
+                                      <td className="py-2.5 px-2.5 text-slate-600">{z.local_authority}</td>
+                                      <td className="py-2.5 px-2.5 text-slate-700 font-medium">{z.district}</td>
+                                      <td className="py-2.5 px-2.5 text-blue-600 font-semibold">
+                                        {linkedStation ? linkedStation.name : z.station_id ? `S${z.station_id}` : '--'}
+                                      </td>
+                                      <td className="py-2.5 px-2.5 capitalize text-slate-700 font-medium">
+                                        {z.river_key || 'kelani'}
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <PaginationBar
+                          page={safePage}
+                          totalItems={filteredZones.length}
+                          pageSize={pageSize}
+                          onPageChange={setZonesPage}
+                        />
+                      </div>
+
+                      {/* Right Side: Interactive Google Map with GN Zone Boundaries */}
+                      <GNZoneMap
+                        rivers={rivers}
+                        stations={stations}
+                        zones={filteredZones}
+                        selectedZone={selectedGnZone}
+                        onSelectZone={(z) => setSelectedGnZone(z)}
+                        riverFilter={zonesRiverFilter}
+                        onRiverFilterChange={(rk) => {
+                          setZonesRiverFilter(rk);
+                          setZonesPage(1);
+                          setSelectedGnZone(null);
+                        }}
+                        districtFilter={zonesDistrictFilter}
+                        onDistrictFilterChange={(d) => {
+                          setZonesDistrictFilter(d);
+                          setZonesAuthorityFilter('');
+                          setZonesPage(1);
+                          setSelectedGnZone(null);
+                        }}
+                        districts={districts}
+                      />
+                    </div>
+                  );
+                })()}
+
+                {/* Sub-tab 4: Districts Summary View */}
+                {riversSubTab === 'districts' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {districts.map((d) => {
+                      const dZones = locations.filter((l) => l.district === d);
+                      const dStationIds = new Set(dZones.map((l) => l.station_id).filter(Boolean));
+                      const dRivers = Array.from(new Set(dZones.map((l) => l.river_key || 'kelani')));
+                      return (
+                        <div key={d} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-2">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-black text-[#0F294A]">{d}</h4>
+                            <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-semibold">
+                              {dZones.length} GN Zones
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-600">
+                            Linked Stations: <strong className="text-[#0F294A]">{dStationIds.size}</strong>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {dRivers.map((rk) => (
+                              <span
+                                key={rk}
+                                className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold capitalize"
+                              >
+                                {rk}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Module 4: Subscriber Directory */}
+          {tab === 'subscribers' && (
+            <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
+              <form
+                onSubmit={saveSubscriber}
+                className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3"
+              >
+                <div className="flex justify-between items-center">
+                  <h3 className="text-sm font-bold text-[#0F294A]">
+                    {editingPhone ? `Edit Subscriber (${editingPhone})` : 'Add New Subscriber'}
+                  </h3>
+                  {editingPhone && (
+                    <button
+                      type="button"
+                      onClick={resetSubForm}
+                      className="text-[11px] text-slate-500 hover:text-slate-900 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+                <input
+                  value={formPhone}
+                  onChange={(e) => setFormPhone(e.target.value)}
+                  disabled={Boolean(editingPhone)}
+                  placeholder="Phone (947XXXXXXXX)"
+                  required
+                  className={`${inputCls} font-mono disabled:opacity-50`}
+                />
+                <input
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder="Full Name"
+                  required
+                  className={inputCls}
+                />
+                <input
+                  value={formEmail}
+                  onChange={(e) => setFormEmail(e.target.value)}
+                  type="email"
+                  placeholder="Email Address"
+                  required
+                  className={inputCls}
+                />
+                <input
+                  value={formAddress}
+                  onChange={(e) => setFormAddress(e.target.value)}
+                  placeholder="Postal Address"
+                  required
+                  className={inputCls}
+                />
+                <div className="space-y-2 pt-1">
+                  <ZoneSelects locations={locations} value={formZone} onChange={setFormZone} selectClass={inputCls} required />
+                </div>
+                <input
+                  value={formPassword}
+                  onChange={(e) => setFormPassword(e.target.value)}
+                  type="password"
+                  placeholder={editingPhone ? 'New Password (optional)' : 'Password'}
+                  required={!editingPhone}
+                  className={inputCls}
+                />
+                <button className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase cursor-pointer shadow-xs transition">
+                  {editingPhone ? 'Update Subscriber' : 'Create Subscriber'}
+                </button>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 overflow-x-auto">
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search by name, phone, email, or GN zone..."
+                  className={inputCls}
+                />
+
+                {/* Mobile stacked subscriber cards */}
+                <div className="md:hidden space-y-3">
                   {filteredSubs.map((u) => (
-                    <tr key={u.phone_number} className="hover:bg-slate-800/30">
-                      <td className="py-2.5 px-3 text-cyan-300">+{u.phone_number}</td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-sans font-semibold text-white">{u.full_name}</div>
-                        <div className="text-[11px] text-slate-400">{u.email}</div>
-                      </td>
-                      <td className="py-2.5 px-3 text-[11px] text-slate-300">
+                    <div key={u.phone_number} className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#0F294A] break-words">{u.full_name}</div>
+                          <div className="font-mono text-blue-700">+{u.phone_number}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(u)}
+                            className="px-3 min-h-[44px] rounded-lg bg-white border border-slate-200 text-blue-600 font-semibold cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeSubscriber(u.phone_number)}
+                            className="px-3 min-h-[44px] rounded-lg bg-red-50 border border-red-200 text-red-600 font-semibold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                      <div className="text-slate-600 break-all">{u.email}</div>
+                      <div className="text-slate-700 break-words">
                         {u.district} &bull; {u.gn_zone}
-                      </td>
-                      <td className="py-2.5 px-3 text-right space-x-2">
-                        <button type="button" onClick={() => startEdit(u)} className="text-cyan-400 hover:underline cursor-pointer">
-                          Edit
-                        </button>
-                        <button type="button" onClick={() => removeSubscriber(u.phone_number)} className="text-rose-400 hover:underline cursor-pointer">
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+                </div>
 
-        {/* Tab 3: Email Broadcast */}
-        {tab === 'broadcast' && (
-          <form onSubmit={sendBroadcast} className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 max-w-2xl space-y-4">
-            <h3 className="text-sm font-bold text-white">Dispatch Emergency Email Advisory</h3>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Target District</label>
-              <select value={bcDistrict} onChange={(e) => setBcDistrict(e.target.value)} className={inputCls}>
-                <option value="">All Registered Subscribers ({subscribers.length})</option>
-                {districts.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
+                {/* Desktop subscriber table */}
+                <table className="hidden md:table w-full text-left text-xs font-mono border-collapse min-w-[640px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 text-[10px] uppercase">
+                      <th className="py-2.5 px-3">Phone</th>
+                      <th className="py-2.5 px-3">Name &amp; Email</th>
+                      <th className="py-2.5 px-3">Target Zone</th>
+                      <th className="py-2.5 px-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredSubs.map((u) => (
+                      <tr key={u.phone_number} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 text-blue-700 font-semibold">+{u.phone_number}</td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-sans font-semibold text-[#0F294A]">{u.full_name}</div>
+                          <div className="text-[11px] text-slate-500">{u.email}</div>
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px] text-slate-700">
+                          {u.district} &bull; {u.gn_zone}
+                        </td>
+                        <td className="py-2.5 px-3 text-right space-x-3">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(u)}
+                            className="text-blue-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeSubscriber(u.phone_number)}
+                            className="text-red-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Subject</label>
-              <input value={bcSubject} onChange={(e) => setBcSubject(e.target.value)} required className={inputCls} />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Advisory Message Body</label>
-              <textarea
-                value={bcBody}
-                onChange={(e) => setBcBody(e.target.value)}
-                rows={6}
-                required
-                placeholder="Enter official flood warning details and evacuation instructions..."
-                className={inputCls}
-              />
-            </div>
-            <button
-              disabled={sending}
-              className="w-full sm:w-auto px-6 min-h-[44px] rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 text-white text-xs font-bold uppercase cursor-pointer disabled:opacity-60"
+          )}
+
+          {/* Module 5: Emergency Email Broadcast */}
+          {tab === 'broadcast' && (
+            <form
+              onSubmit={sendBroadcast}
+              className="bg-white border border-slate-200 rounded-2xl p-6 max-w-2xl shadow-xs space-y-4"
             >
-              {sending ? 'Dispatching...' : 'Send Broadcast Alert'}
-            </button>
-          </form>
-        )}
-        {/* Translation Feedback Review Queue */}
-        <TranslationFeedbackAdmin />
-      </main>
+              <h3 className="text-base font-bold text-[#0F294A] flex items-center gap-2">
+                <i className="fas fa-envelope text-blue-600" />
+                <span>Dispatch Emergency Email Advisory</span>
+              </h3>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Target District</label>
+                <select value={bcDistrict} onChange={(e) => setBcDistrict(e.target.value)} className={inputCls}>
+                  <option value="">All Registered Subscribers ({subscribers.length})</option>
+                  {districts.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Subject</label>
+                <input value={bcSubject} onChange={(e) => setBcSubject(e.target.value)} required className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Advisory Message Body</label>
+                <textarea
+                  value={bcBody}
+                  onChange={(e) => setBcBody(e.target.value)}
+                  rows={6}
+                  required
+                  placeholder="Enter official flood warning details and evacuation instructions..."
+                  className={inputCls}
+                />
+              </div>
+              <button
+                disabled={sending}
+                className="w-full sm:w-auto px-6 min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase cursor-pointer disabled:opacity-60 shadow-xs transition"
+              >
+                {sending ? 'Dispatching...' : 'Send Broadcast Alert'}
+              </button>
+            </form>
+          )}
 
-      <Footer variant="dark" />
+          {/* Module 6: Translation Reports */}
+          {tab === 'translations' && <TranslationFeedbackAdmin />}
+        </main>
+
+        <Footer variant="light" />
+      </div>
     </div>
   );
 }

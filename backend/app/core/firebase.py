@@ -2,8 +2,12 @@
 
 import logging
 import os
+import threading
 from functools import lru_cache
 from typing import Any, Dict, Optional
+
+# Use the OS native DNS resolver for gRPC on Windows (avoids c-ares IPv4/IPv6 End-of-TCP-stream errors)
+os.environ.setdefault("GRPC_DNS_RESOLVER", "native")
 
 import firebase_admin
 from firebase_admin import auth as firebase_auth, credentials, firestore
@@ -12,26 +16,28 @@ from google.cloud.firestore_v1 import Client as FirestoreClient
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
+_init_lock = threading.Lock()
 
 
 def _initialize_firebase_app() -> firebase_admin.App:
     """Initialize Firebase Admin SDK once per process."""
-    if firebase_admin._apps:
-        return firebase_admin.get_app()
+    with _init_lock:
+        if firebase_admin._apps:
+            return firebase_admin.get_app()
 
-    settings = get_settings()
-    cred_path = settings.resolved_credentials_path
+        settings = get_settings()
+        cred_path = settings.resolved_credentials_path
 
-    options = {}
-    if settings.firebase_database_url:
-        options["databaseURL"] = settings.firebase_database_url
+        options = {}
+        if settings.firebase_database_url:
+            options["databaseURL"] = settings.firebase_database_url
 
-    if cred_path.exists():
-        cred = credentials.Certificate(str(cred_path))
-        return firebase_admin.initialize_app(cred, options or None)
+        if cred_path.exists():
+            cred = credentials.Certificate(str(cred_path))
+            return firebase_admin.initialize_app(cred, options or None)
 
-    # Fallback to Application Default Credentials (e.g. Cloud Run / GCP / GOOGLE_APPLICATION_CREDENTIALS)
-    return firebase_admin.initialize_app(options=options or None)
+        # Fallback to Application Default Credentials (e.g. Cloud Run / GCP / GOOGLE_APPLICATION_CREDENTIALS)
+        return firebase_admin.initialize_app(options=options or None)
 
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
