@@ -27,44 +27,59 @@ async function proxyRequest(
 
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
   const body = hasBody ? await req.arrayBuffer() : undefined;
+  const maxAttempts = req.method === 'GET' ? 2 : 1;
 
-  try {
-    const upstream = await fetch(targetUrl, {
-      method: req.method,
-      headers,
-      body,
-      redirect: 'manual',
-      cache: 'no-store',
-    });
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const upstream = await fetch(targetUrl, {
+        method: req.method,
+        headers,
+        body,
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(55000),
+      });
 
-    const respHeaders = new Headers();
-    const contentType = upstream.headers.get('content-type');
-    if (contentType) respHeaders.set('content-type', contentType);
-
-    const getSetCookie = (upstream.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie;
-    if (typeof getSetCookie === 'function') {
-      for (const sc of getSetCookie.call(upstream.headers)) {
-        respHeaders.append('set-cookie', sc);
+      if (req.method === 'GET' && (upstream.status === 502 || upstream.status === 503) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
       }
-    } else {
-      const sc = upstream.headers.get('set-cookie');
-      if (sc) respHeaders.set('set-cookie', sc);
-    }
 
-    const respBody = await upstream.arrayBuffer();
-    return new NextResponse(respBody, {
-      status: upstream.status,
-      headers: respHeaders,
-    });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: 'Backend unreachable',
-        detail: err instanceof Error ? err.message : String(err),
-      },
-      { status: 502 },
-    );
+      const respHeaders = new Headers();
+      const contentType = upstream.headers.get('content-type');
+      if (contentType) respHeaders.set('content-type', contentType);
+
+      const getSetCookie = (upstream.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie;
+      if (typeof getSetCookie === 'function') {
+        for (const sc of getSetCookie.call(upstream.headers)) {
+          respHeaders.append('set-cookie', sc);
+        }
+      } else {
+        const sc = upstream.headers.get('set-cookie');
+        if (sc) respHeaders.set('set-cookie', sc);
+      }
+
+      const respBody = await upstream.arrayBuffer();
+      return new NextResponse(respBody, {
+        status: upstream.status,
+        headers: respHeaders,
+      });
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+    }
   }
+
+  return NextResponse.json(
+    {
+      error: 'Backend unreachable',
+      detail: lastErr instanceof Error ? lastErr.message : String(lastErr),
+    },
+    { status: 502 },
+  );
 }
 
 export const GET = proxyRequest;

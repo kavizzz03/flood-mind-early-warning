@@ -146,12 +146,22 @@ function SplashContent() {
         forecast: 'pending',
       });
 
-      // Stage 2: Load live station data
+      // Stage 2: Load live station data (with retry for Render free-tier cold starts)
       try {
-        const [stationsRes] = await Promise.all([
-          api.stations(riverKey),
-          api.landing(riverKey).catch(() => null),
-        ]);
+        let stationsRes = null;
+        for (let retry = 0; retry < 3; retry++) {
+          try {
+            const [res] = await Promise.all([
+              api.stations(riverKey),
+              api.landing(riverKey).catch(() => null),
+            ]);
+            stationsRes = res;
+            break;
+          } catch (err) {
+            if (retry === 2 || !active) throw err;
+            await new Promise((r) => setTimeout(r, 3000));
+          }
+        }
         if (!active) return;
         setStationCount(Array.isArray(stationsRes) ? stationsRes.length : 0);
       } catch {
