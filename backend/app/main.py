@@ -2,6 +2,8 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+import os
+import urllib.request
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,17 +29,35 @@ async def _ml_scheduler_loop() -> None:
             await asyncio.sleep(30)
 
 
+async def _render_keepalive_loop() -> None:
+    """Keep Render Web Service awake by pinging RENDER_EXTERNAL_URL/api/health every 10 minutes."""
+    external_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if not external_url:
+        return
+    health_url = f"{external_url}/api/health"
+    while True:
+        try:
+            await asyncio.sleep(600)
+            await asyncio.to_thread(lambda: urllib.request.urlopen(health_url, timeout=15).read())
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    task = asyncio.create_task(_ml_scheduler_loop())
+    ml_task = asyncio.create_task(_ml_scheduler_loop())
+    keepalive_task = asyncio.create_task(_render_keepalive_loop())
     try:
         yield
     finally:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        for t in (ml_task, keepalive_task):
+            t.cancel()
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
