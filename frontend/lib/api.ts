@@ -79,7 +79,12 @@ export const api = {
   adminLogout: () => send<{ success: boolean }>('POST', 'admin/logout'),
   adminStats: () => get<AdminStats>('admin/stats'),
   adminGetScheduler: () => get<MLSchedulerStatus>('admin/ml-scheduler'),
-  adminUpdateScheduler: (payload: { enabled: boolean; interval_key: string; river_key: string }) =>
+  adminUpdateScheduler: (payload: {
+    enabled: boolean;
+    interval_key: string;
+    river_key: string;
+    include_landslide_sync?: boolean;
+  }) =>
     send<MLSchedulerStatus>('POST', 'admin/ml-scheduler', payload),
   adminSubscribers: () => get<Profile[]>('admin/subscribers'),
   adminAddSubscriber: (payload: Record<string, string>) =>
@@ -164,4 +169,125 @@ export const api = {
     id: string,
     payload: { status: 'pending' | 'approved' | 'rejected'; message_key?: string; suggested_text?: string }
   ) => send<TranslationFeedbackItem>('PATCH', `admin/translation-feedback/${encodeURIComponent(id)}`, payload),
+  adminListLandslides: (params: {
+    page?: number;
+    page_size?: number;
+    search?: string;
+    district?: string;
+    level?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.page_size) qs.set('page_size', String(params.page_size));
+    if (params.search) qs.set('search', params.search);
+    if (params.district) qs.set('district', params.district);
+    if (params.level) qs.set('level', params.level);
+    return get<{
+      items: Array<{
+        doc_id: string;
+        title: string;
+        published_date: string;
+        published_time: string;
+        published_iso: string;
+        pdf_filename?: string;
+        pdf_url?: string;
+        is_active: boolean;
+        source_type?: string;
+        analyzed_at?: string;
+        notes?: string;
+        metadata?: {
+          message_id?: string | null;
+          update?: string | null;
+          validity_period_raw?: string | null;
+          special_attention_areas?: string | null;
+        };
+        summary?: {
+          total_affected_districts: number;
+          total_affected_dsds: number;
+          level_3_red_count: number;
+          level_2_amber_count: number;
+          level_1_yellow_count: number;
+        };
+        districts?: Array<{
+          district: string;
+          level_1_yellow: Array<{ dsd: string; marker?: string; change_code?: string }>;
+          level_2_amber: Array<{ dsd: string; marker?: string; change_code?: string }>;
+          level_3_red: Array<{ dsd: string; marker?: string; change_code?: string }>;
+        }>;
+      }>;
+      total: number;
+      page: number;
+      page_size: number;
+      total_pages: number;
+      available_districts: string[];
+      summary: {
+        total_reports: number;
+        active_reports: number;
+        latest_red: number;
+        latest_amber: number;
+        latest_yellow: number;
+        latest_published?: string | null;
+      };
+    }>(`admin/landslides?${qs.toString()}`);
+  },
+  adminSyncLandslides: (limit = 5, only_new = true) =>
+    send<{
+      success: boolean;
+      checked: number;
+      newly_saved: number;
+      skipped_existing: number;
+      deleted_pdfs: number;
+      errors: string[];
+      synced_at: string;
+    }>('POST', 'admin/landslides/sync', { limit, only_new }),
+  adminCreateLandslide: (payload: Record<string, unknown>) =>
+    send<{ success: boolean; item: unknown }>('POST', 'admin/landslides', payload),
+  adminUpdateLandslide: (docId: string, payload: Record<string, unknown>) =>
+    send<{ success: boolean; item: unknown }>('PUT', `admin/landslides/${encodeURIComponent(docId)}`, payload),
+  adminDeleteLandslide: (docId: string) =>
+    send<{ success: boolean; message: string }>('DELETE', `admin/landslides/${encodeURIComponent(docId)}`),
+  publicLandslides: (page = 1, page_size = 15) =>
+    get<{
+      items: Array<{
+        doc_id: string;
+        title: string;
+        published_date: string;
+        published_time: string;
+        published_iso: string;
+        pdf_url?: string;
+        is_active: boolean;
+        source_type?: string;
+        analyzed_at?: string;
+        notes?: string;
+        metadata?: {
+          message_id?: string | null;
+          update?: string | null;
+          validity_period_raw?: string | null;
+          issuing_authority?: string | null;
+          special_attention_areas?: string | null;
+        };
+        summary?: {
+          total_affected_districts: number;
+          total_affected_dsds: number;
+          level_3_red_count: number;
+          level_2_amber_count: number;
+          level_1_yellow_count: number;
+        };
+        districts?: Array<{
+          district: string;
+          level_1_yellow: Array<{ dsd: string; marker?: string; change_code?: string }>;
+          level_2_amber: Array<{ dsd: string; marker?: string; change_code?: string }>;
+          level_3_red: Array<{ dsd: string; marker?: string; change_code?: string }>;
+        }>;
+      }>;
+      total: number;
+      summary: {
+        total_reports: number;
+        active_reports: number;
+        latest_red: number;
+        latest_amber: number;
+        latest_yellow: number;
+        latest_published?: string | null;
+      };
+    }>(`landslides?page=${page}&page_size=${page_size}`),
 };

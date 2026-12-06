@@ -21,11 +21,12 @@ import type {
 } from '@/lib/types';
 import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
 import TranslationFeedbackAdmin from '@/components/TranslationFeedbackAdmin';
+import LandslideAdminPanel from '@/components/LandslideAdminPanel';
 import GNZoneMap from '@/components/GNZoneMap';
 import { FloodMindMark } from '@/components/FloodMindLogo';
 import Footer from '@/components/Footer';
 
-type AdminTab = 'overview' | 'ml' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
+type AdminTab = 'overview' | 'ml' | 'landslides' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
 type Severity = 'normal' | 'warning' | 'critical';
 
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
@@ -200,10 +201,12 @@ export default function AdminPortalPage() {
 
   // ML Runner & Scheduler form state
   const [mlRunRiver, setMlRunRiver] = useState('all');
+  const [mlRunLandslide, setMlRunLandslide] = useState(true);
   const [mlRunning, setMlRunning] = useState(false);
   const [schedEnabled, setSchedEnabled] = useState(false);
   const [schedInterval, setSchedInterval] = useState('6h');
   const [schedRiver, setSchedRiver] = useState('all');
+  const [schedLandslide, setSchedLandslide] = useState(true);
   const [schedSaving, setSchedSaving] = useState(false);
   const [accRiverFilter, setAccRiverFilter] = useState('all');
   const [chartRiverFilter, setChartRiverFilter] = useState('kelani');
@@ -317,6 +320,7 @@ export default function AdminPortalPage() {
       setSchedEnabled(sched.enabled);
       setSchedInterval(sched.interval_key);
       setSchedRiver(sched.river_key || 'all');
+      setSchedLandslide(sched.include_landslide_sync ?? true);
       setAccuracyReport(acc);
       setMailStatus(mStatus);
       setMailRecipients(mRecs);
@@ -843,6 +847,7 @@ export default function AdminPortalPage() {
       items: [
         { key: 'overview', label: 'Station Telemetry', icon: 'fa-tower-broadcast', badge: stats?.active_alerts },
         { key: 'ml', label: 'ML Forecast & Scheduler', icon: 'fa-robot' },
+        { key: 'landslides', label: 'Landslide Alerts', icon: 'fa-mountain' },
       ],
     },
     {
@@ -1605,11 +1610,12 @@ export default function AdminPortalPage() {
                   enabled: enabledVal,
                   interval_key: schedInterval,
                   river_key: schedRiver,
+                  include_landslide_sync: schedLandslide,
                 });
                 setScheduler(updated);
                 setSchedEnabled(updated.enabled);
                 setNotice({
-                  text: `Scheduler saved: ${updated.enabled ? 'ENABLED' : 'PAUSED'} (${updated.interval_label}, ${updated.river_key.toUpperCase()}) in ${updated.timezone}.`,
+                  text: `Scheduler saved: ${updated.enabled ? 'ENABLED' : 'PAUSED'} (${updated.interval_label}, ${updated.river_key.toUpperCase()}${updated.include_landslide_sync ? ' + DMC Landslide Auto-Sync' : ''}) in ${updated.timezone}.`,
                   ok: true,
                 });
               } catch {
@@ -1726,12 +1732,28 @@ export default function AdminPortalPage() {
                         <label className="block text-xs font-semibold text-slate-600 mb-1.5">River Scope</label>
                         <select value={mlRunRiver} onChange={(e) => setMlRunRiver(e.target.value)} className={inputCls}>
                           <option value="all">All Rivers (Kelani, Kalu, Nilwala &amp; Mahaweli)</option>
+                          <option value="all_with_landslide">All Rivers + DMC Landslide Auto-Sync</option>
                           <option value="kelani">Kelani River (7 Gauging Stations)</option>
                           <option value="kalu">Kalu Ganga (5 Gauging Stations)</option>
                           <option value="nilwala">Nilwala Ganga (4 Gauging Stations)</option>
                           <option value="mahaweli">Mahaweli Ganga (5 Gauging Stations)</option>
+                          <option value="landslide_only">DMC Landslide Auto-Script Only</option>
                         </select>
                       </div>
+
+                      {mlRunRiver !== 'landslide_only' && mlRunRiver !== 'all_with_landslide' && (
+                        <label className="flex items-center gap-2.5 text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={mlRunLandslide}
+                            onChange={(e) => setMlRunLandslide(e.target.checked)}
+                            className="w-4 h-4 accent-amber-600 cursor-pointer"
+                          />
+                          <span>
+                            Also run <strong>DMC Landslide Auto-Script</strong> (new reports only, auto-delete PDFs)
+                          </span>
+                        </label>
+                      )}
 
                       <button
                         type="button"
@@ -1740,18 +1762,40 @@ export default function AdminPortalPage() {
                           setMlRunning(true);
                           setNotice(null);
                           try {
-                            const res = await api.runPredictions(mlRunRiver);
-                            if (res.success) {
-                              setNotice({
-                                text: `ML Forecast complete (${res.river_key.toUpperCase()}): ${res.predictions_generated} predictions generated across ${res.stations_processed} stations at ${res.generated_at} (${res.timezone}).`,
-                                ok: true,
-                              });
-                              await refreshAdminData();
-                            } else {
-                              setNotice({ text: 'ML forecast failed to generate predictions.', ok: false });
+                            const runLandslide =
+                              mlRunRiver === 'landslide_only' ||
+                              mlRunRiver === 'all_with_landslide' ||
+                              mlRunLandslide;
+                            const riverTarget =
+                              mlRunRiver === 'all_with_landslide' ? 'all' : mlRunRiver;
+
+                            let mlMsg = '';
+                            let lsMsg = '';
+                            let ok = true;
+
+                            if (mlRunRiver !== 'landslide_only') {
+                              const res = await api.runPredictions(riverTarget);
+                              if (res.success) {
+                                mlMsg = `ML Forecast (${res.river_key.toUpperCase()}): ${res.predictions_generated} predictions (${res.stations_processed} stations)`;
+                              } else {
+                                ok = false;
+                                mlMsg = 'ML forecast failed';
+                              }
                             }
+
+                            if (runLandslide) {
+                              const ls = await api.adminSyncLandslides(5, true);
+                              lsMsg = `Landslide DMC Sync: ${ls.newly_saved} new saved, ${ls.skipped_existing} skipped, ${ls.deleted_pdfs} PDFs deleted`;
+                              if (!ls.success && mlRunRiver === 'landslide_only') ok = false;
+                            }
+
+                            setNotice({
+                              text: [mlMsg, lsMsg].filter(Boolean).join(' • '),
+                              ok,
+                            });
+                            await refreshAdminData();
                           } catch {
-                            setNotice({ text: 'Error triggering ML forecast on Python backend.', ok: false });
+                            setNotice({ text: 'Error triggering ML / Landslide pipeline on Python backend.', ok: false });
                           } finally {
                             setMlRunning(false);
                           }
@@ -1759,7 +1803,13 @@ export default function AdminPortalPage() {
                         className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold tracking-wide text-white cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 shadow-xs transition"
                       >
                         <i className={`fas ${mlRunning ? 'fa-spinner fa-spin' : 'fa-play'}`} />
-                        <span>{mlRunning ? 'Running XGBoost Pipeline...' : 'Run 4-Day Forecast Now'}</span>
+                        <span>
+                          {mlRunning
+                            ? 'Running Pipeline...'
+                            : mlRunRiver === 'landslide_only'
+                              ? 'Run DMC Landslide Auto-Script Now'
+                              : 'Run 4-Day Forecast Now'}
+                        </span>
                       </button>
                     </div>
 
@@ -1852,6 +1902,18 @@ export default function AdminPortalPage() {
                         ))}
                       </div>
                     </div>
+
+                    <label className="flex items-center gap-2.5 text-xs text-slate-700 bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={schedLandslide}
+                        onChange={(e) => setSchedLandslide(e.target.checked)}
+                        className="w-4 h-4 accent-amber-600 cursor-pointer"
+                      />
+                      <span>
+                        Also run <strong>DMC Landslide Auto-Script</strong> on every scheduled run (fetches new reports only, no duplicates, auto-deletes PDFs)
+                      </span>
+                    </label>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 p-3 rounded-xl">
                       <div className="flex items-center gap-2.5">
@@ -3937,7 +3999,10 @@ export default function AdminPortalPage() {
             </div>
           )}
 
-          {/* Module 6: Translation Reports */}
+          {/* Module 6: Landslide Early Warning Management */}
+          {tab === 'landslides' && <LandslideAdminPanel onNotice={setNotice} />}
+
+          {/* Module 7: Translation Reports */}
           {tab === 'translations' && <TranslationFeedbackAdmin />}
         </main>
 

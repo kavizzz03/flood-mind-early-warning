@@ -536,6 +536,7 @@ def admin_update_ml_scheduler(
             enabled=body.enabled,
             interval_key=body.interval_key,
             river_key=body.river_key,
+            include_landslide_sync=body.include_landslide_sync,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1004,3 +1005,94 @@ def admin_update_translation_feedback(
     if not updated:
         raise HTTPException(status_code=404, detail="Feedback entry not found")
     return updated
+
+
+# ==============================================================================
+# Landslide Early Warning (DMC / NBRO Sync, Dedup, PDF Cleanup & Admin CRUD)
+# ==============================================================================
+@router.get("/landslides")
+def get_public_landslides(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100),
+    district: str = Query(default=""),
+    level: str = Query(default=""),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Public paginated active landslide alerts."""
+    return repo.list_landslide_reports(
+        page=page,
+        page_size=page_size,
+        district=district,
+        level=level,
+        active_only=True,
+    )
+
+
+@router.get("/admin/landslides")
+def admin_list_landslides(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100),
+    search: str = Query(default=""),
+    district: str = Query(default=""),
+    level: str = Query(default=""),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Admin-protected paginated, searchable landslide reports for large-data handling."""
+    _require_admin(request, repo)
+    return repo.list_landslide_reports(
+        page=page,
+        page_size=page_size,
+        search=search,
+        district=district,
+        level=level,
+        active_only=False,
+    )
+
+
+@router.post("/admin/landslides/sync")
+def admin_sync_landslides(
+    request: Request,
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Scrape DMC reports, store only new ones in Firestore, and delete downloaded PDFs."""
+    _require_admin(request, repo)
+    limit = int(payload.get("limit") or 5)
+    only_new = bool(payload.get("only_new", True))
+    return repo.sync_landslide_reports(limit=limit, only_new=only_new)
+
+
+@router.post("/admin/landslides")
+def admin_create_landslide(
+    request: Request,
+    payload: Dict[str, Any] = Body(...),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Admin-protected manual landslide alert/marking creation."""
+    _require_admin(request, repo)
+    return {"success": True, "item": repo.upsert_landslide_report(None, payload)}
+
+
+@router.put("/admin/landslides/{doc_id}")
+def admin_update_landslide(
+    doc_id: str,
+    request: Request,
+    payload: Dict[str, Any] = Body(...),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Admin-protected update of an existing landslide report/marking."""
+    _require_admin(request, repo)
+    return {"success": True, "item": repo.upsert_landslide_report(doc_id, payload)}
+
+
+@router.delete("/admin/landslides/{doc_id}")
+def admin_delete_landslide(
+    doc_id: str,
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Admin-protected deletion of a landslide report."""
+    _require_admin(request, repo)
+    repo.delete_landslide_report(doc_id)
+    return {"success": True, "message": "Landslide report deleted."}

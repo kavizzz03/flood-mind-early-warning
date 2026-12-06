@@ -346,6 +346,64 @@ class FakeRepo:
     def delete_subscriber(self, phone: str) -> None:
         self.subscribers.pop(phone, None)
 
+    def list_landslide_reports(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        search: str = "",
+        district: str = "",
+        level: str = "",
+        active_only: bool = False,
+    ) -> Dict[str, Any]:
+        store = getattr(self, "_landslides", [])
+        filtered = [d for d in store if (not active_only or d.get("is_active", True))]
+        if search:
+            q = search.lower()
+            filtered = [d for d in filtered if q in str(d).lower()]
+        total = len(filtered)
+        start = (page - 1) * page_size
+        return {
+            "items": filtered[start : start + page_size],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": max(1, (total + page_size - 1) // page_size),
+            "available_districts": ["Kandy", "Ratnapura"],
+            "summary": {
+                "total_reports": len(store),
+                "active_reports": sum(1 for d in store if d.get("is_active", True)),
+                "latest_red": 0,
+                "latest_amber": 1,
+                "latest_yellow": 2,
+                "latest_published": "2026-12-06 16:45",
+            },
+        }
+
+    def sync_landslide_reports(self, limit: int = 5, only_new: bool = True) -> Dict[str, Any]:
+        return {
+            "success": True,
+            "checked": limit,
+            "newly_saved": 1,
+            "skipped_existing": 2,
+            "deleted_pdfs": 1,
+            "saved_ids": ["sample_doc_1"],
+            "errors": [],
+            "synced_at": "2026-12-06 22:30:00",
+            "timezone": "Asia/Colombo",
+        }
+
+    def upsert_landslide_report(self, doc_id: Optional[str], payload: Dict[str, Any]) -> Dict[str, Any]:
+        if not hasattr(self, "_landslides"):
+            self._landslides = []
+        fid = doc_id or f"manual_{len(self._landslides) + 1}"
+        item = {"doc_id": fid, "is_active": True, **payload}
+        self._landslides = [x for x in self._landslides if x["doc_id"] != fid] + [item]
+        return item
+
+    def delete_landslide_report(self, doc_id: str) -> None:
+        if hasattr(self, "_landslides"):
+            self._landslides = [x for x in self._landslides if x["doc_id"] != doc_id]
+
     def get_admin(self, username: str) -> Optional[Dict[str, Any]]:
         return self.admins.get(username)
 
@@ -391,7 +449,9 @@ class FakeRepo:
             },
         )
 
-    def update_ml_scheduler(self, enabled: bool, interval_key: str, river_key: str) -> Dict[str, Any]:
+    def update_ml_scheduler(
+        self, enabled: bool, interval_key: str, river_key: str, include_landslide_sync: bool = True
+    ) -> Dict[str, Any]:
         from app.repositories.firestore_repo import SCHEDULER_INTERVALS
 
         if interval_key not in SCHEDULER_INTERVALS:
@@ -403,6 +463,7 @@ class FakeRepo:
             "interval_label": label,
             "interval_minutes": mins,
             "river_key": river_key,
+            "include_landslide_sync": include_landslide_sync,
             "timezone": "Asia/Colombo",
             "current_sl_time": "2026-12-03 09:45:00",
             "last_run_at": None,
@@ -780,3 +841,48 @@ def test_admin_and_alert_mail_systems(monkeypatch) -> None:
     assert auth_mail_res.status_code == 200
     assert auth_mail_res.json()["success"] is True
     assert auth_mail_res.json()["sent"] == 1
+
+
+def test_landslide_endpoints_pagination_crud_and_service() -> None:
+    from app.core.landslide_service import clean_update_text, landslide_doc_id, parse_dsd_cell
+
+    assert clean_update_text("2\nnd update") == "2nd update"
+    id1 = landslide_doc_id("https://www.dmc.gov.lk/images/dmcreports/Report_A.pdf", "Report_A.pdf")
+    id2 = landslide_doc_id("https://www.dmc.gov.lk/images/dmcreports/Report_A.pdf", "Report_A.pdf")
+    assert id1 == id2
+    parsed = parse_dsd_cell("Kandy Four Gravets, ↑Ududumbara and *Medadumbara")
+    assert [p["dsd"] for p in parsed] == ["Kandy Four Gravets", "Ududumbara", "Medadumbara"]
+    assert parsed[1]["change_code"] == "shifted_one_level_up"
+    assert parsed[2]["change_code"] == "newly_added"
+
+    client = _make_client()
+    assert client.get("/api/admin/landslides").status_code == 401
+    assert client.post("/api/admin/landslides/sync", json={}).status_code == 401
+
+    client.post("/api/admin/login", json={"username": "admin", "password": "admin123"})
+
+    sync_res = client.post("/api/admin/landslides/sync", json={"limit": 3, "only_new": True})
+    assert sync_res.status_code == 200
+    assert sync_res.json()["deleted_pdfs"] == 1
+
+    created = client.post(
+        "/api/admin/landslides",
+        json={"title": "Manual Test", "districts": [{"district": "Kandy", "level_1_yellow": [], "level_2_amber": [], "level_3_red": []}]},
+    )
+    assert created.status_code == 200
+    doc_id = created.json()["item"]["doc_id"]
+
+    listed = client.get("/api/admin/landslides?page=1&page_size=10&search=Manual")
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 1
+
+    updated = client.put(f"/api/admin/landslides/{doc_id}", json={"is_active": False})
+    assert updated.status_code == 200
+    assert updated.json()["item"]["is_active"] is False
+
+    pub = client.get("/api/landslides")
+    assert pub.status_code == 200
+    assert pub.json()["total"] == 0
+
+    deleted = client.delete(f"/api/admin/landslides/{doc_id}")
+    assert deleted.status_code == 200

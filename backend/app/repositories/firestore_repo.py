@@ -170,10 +170,15 @@ class FirestoreRepository:
 
         try:
             docs = [doc.to_dict() for doc in self.db.collection(name).stream(retry=None, timeout=8.0)]
+            if name == "landslide_reports" and not docs:
+                docs = self._load_local_landslides()
             _COLLECTION_CACHE[name] = (now_ts, docs)
             return docs
         except ResourceExhausted:
-            fallback = [dict(r) for r in _load_seed_fallback().get(name, [])]
+            if name == "landslide_reports":
+                fallback = self._load_local_landslides()
+            else:
+                fallback = [dict(r) for r in _load_seed_fallback().get(name, [])]
             _COLLECTION_CACHE[name] = (now_ts, fallback)
             return fallback
 
@@ -1181,6 +1186,7 @@ class FirestoreRepository:
             "interval_label": label,
             "interval_minutes": mins,
             "river_key": str(state.get("river_key") or "all").lower(),
+            "include_landslide_sync": bool(state.get("include_landslide_sync", True)),
             "timezone": "Asia/Colombo",
             "current_sl_time": now_sl,
             "last_run_at": state.get("last_run_at"),
@@ -1190,7 +1196,13 @@ class FirestoreRepository:
             "history": list(state.get("history") or []),
         }
 
-    def update_ml_scheduler(self, enabled: bool, interval_key: str, river_key: str) -> Dict[str, Any]:
+    def update_ml_scheduler(
+        self,
+        enabled: bool,
+        interval_key: str,
+        river_key: str,
+        include_landslide_sync: bool = True,
+    ) -> Dict[str, Any]:
         ikey = interval_key.strip().lower()
         if ikey not in SCHEDULER_INTERVALS:
             raise ValueError(f"Unsupported scheduler interval '{interval_key}'. Use one of: {', '.join(SCHEDULER_INTERVALS)}.")
@@ -1204,6 +1216,7 @@ class FirestoreRepository:
         state["enabled"] = bool(enabled)
         state["interval_key"] = ikey
         state["river_key"] = rkey
+        state["include_landslide_sync"] = bool(include_landslide_sync)
         state["next_run_at"] = (now + timedelta(minutes=mins)).strftime("%Y-%m-%d %H:%M:%S") if enabled else None
         self._save_scheduler_state(state)
         return self.get_ml_scheduler_status()
@@ -1216,7 +1229,13 @@ class FirestoreRepository:
         next_dt = _parse_dt(state.get("next_run_at"))
         now = _now_colombo()
         if next_dt is None or now >= next_dt:
-            return self.run_ml_forecast(river_key=str(state.get("river_key") or "all"), trigger="auto_scheduler")
+            res = self.run_ml_forecast(river_key=str(state.get("river_key") or "all"), trigger="auto_scheduler")
+            if state.get("include_landslide_sync", True):
+                try:
+                    res["landslide_sync"] = self.sync_landslide_reports(limit=3, only_new=True)
+                except Exception as exc:
+                    res["landslide_sync"] = {"success": False, "error": str(exc)}
+            return res
         return None
 
     def get_prediction_accuracy_report(self, river_key: Optional[str] = None) -> Dict[str, Any]:
@@ -1321,3 +1340,291 @@ class FirestoreRepository:
             "stations_evaluated": len(items),
             "stations": items,
         }
+
+    # ==========================================================================
+    # Landslide Early Warning (DMC / NBRO PDF Sync, Dedup, Cleanup & CRUD)
+    # ==========================================================================
+    def _local_landslides_path(self) -> Path:
+        return Path(__file__).resolve().parents[3] / "database" / "landslide_reports.json"
+
+    def _load_local_landslides(self) -> List[Dict[str, Any]]:
+        path = self._local_landslides_path()
+        if not path.exists():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _save_local_landslides(self, docs: List[Dict[str, Any]]) -> None:
+        path = self._local_landslides_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(docs, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    def _upsert_local_landslide(self, record: Dict[str, Any]) -> None:
+        docs = self._load_local_landslides()
+        did = str(record.get("doc_id") or "")
+        docs = [d for d in docs if str(d.get("doc_id") or "") != did]
+        docs.append(record)
+        self._save_local_landslides(docs)
+
+    def _delete_local_landslide(self, doc_id: str) -> None:
+        docs = [d for d in self._load_local_landslides() if str(d.get("doc_id") or "") != doc_id]
+        self._save_local_landslides(docs)
+
+    def sync_landslide_reports(self, limit: int = 5, only_new: bool = True) -> Dict[str, Any]:
+        """Scrape DMC landslide reports, store only new reports in Firestore + local mirror, and delete downloaded PDFs."""
+        import tempfile
+        from app.core.landslide_service import (
+            analyze_pdf,
+            download_report,
+            fetch_report_list,
+            landslide_doc_id,
+        )
+
+        entries = fetch_report_list()[: max(1, min(int(limit), 25))]
+        existing_docs = self._get_collection("landslide_reports")
+        existing_ids = {str(d.get("doc_id") or "") for d in existing_docs if d.get("doc_id")}
+        existing_urls = {str(d.get("pdf_url") or "").strip().lower() for d in existing_docs if d.get("pdf_url")}
+        existing_msg_ids = {
+            str((d.get("metadata") or {}).get("message_id") or "").strip().upper()
+            for d in existing_docs
+            if (d.get("metadata") or {}).get("message_id")
+        }
+
+        newly_saved = 0
+        skipped_existing = 0
+        deleted_pdfs = 0
+        saved_ids: List[str] = []
+        errors: List[str] = []
+
+        with tempfile.TemporaryDirectory(prefix="floodmind_dmc_") as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            for entry in entries:
+                doc_id = landslide_doc_id(entry.pdf_url, entry.filename)
+                url_low = entry.pdf_url.strip().lower()
+                if only_new and (doc_id in existing_ids or (url_low and url_low in existing_urls)):
+                    skipped_existing += 1
+                    continue
+
+                pdf_path: Optional[Path] = None
+                try:
+                    pdf_path = download_report(entry, tmp_path)
+                    analysis = analyze_pdf(pdf_path, source_entry=entry.to_dict())
+                    msg_id = str((analysis.get("metadata") or {}).get("message_id") or "").strip().upper()
+                    if only_new and msg_id and msg_id in existing_msg_ids:
+                        skipped_existing += 1
+                        continue
+
+                    analysis["doc_id"] = doc_id
+                    try:
+                        self.db.collection("landslide_reports").document(doc_id).set(analysis)
+                    except ResourceExhausted:
+                        pass
+                    self._upsert_local_landslide(analysis)
+                    existing_ids.add(doc_id)
+                    if url_low:
+                        existing_urls.add(url_low)
+                    if msg_id:
+                        existing_msg_ids.add(msg_id)
+                    newly_saved += 1
+                    saved_ids.append(doc_id)
+                except Exception as exc:
+                    errors.append(f"{entry.filename}: {exc}")
+                finally:
+                    # Always delete downloaded PDF after saving (or failed attempt)
+                    if pdf_path is not None and pdf_path.exists():
+                        pdf_path.unlink(missing_ok=True)
+                        deleted_pdfs += 1
+
+        if newly_saved > 0:
+            _invalidate_cache("landslide_reports")
+
+        return {
+            "success": len(errors) == 0 or newly_saved > 0,
+            "checked": len(entries),
+            "newly_saved": newly_saved,
+            "skipped_existing": skipped_existing,
+            "deleted_pdfs": deleted_pdfs,
+            "saved_ids": saved_ids,
+            "errors": errors,
+            "synced_at": _now_colombo().strftime("%Y-%m-%d %H:%M:%S"),
+            "timezone": "Asia/Colombo",
+        }
+
+    def list_landslide_reports(
+        self,
+        page: int = 1,
+        page_size: int = 10,
+        search: str = "",
+        district: str = "",
+        level: str = "",
+        active_only: bool = False,
+    ) -> Dict[str, Any]:
+        """Return paginated, searchable, filterable landslide reports for large-data handling."""
+        docs = [dict(d) for d in self._get_collection("landslide_reports")]
+        docs.sort(
+            key=lambda d: (
+                str(d.get("published_date") or ""),
+                str(d.get("published_time") or ""),
+                str(d.get("analyzed_at") or ""),
+            ),
+            reverse=True,
+        )
+
+        all_districts: set[str] = set()
+        for d in docs:
+            for dist in d.get("districts") or []:
+                if dist.get("district"):
+                    all_districts.add(str(dist["district"]))
+
+        q = search.strip().lower()
+        dist_filter = district.strip().lower()
+        lvl_filter = level.strip().lower()
+
+        filtered: List[Dict[str, Any]] = []
+        for d in docs:
+            if active_only and not d.get("is_active", True):
+                continue
+
+            dists = d.get("districts") or []
+            if dist_filter:
+                if not any(str(x.get("district") or "").strip().lower() == dist_filter for x in dists):
+                    continue
+
+            if lvl_filter in ("level_1_yellow", "level_2_amber", "level_3_red"):
+                if not (d.get("alerts_by_level") or {}).get(lvl_filter):
+                    continue
+
+            if q:
+                meta = d.get("metadata") or {}
+                dist_names = " ".join(str(x.get("district") or "") for x in dists)
+                dsd_names = " ".join(
+                    str(item.get("dsd") or "")
+                    for x in dists
+                    for lk in ("level_1_yellow", "level_2_amber", "level_3_red")
+                    for item in (x.get(lk) or [])
+                )
+                hay = " ".join(
+                    [
+                        str(d.get("doc_id") or ""),
+                        str(d.get("title") or ""),
+                        str(d.get("published_date") or ""),
+                        str(meta.get("message_id") or ""),
+                        str(meta.get("special_attention_areas") or ""),
+                        dist_names,
+                        dsd_names,
+                    ]
+                ).lower()
+                if q not in hay:
+                    continue
+
+            filtered.append(d)
+
+        total = len(filtered)
+        ps = max(1, min(int(page_size), 100))
+        total_pages = max(1, (total + ps - 1) // ps)
+        pg = max(1, min(int(page), total_pages))
+        start = (pg - 1) * ps
+        page_items = filtered[start : start + ps]
+
+        latest = docs[0] if docs else None
+        latest_summary = (latest.get("summary") or {}) if latest else {}
+
+        return {
+            "items": page_items,
+            "total": total,
+            "page": pg,
+            "page_size": ps,
+            "total_pages": total_pages,
+            "available_districts": sorted(all_districts),
+            "summary": {
+                "total_reports": len(docs),
+                "active_reports": sum(1 for d in docs if d.get("is_active", True)),
+                "latest_red": int(latest_summary.get("level_3_red_count", 0)),
+                "latest_amber": int(latest_summary.get("level_2_amber_count", 0)),
+                "latest_yellow": int(latest_summary.get("level_1_yellow_count", 0)),
+                "latest_published": latest.get("published_iso") if latest else None,
+            },
+        }
+
+    def upsert_landslide_report(self, doc_id: Optional[str], payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Create or update a landslide report / manual marking in Firestore."""
+        now_str = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
+        existing: Dict[str, Any] = {}
+        if doc_id:
+            snap = self.db.collection("landslide_reports").document(doc_id).get()
+            if snap.exists:
+                existing = snap.to_dict() or {}
+
+        final_id = doc_id or f"manual_{_now_colombo().strftime('%Y%m%d_%H%M%S')}"
+        districts = payload.get("districts") if "districts" in payload else (existing.get("districts") or [])
+        alerts_by_level: Dict[str, List[Dict[str, str]]] = {
+            "level_3_red": [],
+            "level_2_amber": [],
+            "level_1_yellow": [],
+        }
+        for dist_entry in districts:
+            dname = str(dist_entry.get("district") or "")
+            for lk in ("level_3_red", "level_2_amber", "level_1_yellow"):
+                for item in dist_entry.get(lk) or []:
+                    dsd_val = item.get("dsd") if isinstance(item, dict) else str(item)
+                    alerts_by_level[lk].append(
+                        {
+                            "district": dname,
+                            "dsd": str(dsd_val or ""),
+                            "marker": str(item.get("marker") or "*") if isinstance(item, dict) else "*",
+                            "change_code": str(item.get("change_code") or "newly_added") if isinstance(item, dict) else "newly_added",
+                            "change_description": str(item.get("change_description") or "Manual entry") if isinstance(item, dict) else "Manual entry",
+                        }
+                    )
+
+        red_c = len(alerts_by_level["level_3_red"])
+        amb_c = len(alerts_by_level["level_2_amber"])
+        yel_c = len(alerts_by_level["level_1_yellow"])
+
+        merged = {
+            **existing,
+            "doc_id": final_id,
+            "title": payload.get("title", existing.get("title") or "Landslide EW Report"),
+            "published_date": payload.get("published_date", existing.get("published_date") or _now_colombo().strftime("%Y-%m-%d")),
+            "published_time": payload.get("published_time", existing.get("published_time") or _now_colombo().strftime("%H:%M")),
+            "published_iso": f"{payload.get('published_date', existing.get('published_date') or _now_colombo().strftime('%Y-%m-%d'))} {payload.get('published_time', existing.get('published_time') or _now_colombo().strftime('%H:%M'))}".strip(),
+            "is_active": bool(payload.get("is_active", existing.get("is_active", True))),
+            "source_type": existing.get("source_type") or payload.get("source_type") or "manual",
+            "analyzed_at": existing.get("analyzed_at") or now_str,
+            "updated_at": now_str,
+            "timezone": "Asia/Colombo",
+            "notes": payload.get("notes", existing.get("notes") or ""),
+            "metadata": {**(existing.get("metadata") or {}), **(payload.get("metadata") or {})},
+            "districts": districts,
+            "alerts_by_level": alerts_by_level,
+            "summary": {
+                "total_affected_districts": len(districts),
+                "total_affected_dsds": red_c + amb_c + yel_c,
+                "level_3_red_count": red_c,
+                "level_2_amber_count": amb_c,
+                "level_1_yellow_count": yel_c,
+                "newly_added_count": (existing.get("summary") or {}).get("newly_added_count", 0),
+                "escalated_count": (existing.get("summary") or {}).get("escalated_count", 0),
+                "downgraded_count": (existing.get("summary") or {}).get("downgraded_count", 0),
+            },
+        }
+        try:
+            self.db.collection("landslide_reports").document(final_id).set(merged)
+        except ResourceExhausted:
+            pass
+        self._upsert_local_landslide(merged)
+        _invalidate_cache("landslide_reports")
+        return merged
+
+    def delete_landslide_report(self, doc_id: str) -> None:
+        try:
+            self.db.collection("landslide_reports").document(doc_id).delete()
+        except ResourceExhausted:
+            pass
+        self._delete_local_landslide(doc_id)
+        _invalidate_cache("landslide_reports")

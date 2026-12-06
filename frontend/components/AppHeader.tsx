@@ -191,12 +191,14 @@ export default function AppHeader({
       ? `/analytics?${rq}`
       : '/analytics';
 
+  const landslideLabel = locale === 'si' ? 'නායයෑම්' : locale === 'ta' ? 'நிலச்சரிவு' : 'Landslides';
   const navItems = [
     { label: t('overview'), href: overviewHref, match: '/dashboard', icon: 'fa-gauge-high' },
     { label: t('forecast'), href: rq ? `/predictions?${rq}` : '/predictions', match: '/predictions', icon: 'fa-chart-line' },
     { label: t('history'), href: rq ? `/historical?${rq}` : '/historical', match: '/historical', icon: 'fa-clock-rotate-left' },
     { label: t('analytics'), href: analyticsHref, match: '/analytics', icon: 'fa-chart-column' },
     { label: t('liveMonitor'), href: rq ? `/water-monitor?${rq}` : '/water-monitor', match: '/water-monitor', icon: 'fa-map-location-dot' },
+    { label: landslideLabel, href: `${overviewHref}#landslide-alerts`, match: '/dashboard#landslide-alerts', icon: 'fa-mountain' },
   ];
 
   const activeSectionLabel = navItems.find((item) => item.match === pathname)?.label ?? t('overview');

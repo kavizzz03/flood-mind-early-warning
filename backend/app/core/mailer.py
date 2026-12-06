@@ -5,10 +5,12 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 import html
+import json
 import re
 import smtplib
 import ssl
 from typing import Any, Callable, Dict, List, Tuple
+import urllib.request
 
 from app.core.alerts_i18n import load_alert_templates, normalize_language, render_email_alert
 from app.core.config import Settings, get_settings
@@ -17,8 +19,10 @@ SL_TZ = timezone(timedelta(hours=5, minutes=30))
 
 
 def is_smtp_configured(settings: Settings | None = None) -> bool:
-    """Return True when SMTP_USER and SMTP_PASSWORD are both non-empty."""
+    """Return True when HTTPS mail API (Resend/Brevo) or SMTP credentials are configured."""
     cfg = settings or get_settings()
+    if (cfg.resend_api_key or "").strip() or (cfg.brevo_api_key or "").strip():
+        return True
     return bool((cfg.smtp_user or "").strip() and (cfg.smtp_password or "").strip())
 
 
@@ -132,77 +136,182 @@ def render_station_alert_email(
     return subject, body
 
 
+def _send_via_https_api(
+    cfg: Settings,
+    sender: str,
+    recipients: List[Dict[str, Any]],
+    build_message: Callable[[Dict[str, Any], str], Tuple[str, str]],
+    header_title: str,
+) -> Dict[str, Any]:
+    """Send official emails over HTTPS (port 443) via Resend or Brevo (works on Render Free Tier)."""
+    resend_key = (cfg.resend_api_key or "").strip()
+    brevo_key = (cfg.brevo_api_key or "").strip()
+    sent = 0
+    failed = 0
+    last_error = ""
+
+    for r in recipients:
+        to_email = str(r.get("email") or "").strip()
+        to_name = str(r.get("name") or "").strip()
+        if not to_email or "@" not in to_email:
+            failed += 1
+            last_error = f"Invalid recipient email: {to_email!r}"
+            continue
+        try:
+            lang_code = normalize_language(r.get("language"))
+            subj, content = build_message(r, lang_code)
+            plain_part = build_official_plain_text(content, header_title=header_title)
+            html_part = build_flood_email_html(content, lang_code, header_title=header_title)
+
+            if resend_key:
+                from_addr = sender if "@" in sender else "onboarding@resend.dev"
+                body = json.dumps(
+                    {
+                        "from": f"{cfg.smtp_from_name} <{from_addr}>",
+                        "to": [to_email],
+                        "subject": subj.strip(),
+                        "html": html_part,
+                        "text": plain_part,
+                    }
+                ).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.resend.com/emails",
+                    data=body,
+                    headers={
+                        "Authorization": f"Bearer {resend_key}",
+                        "Content-Type": "application/json",
+                    },
+                    method="POST",
+                )
+            else:
+                body = json.dumps(
+                    {
+                        "sender": {"name": cfg.smtp_from_name, "email": sender},
+                        "to": [{"email": to_email, "name": to_name or to_email}],
+                        "subject": subj.strip(),
+                        "htmlContent": html_part,
+                        "textContent": plain_part,
+                    }
+                ).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.brevo.com/v3/smtp/email",
+                    data=body,
+                    headers={
+                        "api-key": brevo_key,
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                    },
+                    method="POST",
+                )
+
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                if 200 <= resp.status < 300:
+                    sent += 1
+                else:
+                    failed += 1
+                    last_error = f"HTTP {resp.status}"
+        except Exception as exc:
+            failed += 1
+            last_error = str(exc)
+
+    return {
+        "success": sent > 0,
+        "sent": sent,
+        "failed": failed,
+        "last_error": last_error,
+        "message": f"Sent {sent} official email(s) via HTTPS API." if sent > 0 else (last_error or "No emails sent."),
+    }
+
+
 def send_smtp_messages(
     recipients: List[Dict[str, Any]],
     build_message: Callable[[Dict[str, Any], str], Tuple[str, str]],
     header_title: str = "Official FloodMind Early Warning Notification",
     settings: Settings | None = None,
 ) -> Dict[str, Any]:
-    """Send official multipart (plain + HTML) emails using STARTTLS (587) or SSL (465) with anti-spam headers."""
+    """Send official multipart (plain + HTML) emails via HTTPS API (Render-safe) or SMTP (587/465)."""
     cfg = settings or get_settings()
     if not is_smtp_configured(cfg):
         return {
             "success": False,
             "sent": 0,
             "failed": len(recipients),
-            "message": "SMTP credentials are not configured in backend/.env (set SMTP_USER and SMTP_PASSWORD).",
+            "message": "Mail credentials not configured in backend/.env (set RESEND_API_KEY, BREVO_API_KEY, or SMTP_USER + SMTP_PASSWORD).",
         }
 
     sender = effective_from_email(cfg)
+    if (cfg.resend_api_key or "").strip() or (cfg.brevo_api_key or "").strip():
+        return _send_via_https_api(cfg, sender, recipients, build_message, header_title)
+
     sender_domain = sender.split("@", 1)[1] if "@" in sender else "floodmind.lk"
     sent = 0
     failed = 0
     last_error = ""
     context = ssl.create_default_context()
 
-    try:
-        if int(cfg.smtp_port) == 465:
-            conn_ctx = smtplib.SMTP_SSL(cfg.smtp_host, int(cfg.smtp_port), timeout=15, context=context)
-        else:
-            conn_ctx = smtplib.SMTP(cfg.smtp_host, int(cfg.smtp_port), timeout=15)
+    ports_to_try = [int(cfg.smtp_port)]
+    if int(cfg.smtp_port) == 587:
+        ports_to_try.append(465)
 
-        with conn_ctx as server:
-            if int(cfg.smtp_port) != 465:
-                server.starttls(context=context)
-            server.login(cfg.smtp_user.strip(), cfg.smtp_password)
+    connected_exc: Exception | None = None
+    for port in ports_to_try:
+        try:
+            if port == 465:
+                conn_ctx = smtplib.SMTP_SSL(cfg.smtp_host, port, timeout=15, context=context)
+            else:
+                conn_ctx = smtplib.SMTP(cfg.smtp_host, port, timeout=15)
 
-            for r in recipients:
-                to_email = str(r.get("email") or "").strip()
-                to_name = str(r.get("name") or "").strip()
-                if not to_email or "@" not in to_email:
-                    failed += 1
-                    last_error = f"Invalid recipient email: {to_email!r}"
-                    continue
-                try:
-                    lang_code = normalize_language(r.get("language"))
-                    subj, content = build_message(r, lang_code)
+            with conn_ctx as server:
+                if port != 465:
+                    server.starttls(context=context)
+                server.login(cfg.smtp_user.strip(), cfg.smtp_password)
 
-                    msg = MIMEMultipart("alternative")
-                    msg["Subject"] = subj.strip()
-                    msg["From"] = formataddr((cfg.smtp_from_name, sender))
-                    msg["To"] = formataddr((to_name, to_email)) if to_name else to_email
-                    msg["Reply-To"] = formataddr((cfg.smtp_from_name, sender))
-                    msg["Date"] = formatdate(localtime=True)
-                    msg["Message-ID"] = make_msgid(domain=sender_domain)
-                    msg["MIME-Version"] = "1.0"
-                    msg["X-Mailer"] = "FloodMind-EarlyWarning/2.0"
+                for r in recipients:
+                    to_email = str(r.get("email") or "").strip()
+                    to_name = str(r.get("name") or "").strip()
+                    if not to_email or "@" not in to_email:
+                        failed += 1
+                        last_error = f"Invalid recipient email: {to_email!r}"
+                        continue
+                    try:
+                        lang_code = normalize_language(r.get("language"))
+                        subj, content = build_message(r, lang_code)
 
-                    plain_part = build_official_plain_text(content, header_title=header_title)
-                    html_part = build_flood_email_html(content, lang_code, header_title=header_title)
-                    msg.attach(MIMEText(plain_part, "plain", "utf-8"))
-                    msg.attach(MIMEText(html_part, "html", "utf-8"))
+                        msg = MIMEMultipart("alternative")
+                        msg["Subject"] = subj.strip()
+                        msg["From"] = formataddr((cfg.smtp_from_name, sender))
+                        msg["To"] = formataddr((to_name, to_email)) if to_name else to_email
+                        msg["Reply-To"] = formataddr((cfg.smtp_from_name, sender))
+                        msg["Date"] = formatdate(localtime=True)
+                        msg["Message-ID"] = make_msgid(domain=sender_domain)
+                        msg["MIME-Version"] = "1.0"
+                        msg["X-Mailer"] = "FloodMind-EarlyWarning/2.0"
 
-                    server.sendmail(sender, [to_email], msg.as_string())
-                    sent += 1
-                except Exception as exc:
-                    failed += 1
-                    last_error = str(exc)
-    except Exception as exc:
+                        plain_part = build_official_plain_text(content, header_title=header_title)
+                        html_part = build_flood_email_html(content, lang_code, header_title=header_title)
+                        msg.attach(MIMEText(plain_part, "plain", "utf-8"))
+                        msg.attach(MIMEText(html_part, "html", "utf-8"))
+
+                        server.sendmail(sender, [to_email], msg.as_string())
+                        sent += 1
+                    except Exception as exc:
+                        failed += 1
+                        last_error = str(exc)
+            connected_exc = None
+            break
+        except Exception as exc:
+            connected_exc = exc
+            continue
+
+    if connected_exc is not None:
         return {
             "success": False,
             "sent": sent,
             "failed": len(recipients) - sent,
-            "message": f"SMTP connection error: {exc}",
+            "message": (
+                f"SMTP connection error: {connected_exc}. "
+                "If hosting on Render Free Tier (which blocks outbound SMTP ports 587/465), set RESEND_API_KEY or BREVO_API_KEY in Environment Variables to send via HTTPS (port 443)."
+            ),
         }
 
     return {

@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from_email: str = "colombomc09@gmail.com"
     smtp_from_name: str = "FloodMind Early Warning System"
+    resend_api_key: str = ""
+    brevo_api_key: str = ""
 
     app_host: str = "127.0.0.1"
     app_port: int = 8000

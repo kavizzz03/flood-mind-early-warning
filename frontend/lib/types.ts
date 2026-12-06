@@ -171,6 +171,7 @@ export interface MLSchedulerStatus {
   interval_label: string;
   interval_minutes: number;
   river_key: string;
+  include_landslide_sync?: boolean;
   timezone: string;
   current_sl_time: string;
   last_run_at: string | null;
@@ -204,6 +205,7 @@ export interface StationAccuracyItem {
 
 export interface PredictionAccuracyReport {
   river_key: string;
+  include_landslide_sync?: boolean;
   timezone: string;
   evaluated_at: string;
   model_trained_at: string | null;

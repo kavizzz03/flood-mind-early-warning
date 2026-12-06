@@ -302,6 +302,7 @@ class MLSchedulerConfigIn(BaseModel):
     enabled: bool
     interval_key: str
     river_key: str = "all"
+    include_landslide_sync: bool = True
 
 
 class MLSchedulerLogItemOut(BaseModel):
@@ -318,6 +319,7 @@ class MLSchedulerStatusOut(BaseModel):
     interval_label: str
     interval_minutes: int
     river_key: str
+    include_landslide_sync: bool = True
     timezone: str = "Asia/Colombo"
     current_sl_time: str
     last_run_at: Optional[str] = None
@@ -351,6 +353,7 @@ class StationAccuracyItemOut(BaseModel):
 
 class PredictionAccuracyReportOut(BaseModel):
     river_key: str
+    include_landslide_sync: bool = True
     timezone: str = "Asia/Colombo"
     evaluated_at: str
     model_trained_at: Optional[str] = None
