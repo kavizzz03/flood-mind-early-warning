@@ -218,6 +218,117 @@ html[lang="ta"] select {
   transform-origin: left center;
 }
 
+@keyframes fmAlertBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fm-alert-backdrop {
+  animation: fmAlertBackdropIn 200ms ease-out both;
+}
+
+@keyframes fmAlertSheetIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fm-alert-panel {
+  animation: fmAlertSheetIn 200ms ease-out both;
+}
+
+@media (min-width: 640px) {
+  @keyframes fmAlertCardIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .fm-alert-panel {
+    animation: fmAlertCardIn 200ms ease-out both;
+  }
+}
+
+/* FloodMind Chatbot micro-interactions */
+@keyframes fmChatPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.fm-chat-panel-in {
+  animation: fmChatPanelIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom right;
+}
+
+@keyframes fmChatMsgIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fm-chat-msg-in {
+  animation: fmChatMsgIn 180ms ease-out both;
+}
+
+@keyframes fmTypingBounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+.fm-typing-dot {
+  animation: fmTypingBounce 1.15s ease-in-out infinite;
+}
+.fm-typing-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.fm-typing-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes fmChatLauncherJump {
+  0%, 72%, 100% {
+    transform: translateY(0);
+  }
+  80% {
+    transform: translateY(-7px);
+  }
+  86% {
+    transform: translateY(0);
+  }
+  91% {
+    transform: translateY(-3px);
+  }
+  96% {
+    transform: translateY(0);
+  }
+}
+.fm-chat-launcher-jump {
+  animation: fmChatLauncherJump 2.8s ease-in-out infinite;
+}
+
+@keyframes fmWaveHand {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(18deg); }
+  30% { transform: rotate(-10deg); }
+  45% { transform: rotate(16deg); }
+  60% { transform: rotate(-6deg); }
+  75% { transform: rotate(10deg); }
+}
+.fm-wave-hand {
+  display: inline-block;
+  transform-origin: 70% 70%;
+  animation: fmWaveHand 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .particles { display: none !important; }
   .lazy-fade-in,
@@ -229,7 +340,14 @@ html[lang="ta"] select {
   .fm-wave-flow,
   .fm-wave-flow-slow,
   .fm-contour-drift,
-  .fm-top-progress {
+  .fm-top-progress,
+  .fm-alert-backdrop,
+  .fm-alert-panel,
+  .fm-chat-panel-in,
+  .fm-chat-msg-in,
+  .fm-typing-dot,
+  .fm-chat-launcher-jump,
+  .fm-wave-hand {
     animation: none !important;
     transition: none !important;
   }

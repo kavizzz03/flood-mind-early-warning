@@ -72,40 +72,19 @@ export default function ZoneContextBar({
     .join(' · ');
 
   return (
-    <section className="bg-gradient-to-r from-[#F0F8FA] via-[#F7FBFC] to-[#F0F8FA] border-b border-[#CBE3EA]">
-      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3.5">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-2.5 lg:gap-4">
-          {/* Left: MY ZONE / Active River + Station Badge */}
-          <div className="flex flex-wrap lg:flex-nowrap items-center gap-x-2.5 gap-y-2 min-w-0 flex-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0E5A64]/10 border border-[#0E5A64]/25 text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0E5A64] shrink-0 whitespace-nowrap">
-              <i className={`fas ${hasZoneSupport ? 'fa-location-dot' : 'fa-water'} text-[10px]`} aria-hidden="true" />
-              <span>{hasZoneSupport ? t('myZone') : tRiver('activeBasin')}</span>
-            </span>
-
-            <h1 className="text-base sm:text-[18px] font-extrabold tracking-tight text-[#0B2B31] truncate min-w-0">
-              {primaryHeading}
-            </h1>
-
-            {subtitleOverride ? (
-              <span className="text-xs sm:text-[13px] text-[#4B6B73] truncate">{subtitleOverride}</span>
-            ) : (
-              breadcrumbs && (
-                <span className="text-xs sm:text-[13px] text-[#4B6B73] truncate hidden xl:inline">
-                  {breadcrumbs}
-                </span>
-              )
-            )}
-
-            <span className="text-[#94B8C0] hidden sm:inline shrink-0">·</span>
-
-            {/* Inline River Switcher */}
-            <label className="inline-flex items-center gap-1.5 bg-white border border-[#BFE0E8] hover:border-[#0E5A64] rounded-full px-3 min-h-[40px] py-1 text-xs font-semibold text-[#0E5A64] shadow-[0_1px_2px_rgba(14,90,100,0.06)] transition cursor-pointer shrink-0">
-              <i className="fas fa-water text-xs" aria-hidden="true" />
+    <section className="bg-[#F7F8F5] border-b border-[#E2E8F0]">
+      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-4">
+          {/* Left: Selected River + Active Zone / Station */}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0 flex-1">
+            {/* River Switcher Pill */}
+            <label className="inline-flex items-center gap-1.5 bg-white border border-[#CBD5E1] hover:border-[#087985] rounded-full px-3 min-h-[38px] py-1 text-xs font-bold text-[#0B2340] shadow-[0_1px_2px_rgba(11,35,64,0.05)] transition cursor-pointer shrink-0">
+              <i className="fas fa-water text-xs text-[#087985]" aria-hidden="true" />
               <select
                 aria-label={tRiver('selectBasinAria')}
                 value={selectedRiverId}
                 onChange={(e) => onRiverChange(e.target.value)}
-                className="bg-transparent text-base sm:text-xs font-semibold text-[#0E5A64] focus:outline-none cursor-pointer pr-1"
+                className="bg-transparent text-sm sm:text-xs font-bold text-[#0B2340] focus:outline-none cursor-pointer pr-1"
               >
                 {rivers.map((r) => (
                   <option key={r.id} value={r.id} className="text-[#111827] bg-white">
@@ -115,9 +94,34 @@ export default function ZoneContextBar({
               </select>
             </label>
 
+            <span className="text-[#94A3B8] hidden sm:inline shrink-0" aria-hidden="true">/</span>
+
+            {/* Active Zone / Station Heading */}
+            <div className="flex items-center gap-2 min-w-0">
+              {hasZoneSupport && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#087985]/10 text-[10px] font-bold uppercase tracking-wider text-[#087985] shrink-0">
+                  <i className="fas fa-location-dot text-[9px]" aria-hidden="true" />
+                  <span>{t('myZone')}</span>
+                </span>
+              )}
+              <h1 className="text-base sm:text-[17px] font-extrabold tracking-tight text-[#0B2340] truncate min-w-0">
+                {primaryHeading}
+              </h1>
+            </div>
+
+            {subtitleOverride ? (
+              <span className="text-xs text-[#64748B] truncate">{subtitleOverride}</span>
+            ) : (
+              breadcrumbs && (
+                <span className="text-xs text-[#64748B] truncate hidden xl:inline">
+                  {breadcrumbs}
+                </span>
+              )
+            )}
+
             {localizedStation && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#E6F4F7] border border-[#C5E2EA] text-[#0E5A64] text-xs font-semibold truncate max-w-[240px] shrink-0">
-                <i className="fas fa-tower-broadcast text-[11px] shrink-0" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#E2E8F0] text-[#087985] text-[11px] font-semibold truncate max-w-[240px] shrink-0">
+                <i className="fas fa-tower-broadcast text-[10px] shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   {assignedStationId
                     ? t('readsStation', { id: assignedStationId, station: localizedStation })
@@ -127,33 +131,16 @@ export default function ZoneContextBar({
             )}
           </div>
 
-          {/* Right: Change Zone button on the MY ZONE row, with Live status below it */}
-          <div className="flex flex-col items-start lg:items-end gap-1.5 shrink-0">
-            {hasZoneSupport && onToggleZonePicker && (
-              <button
-                type="button"
-                onClick={() => onToggleZonePicker(!zonePickerOpen)}
-                aria-expanded={zonePickerOpen}
-                className={`inline-flex items-center gap-1.5 px-3.5 min-h-[40px] py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  zonePickerOpen
-                    ? 'bg-white text-[#0E5A64] border-[#0E5A64] shadow-xs hover:bg-[#E6F4F7]'
-                    : 'bg-[#0E5A64] text-white border-[#0E5A64] shadow-sm hover:bg-[#0B4A53]'
-                }`}
-              >
-                <i className={`fas ${zonePickerOpen ? 'fa-check' : 'fa-sliders'} text-[11px]`} aria-hidden="true" />
-                <span>{zonePickerOpen ? t('done') : t('changeZone')}</span>
-              </button>
-            )}
-
-            <div className="flex items-center gap-2 text-xs text-[#4B6B73] whitespace-nowrap shrink-0" role="status" aria-live="polite">
+          {/* Right: Live status + Change Zone button */}
+          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-2 text-xs text-[#475569] whitespace-nowrap shrink-0" role="status" aria-live="polite">
               <span
-                className={`w-2.5 h-2.5 rounded-full inline-block shrink-0 ${
-                  refreshFailed
+                className={`w-2 h-2 rounded-full inline-block shrink-0 ${refreshFailed
                     ? 'bg-amber-500'
                     : isRefreshing
                       ? 'bg-[#18B6D2] animate-ping'
                       : 'bg-emerald-600 animate-pulse'
-                }`}
+                  }`}
                 aria-hidden="true"
               />
               <span>
@@ -166,21 +153,36 @@ export default function ZoneContextBar({
                       : t('liveSyncing')}
               </span>
             </div>
+
+            {hasZoneSupport && onToggleZonePicker && (
+              <button
+                type="button"
+                onClick={() => onToggleZonePicker(!zonePickerOpen)}
+                aria-expanded={zonePickerOpen}
+                className={`inline-flex items-center gap-1.5 px-3.5 min-h-[38px] py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap shrink-0 ${zonePickerOpen
+                    ? 'bg-white text-[#087985] border-[#087985] shadow-xs hover:bg-[#F0F9FA]'
+                    : 'bg-[#087985] text-white border-[#087985] shadow-xs hover:bg-[#06626C]'
+                  }`}
+              >
+                <i className={`fas ${zonePickerOpen ? 'fa-check' : 'fa-sliders'} text-[11px]`} aria-hidden="true" />
+                <span>{zonePickerOpen ? t('done') : t('changeZone')}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Collapsible Zone & River Selector Drawer */}
+        {/* Collapsible Zone Selector Drawer */}
         {hasZoneSupport && onZoneChange && zonePickerOpen && (
-          <div className="mt-3.5 pt-3.5 border-t border-[#CBE3EA]">
-            <div className="bg-white border-2 border-[#0E5A64]/25 rounded-2xl p-4 shadow-sm space-y-3">
+          <div className="mt-3 pt-3 border-t border-[#E2E8F0]">
+            <div className="bg-white border border-[#CBD5E1] rounded-2xl p-4 shadow-sm space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-start gap-2.5">
-                  <span className="w-8 h-8 rounded-xl bg-[#E6F4F7] border border-[#C5E2EA] text-[#0E5A64] flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="w-8 h-8 rounded-xl bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] flex items-center justify-center shrink-0 mt-0.5">
                     <i className="fas fa-map-location-dot text-xs" aria-hidden="true" />
                   </span>
                   <div>
-                    <p className="text-xs font-bold text-[#0B2B31]">{t('drawerTitle')}</p>
-                    <p className="text-[11px] text-[#4B6B73] mt-0.5">{t('drawerSubtitle')}</p>
+                    <p className="text-xs font-bold text-[#0B2340]">{t('drawerTitle')}</p>
+                    <p className="text-[11px] text-[#64748B] mt-0.5">{t('drawerSubtitle')}</p>
                   </div>
                 </div>
                 {autoLoaded && assignedStationName && (
@@ -190,20 +192,7 @@ export default function ZoneContextBar({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                <select
-                  aria-label={tRiver('selectRiverAria')}
-                  value={selectedRiverId}
-                  onChange={(e) => onRiverChange(e.target.value)}
-                  className={lightSelectClass}
-                >
-                  {rivers.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <ZoneSelects
                   locations={locations}
                   value={sel ?? { district: '', local_authority: '', gn_zone: '' }}
@@ -214,7 +203,7 @@ export default function ZoneContextBar({
               </div>
 
               {locations.length === 0 && (
-                <p className="text-xs text-[#6B7280]">
+                <p className="text-xs text-[#64748B]">
                   {t('noZonesConfigured', { river: activeRiver.name })}
                 </p>
               )}
