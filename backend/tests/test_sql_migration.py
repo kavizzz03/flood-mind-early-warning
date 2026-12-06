@@ -56,32 +56,33 @@ def test_sql_dump_parses_all_expected_tables_and_counts() -> None:
         "Batticaloa",
     }
 
-    # 140 Kelani + 50 Kalu + 24 Nilwala + 30 Mahaweli + 42 (4-Dec) + 84 (6-Dec 11:00/12:00/17:00/18:00) = 370
-    assert len(tables["water_level_logs"]) == 370
+    # 140 Kelani + 50 Kalu + 24 Nilwala + 30 Mahaweli + 42 (4-Dec) + 126 (6-Dec 11:00/12:00/17:00/18:00/20:00/21:00) = 412
+    assert len(tables["water_level_logs"]) == 412
     nagalagam_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 1]
-    assert nagalagam_logs[-1]["scaled_depth_meters"] == 1.10
+    assert nagalagam_logs[-1]["scaled_depth_meters"] == 1.80
     hanwella_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 2]
-    assert hanwella_logs[-1]["scaled_depth_meters"] == 1.62
+    assert hanwella_logs[-1]["scaled_depth_meters"] == 1.61
     assert hanwella_logs[-1]["rainfall"] == 7.4
     magura_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 8]
-    assert magura_logs[-2]["scaled_depth_meters"] == 2.04
-    assert magura_logs[-1]["scaled_depth_meters"] == 2.03
+    assert magura_logs[-2]["scaled_depth_meters"] == 2.08
+    assert magura_logs[-1]["scaled_depth_meters"] == 2.12
     assert magura_logs[-1]["alert_status"] == "NORMAL"
     assert magura_logs[-1]["rainfall"] == 9.5
     thalgahagoda_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 13]
-    assert thalgahagoda_logs[-1]["scaled_depth_meters"] == 1.45
+    assert thalgahagoda_logs[-1]["scaled_depth_meters"] == 1.49
     assert thalgahagoda_logs[-1]["alert_status"] == "ALERT"
     panadugama_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 14]
-    assert panadugama_logs[-1]["scaled_depth_meters"] == 5.32
+    assert panadugama_logs[-1]["scaled_depth_meters"] == 5.90
     assert panadugama_logs[-1]["alert_status"] == "ALERT"
     assert panadugama_logs[-1]["rainfall"] == 35.7
     weraganthota_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 20]
     assert weraganthota_logs[-1]["scaled_depth_meters"] == 1.65
     assert weraganthota_logs[-1]["alert_status"] == "NORMAL"
+    assert weraganthota_logs[-1]["rainfall"] == 37.4
     manampitiya_logs = [w for w in tables["water_level_logs"] if w["station_id"] == 21]
-    assert manampitiya_logs[-1]["scaled_depth_meters"] == 4.14
+    assert manampitiya_logs[-1]["scaled_depth_meters"] == 4.24
     assert manampitiya_logs[-1]["alert_status"] == "ALERT"
-    assert manampitiya_logs[-1]["rainfall"] == 21.0
+    assert manampitiya_logs[-1]["rainfall"] == 32.8
 
     assert len(tables["future_predictions"]) == 493
     assert len(tables["station_thresholds"]) == 42
