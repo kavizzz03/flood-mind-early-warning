@@ -11,6 +11,7 @@ import smtplib
 import socket
 import ssl
 from typing import Any, Callable, Dict, List, Tuple
+import urllib.error
 import urllib.request
 
 from app.core.alerts_i18n import load_alert_templates, normalize_language, render_email_alert
@@ -19,14 +20,19 @@ from app.core.config import Settings, get_settings
 SL_TZ = timezone(timedelta(hours=5, minutes=30))
 
 
+def _clean_secret(value: str | None) -> str:
+    """Strip surrounding whitespace and accidental quotes from environment secrets."""
+    return (value or "").strip().strip('"').strip("'").strip()
+
+
 def active_mail_transport(settings: Settings | None = None) -> str:
     """Return active mail transport: resend | brevo | webhook | smtp | none."""
     cfg = settings or get_settings()
-    if (cfg.resend_api_key or "").strip():
+    if _clean_secret(cfg.resend_api_key):
         return "resend"
-    if (cfg.brevo_api_key or "").strip():
+    if _clean_secret(cfg.brevo_api_key):
         return "brevo"
-    if (cfg.mail_webhook_url or "").strip():
+    if _clean_secret(cfg.mail_webhook_url):
         return "webhook"
     if (cfg.smtp_user or "").strip() and (cfg.smtp_password or "").strip():
         return "smtp"
@@ -156,13 +162,28 @@ def _send_via_https_api(
     header_title: str,
 ) -> Dict[str, Any]:
     """Send official emails over HTTPS (port 443) via Resend, Brevo, or Webhook (works on Render Free Tier)."""
-    resend_key = (cfg.resend_api_key or "").strip()
-    brevo_key = (cfg.brevo_api_key or "").strip()
-    webhook_url = (cfg.mail_webhook_url or "").strip()
-    webhook_secret = (cfg.mail_webhook_secret or "").strip()
+    resend_key = _clean_secret(cfg.resend_api_key)
+    brevo_key = _clean_secret(cfg.brevo_api_key)
+    webhook_url = _clean_secret(cfg.mail_webhook_url)
+    webhook_secret = _clean_secret(cfg.mail_webhook_secret)
+
+    # Guard against the most common Brevo 401 mistake (pasting an SMTP key 'xsmtpsib-' instead of API key 'xkeysib-')
+    if not resend_key and brevo_key.startswith("xsmtpsib-"):
+        return {
+            "success": False,
+            "sent": 0,
+            "failed": len(recipients),
+            "last_error": "Invalid Brevo key type",
+            "message": (
+                "Brevo 401 Unauthorized: You pasted a Brevo SMTP Key ('xsmtpsib-...'). "
+                "Please generate a Brevo API Key ('xkeysib-...') in Brevo -> SMTP & API -> API Keys tab and set it as BREVO_API_KEY."
+            ),
+        }
+
     sent = 0
     failed = 0
     last_error = ""
+    provider_label = "Resend" if resend_key else ("Brevo" if brevo_key else "Webhook")
 
     for r in recipients:
         to_email = str(r.get("email") or "").strip()
@@ -178,7 +199,11 @@ def _send_via_https_api(
             html_part = build_flood_email_html(content, lang_code, header_title=header_title)
 
             if resend_key:
-                from_addr = sender if "@" in sender else "onboarding@resend.dev"
+                sender_domain = sender.split("@", 1)[1].lower() if "@" in sender else ""
+                if not sender_domain or sender_domain in ("gmail.com", "yahoo.com", "outlook.com", "hotmail.com"):
+                    from_addr = "onboarding@resend.dev"
+                else:
+                    from_addr = sender
                 body = json.dumps(
                     {
                         "from": f"{cfg.smtp_from_name} <{from_addr}>",
@@ -194,6 +219,8 @@ def _send_via_https_api(
                     headers={
                         "Authorization": f"Bearer {resend_key}",
                         "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "User-Agent": "FloodMind-EarlyWarning/2.0",
                     },
                     method="POST",
                 )
@@ -214,6 +241,7 @@ def _send_via_https_api(
                         "api-key": brevo_key,
                         "Content-Type": "application/json",
                         "Accept": "application/json",
+                        "User-Agent": "FloodMind-EarlyWarning/2.0",
                     },
                     method="POST",
                 )
@@ -233,7 +261,11 @@ def _send_via_https_api(
                 req = urllib.request.Request(
                     webhook_url,
                     data=body,
-                    headers={"Content-Type": "application/json"},
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "User-Agent": "FloodMind-EarlyWarning/2.0",
+                    },
                     method="POST",
                 )
 
@@ -242,17 +274,38 @@ def _send_via_https_api(
                     sent += 1
                 else:
                     failed += 1
-                    last_error = f"HTTP {resp.status}"
+                    last_error = f"{provider_label} HTTP {resp.status}"
+        except urllib.error.HTTPError as exc:
+            failed += 1
+            detail = ""
+            try:
+                raw = exc.read().decode("utf-8", errors="ignore").strip()
+                if raw:
+                    try:
+                        parsed = json.loads(raw)
+                        detail = str(parsed.get("message") or parsed.get("error") or raw)[:220]
+                    except Exception:
+                        detail = raw[:220]
+            except Exception:
+                detail = ""
+            hint = ""
+            if exc.code == 401 and provider_label == "Brevo":
+                hint = " — Verify BREVO_API_KEY is a valid 'xkeysib-...' key from Brevo -> SMTP & API -> API Keys (not an SMTP key) with no extra spaces."
+            elif exc.code == 401 and provider_label == "Resend":
+                hint = " — Verify RESEND_API_KEY starts with 're_' and is active in Resend -> API Keys."
+            elif exc.code == 401 and provider_label == "Webhook":
+                hint = " — In Google Apps Script Deploy -> Web App, set 'Who has access' to 'Anyone'."
+            last_error = f"{provider_label} HTTP {exc.code}: {detail or exc.reason}{hint}"
         except Exception as exc:
             failed += 1
-            last_error = str(exc)
+            last_error = f"{provider_label} error: {exc}"
 
     return {
         "success": sent > 0,
         "sent": sent,
         "failed": failed,
         "last_error": last_error,
-        "message": f"Sent {sent} official email(s) via HTTPS API." if sent > 0 else (last_error or "No emails sent."),
+        "message": f"Sent {sent} official email(s) via {provider_label} HTTPS API." if sent > 0 else (last_error or "No emails sent."),
     }
 
 
