@@ -18,6 +18,7 @@ from app.core.firebase import (
     verify_google_id_token,
 )
 from app.core.mailer import (
+    active_mail_transport,
     effective_from_email,
     is_smtp_configured,
     mask_email,
@@ -30,6 +31,7 @@ from app.core.security import (
     create_session_token,
     hash_password,
     read_admin_token,
+    read_admin_token_info,
     read_session_token,
     verify_password,
 )
@@ -440,20 +442,33 @@ def auth_action(
 # Admin Command Center (replaces admin/*.php, user_operations.php, send_broadcast.php)
 # ==============================================================================
 @router.get("/admin/me", response_model=AdminMeOut)
-def admin_me(request: Request, repo: FirestoreRepository = Depends(get_firestore_repo)) -> Dict[str, Any]:
-    username = read_admin_token(request.cookies.get(ADMIN_COOKIE_NAME))
-    if not username:
-        return {"admin": None}
+def admin_me(
+    request: Request,
+    response: Response,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    settings = get_settings()
+    max_age = int(settings.admin_session_max_age_seconds)
+    raw_cookie = request.cookies.get(ADMIN_COOKIE_NAME)
+    info = read_admin_token_info(raw_cookie)
+    if not info:
+        if raw_cookie:
+            response.delete_cookie(key=ADMIN_COOKIE_NAME, path="/")
+        return {"admin": None, "session_expires_at": None, "session_max_age_seconds": max_age}
+    username, expires_at = info
     admin = repo.get_admin(username)
     if not admin:
-        return {"admin": None}
+        response.delete_cookie(key=ADMIN_COOKIE_NAME, path="/")
+        return {"admin": None, "session_expires_at": None, "session_max_age_seconds": max_age}
     return {
         "admin": {
             "id": int(admin.get("id", 1)),
             "username": str(admin["username"]),
             "full_name": str(admin.get("full_name", "Administrator")),
             "email": str(admin.get("email", "")),
-        }
+        },
+        "session_expires_at": expires_at,
+        "session_max_age_seconds": max_age,
     }
 
 
@@ -463,29 +478,39 @@ def admin_login(
     response: Response,
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
+    settings = get_settings()
+    max_age = int(settings.admin_session_max_age_seconds)
     username = body.username.strip()
     admin = repo.get_admin(username)
     if not admin or not verify_password(body.password, str(admin.get("password_hash", ""))):
-        return {"success": False, "message": "Invalid administrator credentials.", "admin": None}
+        return {
+            "success": False,
+            "message": "Invalid administrator credentials.",
+            "admin": None,
+            "session_expires_at": None,
+            "session_max_age_seconds": max_age,
+        }
 
-    settings = get_settings()
+    expires_at = int(time.time()) + max_age
     response.set_cookie(
         key=ADMIN_COOKIE_NAME,
         value=create_admin_token(username),
         httponly=True,
         samesite="lax",
-        max_age=settings.session_max_age_seconds,
+        max_age=max_age,
         path="/",
     )
     return {
         "success": True,
-        "message": "Administrator session established.",
+        "message": "Administrator session established (valid for 6 hours).",
         "admin": {
             "id": int(admin.get("id", 1)),
             "username": str(admin["username"]),
             "full_name": str(admin.get("full_name", "Administrator")),
             "email": str(admin.get("email", "")),
         },
+        "session_expires_at": expires_at,
+        "session_max_age_seconds": max_age,
     }
 
 
@@ -816,6 +841,7 @@ def admin_mail_status(
     alerted, targets = _find_active_alert_stations_and_targets(repo)
     return {
         "smtp_configured": is_smtp_configured(settings),
+        "mail_transport": active_mail_transport(settings),
         "smtp_host": settings.smtp_host,
         "smtp_port": settings.smtp_port,
         "smtp_user_masked": mask_email(settings.smtp_user),

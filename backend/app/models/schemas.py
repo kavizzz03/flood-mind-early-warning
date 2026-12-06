@@ -234,6 +234,8 @@ class AdminProfileOut(BaseModel):
 
 class AdminMeOut(BaseModel):
     admin: Optional[AdminProfileOut] = None
+    session_expires_at: Optional[int] = None
+    session_max_age_seconds: int = 21600
 
 
 class AdminLoginIn(BaseModel):
@@ -245,6 +247,8 @@ class AdminAuthResultOut(BaseModel):
     success: bool
     message: str
     admin: Optional[AdminProfileOut] = None
+    session_expires_at: Optional[int] = None
+    session_max_age_seconds: int = 21600
 
 
 class AdminStatsOut(BaseModel):

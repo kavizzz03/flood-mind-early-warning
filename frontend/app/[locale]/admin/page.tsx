@@ -177,6 +177,8 @@ function PaginationBar({
 
 export default function AdminPortalPage() {
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
+  const [sessionRemaining, setSessionRemaining] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -233,6 +235,7 @@ export default function AdminPortalPage() {
   const [dispatchingAlerts, setDispatchingAlerts] = useState(false);
   const [mailStatus, setMailStatus] = useState<{
     smtp_configured: boolean;
+    mail_transport?: string;
     smtp_host: string;
     smtp_port: number;
     smtp_user_masked: string;
@@ -354,11 +357,62 @@ export default function AdminPortalPage() {
       .adminMe()
       .then(async (r) => {
         setAdmin(r.admin);
-        if (r.admin) await refreshAdminData();
+        if (r.admin) {
+          const expMs = r.session_expires_at
+            ? r.session_expires_at * 1000
+            : Date.now() + (r.session_max_age_seconds ?? 21600) * 1000;
+          setSessionExpiresAt(expMs);
+          await refreshAdminData();
+        } else {
+          setSessionExpiresAt(null);
+        }
       })
       .catch(() => setAuthError('Cannot reach the Python FastAPI backend on port 8000.'))
       .finally(() => setLoading(false));
   }, [refreshAdminData]);
+
+  // Automatic 6-hour administrator session expiration & countdown
+  useEffect(() => {
+    if (!admin || !sessionExpiresAt) {
+      setSessionRemaining('');
+      return;
+    }
+
+    const expireSession = () => {
+      api.adminLogout().catch(() => {});
+      setAdmin(null);
+      setSessionExpiresAt(null);
+      setSessionRemaining('');
+      setAuthError('Your administrator session automatically expired after 6 hours. Please sign in again.');
+    };
+
+    const checkExpiry = () => {
+      const remMs = sessionExpiresAt - Date.now();
+      if (remMs <= 0) {
+        expireSession();
+        return;
+      }
+      const totalMins = Math.ceil(remMs / 60000);
+      const hrs = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
+      setSessionRemaining(hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`);
+    };
+
+    checkExpiry();
+    const timer = setInterval(checkExpiry, 15000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        checkExpiry();
+      }
+    };
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    window.addEventListener('focus', checkExpiry);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.removeEventListener('focus', checkExpiry);
+    };
+  }, [admin, sessionExpiresAt]);
 
   // Group stations by river basin (Kelani, Kalu, Mahaweli, Gin Ganga + any extra rivers)
   const riverGroups = useMemo(() => {
@@ -430,6 +484,10 @@ export default function AdminPortalPage() {
       const res = await api.adminLogin(username, password);
       if (res.success && res.admin) {
         setAdmin(res.admin);
+        const expMs = res.session_expires_at
+          ? res.session_expires_at * 1000
+          : Date.now() + (res.session_max_age_seconds ?? 21600) * 1000;
+        setSessionExpiresAt(expMs);
         await refreshAdminData();
       } else {
         setAuthError(res.message || 'Authentication failed.');
@@ -442,6 +500,8 @@ export default function AdminPortalPage() {
   const handleLogout = async () => {
     await api.adminLogout();
     setAdmin(null);
+    setSessionExpiresAt(null);
+    setSessionRemaining('');
   };
 
   const resetSubForm = () => {
@@ -1119,6 +1179,15 @@ export default function AdminPortalPage() {
                     <i className="far fa-clock text-cyan-300" />
                     <strong className="text-white">{slClock}</strong> IST
                   </span>
+                  {sessionRemaining && (
+                    <span
+                      title="Administrator session automatically expires 6 hours after login"
+                      className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-200 font-mono text-[11px]"
+                    >
+                      <i className="fas fa-hourglass-half text-amber-300 text-[10px]" />
+                      <span>Session {sessionRemaining}</span>
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

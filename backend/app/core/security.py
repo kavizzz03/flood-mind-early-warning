@@ -1,6 +1,7 @@
 """Password hashing (PHP $2y$ compatible) and signed session cookie helpers."""
 
-from typing import Optional
+from datetime import timezone
+from typing import Optional, Tuple
 
 import bcrypt
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -53,14 +54,26 @@ def create_admin_token(username: str) -> str:
     return _serializer("floodmind-admin-session").dumps({"admin_username": username})
 
 
-def read_admin_token(token: Optional[str]) -> Optional[str]:
-    """Validate an admin session token and return the username."""
+def read_admin_token_info(token: Optional[str]) -> Optional[Tuple[str, int]]:
+    """Validate an admin session token (6-hour TTL) and return (username, expires_at_unix)."""
     if not token:
         return None
     settings = get_settings()
+    max_age = int(settings.admin_session_max_age_seconds)
     try:
-        data = _serializer("floodmind-admin-session").loads(token, max_age=settings.session_max_age_seconds)
+        data, issued_dt = _serializer("floodmind-admin-session").loads(
+            token, max_age=max_age, return_timestamp=True
+        )
         username = data.get("admin_username")
-        return str(username) if username else None
+        if not username:
+            return None
+        issued_ts = int(issued_dt.replace(tzinfo=timezone.utc).timestamp()) if issued_dt.tzinfo is None else int(issued_dt.timestamp())
+        return str(username), issued_ts + max_age
     except (BadSignature, SignatureExpired):
         return None
+
+
+def read_admin_token(token: Optional[str]) -> Optional[str]:
+    """Validate an admin session token (6-hour TTL) and return the username."""
+    info = read_admin_token_info(token)
+    return info[0] if info else None

@@ -1,12 +1,16 @@
 """Unit tests for password hashing ($2y$ compatibility) and signed session tokens."""
 
+import time
 import bcrypt
 
+from app.core.config import Settings, get_settings
+from app.core.mailer import active_mail_transport, is_smtp_configured
 from app.core.security import (
     create_admin_token,
     create_session_token,
     hash_password,
     read_admin_token,
+    read_admin_token_info,
     read_session_token,
     verify_password,
 )
@@ -37,3 +41,22 @@ def test_subscriber_and_admin_session_token_isolation() -> None:
     adm_token = create_admin_token("admin")
     assert read_admin_token(adm_token) == "admin"
     assert read_session_token(adm_token) is None
+
+
+def test_admin_session_expires_after_6_hours() -> None:
+    settings = get_settings()
+    assert settings.admin_session_max_age_seconds == 21600
+    now = int(time.time())
+    adm_token = create_admin_token("admin")
+    info = read_admin_token_info(adm_token)
+    assert info is not None
+    username, expires_at = info
+    assert username == "admin"
+    assert abs((expires_at - now) - 21600) <= 5
+
+
+def test_mail_transport_priority_supports_https_and_webhook() -> None:
+    assert active_mail_transport(Settings(resend_api_key="re_123", smtp_user="", smtp_password="")) == "resend"
+    assert active_mail_transport(Settings(resend_api_key="", brevo_api_key="xkeysib-123", smtp_user="", smtp_password="")) == "brevo"
+    assert active_mail_transport(Settings(resend_api_key="", brevo_api_key="", mail_webhook_url="https://script.google.com/macros/s/abc/exec", smtp_user="", smtp_password="")) == "webhook"
+    assert is_smtp_configured(Settings(resend_api_key="", brevo_api_key="", mail_webhook_url="https://script.google.com/macros/s/abc/exec", smtp_user="", smtp_password="")) is True

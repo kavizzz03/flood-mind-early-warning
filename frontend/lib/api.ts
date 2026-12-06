@@ -71,11 +71,18 @@ export const api = {
     fields: Record<string, string> = {}
   ) => send<AuthResult>('POST', 'auth', { action, ...fields }),
 
-  adminMe: () => get<{ admin: AdminProfile | null }>('admin/me'),
+  adminMe: () =>
+    get<{ admin: AdminProfile | null; session_expires_at?: number | null; session_max_age_seconds?: number }>('admin/me'),
   adminCreateRiver: (payload: { key: string; name: string; name_si?: string; name_ta?: string; latitude?: number; longitude?: number }) =>
     send<RiverInfo>('POST', 'admin/rivers', payload),
   adminLogin: (username: string, password: string) =>
-    send<{ success: boolean; message: string; admin: AdminProfile | null }>('POST', 'admin/login', { username, password }),
+    send<{
+      success: boolean;
+      message: string;
+      admin: AdminProfile | null;
+      session_expires_at?: number | null;
+      session_max_age_seconds?: number;
+    }>('POST', 'admin/login', { username, password }),
   adminLogout: () => send<{ success: boolean }>('POST', 'admin/logout'),
   adminStats: () => get<AdminStats>('admin/stats'),
   adminGetScheduler: () => get<MLSchedulerStatus>('admin/ml-scheduler'),
@@ -102,6 +109,7 @@ export const api = {
   adminMailStatus: () =>
     get<{
       smtp_configured: boolean;
+      mail_transport?: string;
       smtp_host: string;
       smtp_port: number;
       smtp_user_masked: string;

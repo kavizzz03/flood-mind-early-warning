@@ -8,6 +8,7 @@ import html
 import json
 import re
 import smtplib
+import socket
 import ssl
 from typing import Any, Callable, Dict, List, Tuple
 import urllib.request
@@ -18,12 +19,23 @@ from app.core.config import Settings, get_settings
 SL_TZ = timezone(timedelta(hours=5, minutes=30))
 
 
-def is_smtp_configured(settings: Settings | None = None) -> bool:
-    """Return True when HTTPS mail API (Resend/Brevo) or SMTP credentials are configured."""
+def active_mail_transport(settings: Settings | None = None) -> str:
+    """Return active mail transport: resend | brevo | webhook | smtp | none."""
     cfg = settings or get_settings()
-    if (cfg.resend_api_key or "").strip() or (cfg.brevo_api_key or "").strip():
-        return True
-    return bool((cfg.smtp_user or "").strip() and (cfg.smtp_password or "").strip())
+    if (cfg.resend_api_key or "").strip():
+        return "resend"
+    if (cfg.brevo_api_key or "").strip():
+        return "brevo"
+    if (cfg.mail_webhook_url or "").strip():
+        return "webhook"
+    if (cfg.smtp_user or "").strip() and (cfg.smtp_password or "").strip():
+        return "smtp"
+    return "none"
+
+
+def is_smtp_configured(settings: Settings | None = None) -> bool:
+    """Return True when HTTPS mail API (Resend/Brevo/Webhook) or SMTP credentials are configured."""
+    return active_mail_transport(settings) != "none"
 
 
 def effective_from_email(settings: Settings | None = None) -> str:
@@ -143,9 +155,11 @@ def _send_via_https_api(
     build_message: Callable[[Dict[str, Any], str], Tuple[str, str]],
     header_title: str,
 ) -> Dict[str, Any]:
-    """Send official emails over HTTPS (port 443) via Resend or Brevo (works on Render Free Tier)."""
+    """Send official emails over HTTPS (port 443) via Resend, Brevo, or Webhook (works on Render Free Tier)."""
     resend_key = (cfg.resend_api_key or "").strip()
     brevo_key = (cfg.brevo_api_key or "").strip()
+    webhook_url = (cfg.mail_webhook_url or "").strip()
+    webhook_secret = (cfg.mail_webhook_secret or "").strip()
     sent = 0
     failed = 0
     last_error = ""
@@ -183,7 +197,7 @@ def _send_via_https_api(
                     },
                     method="POST",
                 )
-            else:
+            elif brevo_key:
                 body = json.dumps(
                     {
                         "sender": {"name": cfg.smtp_from_name, "email": sender},
@@ -201,6 +215,25 @@ def _send_via_https_api(
                         "Content-Type": "application/json",
                         "Accept": "application/json",
                     },
+                    method="POST",
+                )
+            else:
+                body = json.dumps(
+                    {
+                        "secret": webhook_secret,
+                        "to": to_email,
+                        "to_name": to_name or to_email,
+                        "from_name": cfg.smtp_from_name,
+                        "from_email": sender,
+                        "subject": subj.strip(),
+                        "html": html_part,
+                        "text": plain_part,
+                    }
+                ).encode("utf-8")
+                req = urllib.request.Request(
+                    webhook_url,
+                    data=body,
+                    headers={"Content-Type": "application/json"},
                     method="POST",
                 )
 
@@ -223,6 +256,27 @@ def _send_via_https_api(
     }
 
 
+def _open_ipv4_smtp_connection(host: str, port: int, context: ssl.SSLContext, timeout: int = 15):
+    """Connect to SMTP using IPv4 first to avoid IPv6 [Errno 101] Network is unreachable on Docker/Render."""
+    ipv4_addr = host
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        if infos:
+            ipv4_addr = infos[0][4][0]
+    except Exception:
+        ipv4_addr = host
+
+    if port == 465:
+        conn = smtplib.SMTP_SSL(ipv4_addr, port, timeout=timeout, context=context)
+        return conn
+
+    conn = smtplib.SMTP(ipv4_addr, port, timeout=timeout)
+    if hasattr(conn, "_host"):
+        conn._host = host  # Preserve TLS SNI hostname when connecting via resolved IPv4
+    conn.starttls(context=context)
+    return conn
+
+
 def send_smtp_messages(
     recipients: List[Dict[str, Any]],
     build_message: Callable[[Dict[str, Any], str], Tuple[str, str]],
@@ -240,7 +294,7 @@ def send_smtp_messages(
         }
 
     sender = effective_from_email(cfg)
-    if (cfg.resend_api_key or "").strip() or (cfg.brevo_api_key or "").strip():
+    if active_mail_transport(cfg) in ("resend", "brevo", "webhook"):
         return _send_via_https_api(cfg, sender, recipients, build_message, header_title)
 
     sender_domain = sender.split("@", 1)[1] if "@" in sender else "floodmind.lk"
@@ -256,14 +310,7 @@ def send_smtp_messages(
     connected_exc: Exception | None = None
     for port in ports_to_try:
         try:
-            if port == 465:
-                conn_ctx = smtplib.SMTP_SSL(cfg.smtp_host, port, timeout=15, context=context)
-            else:
-                conn_ctx = smtplib.SMTP(cfg.smtp_host, port, timeout=15)
-
-            with conn_ctx as server:
-                if port != 465:
-                    server.starttls(context=context)
+            with _open_ipv4_smtp_connection(cfg.smtp_host, port, context=context, timeout=15) as server:
                 server.login(cfg.smtp_user.strip(), cfg.smtp_password)
 
                 for r in recipients:
@@ -310,7 +357,7 @@ def send_smtp_messages(
             "failed": len(recipients) - sent,
             "message": (
                 f"SMTP connection error: {connected_exc}. "
-                "If hosting on Render Free Tier (which blocks outbound SMTP ports 587/465), set RESEND_API_KEY or BREVO_API_KEY in Environment Variables to send via HTTPS (port 443)."
+                "Render Free Tier blocks outbound SMTP ports 587/465. Set BREVO_API_KEY, RESEND_API_KEY, or MAIL_WEBHOOK_URL in Render Environment Variables to send via HTTPS (port 443)."
             ),
         }
 

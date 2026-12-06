@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     smtp_from_name: str = "FloodMind Early Warning System"
     resend_api_key: str = ""
     brevo_api_key: str = ""
+    mail_webhook_url: str = ""
+    mail_webhook_secret: str = ""
 
     app_host: str = "127.0.0.1"
     app_port: int = 8000
@@ -41,6 +43,7 @@ class Settings(BaseSettings):
     session_secret_key: str = "change-me-to-a-long-random-secret-key"
     session_cookie_name: str = "floodmind_session"
     session_max_age_seconds: int = 604800
+    admin_session_max_age_seconds: int = 21600
 
     timezone: str = "Asia/Colombo"
 
