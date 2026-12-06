@@ -42,7 +42,7 @@ export default function ScrollToTopDrop() {
       aria-label={t('backToTop')}
       title={t('backToTop')}
       tabIndex={visible ? 0 : -1}
-      className={`fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 sm:bottom-6 sm:right-6 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#0B2340]/90 hover:bg-[#087985] text-[#F7F8F5] border border-[#18B6D2]/45 shadow-[0_8px_22px_rgba(11,35,64,0.28)] backdrop-blur-md flex items-center justify-center cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2] focus-visible:ring-offset-2 active:scale-95 ${
+      className={`fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 sm:bottom-6 sm:left-6 z-40 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#0B2340]/90 hover:bg-[#087985] text-[#F7F8F5] border border-[#18B6D2]/45 shadow-[0_8px_22px_rgba(11,35,64,0.28)] backdrop-blur-md flex items-center justify-center cursor-pointer transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2] focus-visible:ring-offset-2 active:scale-95 ${
         visible
           ? 'visible opacity-100 translate-y-0 pointer-events-auto'
           : 'invisible opacity-0 translate-y-2 pointer-events-none'

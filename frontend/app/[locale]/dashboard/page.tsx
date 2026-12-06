@@ -3,9 +3,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
+import { useRouter } from '@/i18n/navigation';
 import AppHeader from '@/components/AppHeader';
 import ZoneContextBar from '@/components/ZoneContextBar';
 import BasinAlertBanner from '@/components/BasinAlertBanner';
+import SafetyThresholdsCard from '@/components/SafetyThresholdsCard';
 import Footer from '@/components/Footer';
 import LazySection, { LazyCardSkeleton, PageShellSkeleton } from '@/components/LazySection';
 import { RiverProvider, useRiver } from '@/components/RiverContext';
@@ -101,10 +103,10 @@ function buildStationFallbackZoneData(
 function DashboardContent() {
   const locale = useLocale();
   const tRead = useTranslations('readings');
-  const tThresh = useTranslations('thresholds');
   const tKit = useTranslations('emergencyKit');
   const tErr = useTranslations('errors');
   const tCommon = useTranslations('common');
+  const router = useRouter();
   const { rivers, selectedRiverId, activeRiver, setSelectedRiverId } = useRiver();
 
   const pageShellRef = useRef<HTMLDivElement | null>(null);
@@ -116,7 +118,21 @@ function DashboardContent() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [sel, setSel] = useState<ZoneSelection>({ district: '', local_authority: '', gn_zone: '' });
   const [zoneData, setZoneData] = useState<ZoneData | null>(null);
-  const [alert, setAlert] = useState<FloodAlert | null>(null);
+  const [alertState, setAlertState] = useState<{ queue: FloodAlert[]; total: number }>({ queue: [], total: 0 });
+  const enqueueAlert = useCallback((next: FloodAlert) => {
+    setAlertState((prev) => {
+      if (prev.queue.some((a) => a.stationName === next.stationName && a.severity === next.severity)) return prev;
+      const queue = [...prev.queue, next];
+      return { queue, total: Math.max(prev.total, queue.length) };
+    });
+  }, []);
+  const clearAlerts = useCallback(() => setAlertState({ queue: [], total: 0 }), []);
+  const dismissCurrentAlert = useCallback(() => {
+    setAlertState((prev) => {
+      const rest = prev.queue.slice(1);
+      return rest.length === 0 ? { queue: [], total: 0 } : { queue: rest, total: prev.total };
+    });
+  }, []);
   const [notice, setNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [autoLoaded, setAutoLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -138,8 +154,13 @@ function DashboardContent() {
     history: HistoryPoint[];
     stations: StationInfo[];
   } | null>(null);
+  const [stationHistoryMap, setStationHistoryMap] = useState<Record<number, HistoryPoint[]>>({});
 
-  const anyModalOpen = authModalOpen || Boolean(chartModal);
+  const handleHistoryLoaded = useCallback((stId: number, rows: HistoryPoint[]) => {
+    setStationHistoryMap((prev) => ({ ...prev, [stId]: rows }));
+  }, []);
+
+  const anyModalOpen = authModalOpen || Boolean(chartModal) || alertState.queue.length > 0;
 
   // Restore open modal state across locale switches
   useEffect(() => {
@@ -157,7 +178,7 @@ function DashboardContent() {
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [enqueueAlert]);
 
   useEffect(() => {
     try {
@@ -207,8 +228,8 @@ function DashboardContent() {
       setLastUpdatedAt(new Date());
       setRefreshFailed(false);
       if (data.current) {
-        const a = evaluateAlert(data.current);
-        if (a) setAlert((prev) => prev ?? a);
+        const a = evaluateAlert(data.current, rKey);
+        if (a) enqueueAlert(a);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
@@ -218,7 +239,7 @@ function DashboardContent() {
         setError(tErrRef.current('zoneTelemetryFailed'));
       }
     }
-  }, []);
+  }, [enqueueAlert]);
 
   // Load all data for the newly selected river (locations, stations, profile, predictions fallback)
   useEffect(() => {
@@ -303,8 +324,8 @@ function DashboardContent() {
           const fallbackData = buildStationFallbackZoneData(stationsList[0], predsList);
           setZoneData(fallbackData);
           if (fallbackData.current) {
-            const a = evaluateAlert(fallbackData.current);
-            if (a) setAlert(a);
+            const a = evaluateAlert(fallbackData.current, rKey);
+            if (a) enqueueAlert(a);
           }
         } else {
           setZoneData(null);
@@ -320,7 +341,7 @@ function DashboardContent() {
     return () => {
       active = false;
     };
-  }, [selectedRiverId, loadZone]);
+  }, [selectedRiverId, loadZone, enqueueAlert]);
 
   // Live 30-second refresh for basin stations and active zone (preserves existing values during fetch)
   useEffect(() => {
@@ -355,7 +376,7 @@ function DashboardContent() {
   const onSelect = (v: ZoneSelection) => {
     setSel(v);
     setAutoLoaded(false);
-    setAlert(null);
+    clearAlerts();
     if (selectedRiverId) {
       try {
         if (v.gn_zone) {
@@ -378,7 +399,7 @@ function DashboardContent() {
 
   const handleSelectStation = useCallback(
     (station: StationInfo) => {
-      setAlert(null);
+      clearAlerts();
       const matchingZone = locations.find((z) => z.station_id === station.id);
       if (matchingZone && selectedRiverId) {
         const nextSel = {
@@ -400,7 +421,7 @@ function DashboardContent() {
         setZoneData(buildStationFallbackZoneData(station, []));
       }
     },
-    [locations, loadZone, selectedRiverId]
+    [locations, loadZone, selectedRiverId, clearAlerts]
   );
 
   const onAuthResult = (p: Profile | null, message: string, type: 'success' | 'error' | '') => {
@@ -409,7 +430,7 @@ function DashboardContent() {
     if (p && selectedRiverId && locations.some((z) => z.gn_zone === p.gn_zone)) {
       setSel({ district: p.district, local_authority: p.local_authority, gn_zone: p.gn_zone });
       setAutoLoaded(true);
-      setAlert(null);
+      clearAlerts();
       loadZone(p.gn_zone, selectedRiverId);
     }
   };
@@ -422,7 +443,7 @@ function DashboardContent() {
   const handleRiverSelect = useCallback(
     (nextId: string) => {
       if (!nextId || nextId === selectedRiverId) return;
-      setAlert(null);
+      clearAlerts();
       setError('');
       setSel({ district: '', local_authority: '', gn_zone: '' });
       setZoneData(null);
@@ -431,7 +452,7 @@ function DashboardContent() {
       setZonePickerOpen(false);
       setSelectedRiverId(nextId);
     },
-    [selectedRiverId, setSelectedRiverId]
+    [selectedRiverId, setSelectedRiverId, clearAlerts]
   );
 
   const openAuthModal = () => {
@@ -479,7 +500,48 @@ function DashboardContent() {
   const minorM = cur ? parseFloat(cur.minor_flood_m) || 0 : 0;
   const majorM = cur ? parseFloat(cur.major_flood_m) || 0 : 0;
   const criticalM = cur ? parseFloat(cur.critical_flood_m) || 8 : 8;
-  const fillPct = waterLevel !== null ? Math.min(Math.max((waterLevel / (criticalM || 8)) * 100, 10), 100) : 10;
+
+  const waterTrend = useMemo(() => {
+    if (!assignedStationId || waterLevel === null) return null;
+    const pts = stationHistoryMap[assignedStationId];
+    if (!pts || pts.length < 2) return null;
+
+    const parsed = pts
+      .map((p) => {
+        const iso = p.recorded_at.includes('T') ? p.recorded_at : p.recorded_at.replace(' ', 'T');
+        return { ms: new Date(iso).getTime(), level: parseFloat(p.scaled_depth_meters) };
+      })
+      .filter((p) => Number.isFinite(p.ms) && Number.isFinite(p.level))
+      .sort((a, b) => a.ms - b.ms);
+
+    if (parsed.length < 2) return null;
+    const latest = parsed[parsed.length - 1];
+    // Find a reference point ~1 to 6 hours before the latest reading
+    const targetMs = latest.ms - 60 * 60 * 1000;
+    let ref = parsed[parsed.length - 2];
+    for (let i = parsed.length - 2; i >= 0; i--) {
+      if (parsed[i].ms <= targetMs) {
+        ref = parsed[i];
+        break;
+      }
+    }
+    if (latest.ms - ref.ms > 12 * 60 * 60 * 1000) return null;
+    const delta = waterLevel - ref.level;
+    if (Math.abs(delta) < 0.03) {
+      return { direction: 'stable' as const, delta: 0 };
+    }
+    return {
+      direction: delta > 0 ? ('rising' as const) : ('falling' as const),
+      delta: Math.abs(delta),
+    };
+  }, [assignedStationId, stationHistoryMap, waterLevel]);
+
+  const recordedTimeLabel = (() => {
+    if (!cur?.recorded_at) return null;
+    const iso = cur.recorded_at.includes('T') ? cur.recorded_at : cur.recorded_at.replace(' ', 'T');
+    const d = new Date(iso);
+    return Number.isFinite(d.getTime()) ? formatTimeHHMM(d, locale) : null;
+  })();
 
   const statusMeta = (() => {
     if (!hasTelemetry || waterLevel === null || !cur) {
@@ -523,10 +585,8 @@ function DashboardContent() {
       <div
         ref={pageShellRef}
         aria-hidden={anyModalOpen || undefined}
-        className="min-h-dvh bg-[#FAF8F4] text-[#111827] flex flex-col overflow-x-hidden"
+        className="min-h-dvh bg-[#F7F8F5] text-[#0B2340] flex flex-col overflow-x-hidden"
       >
-        {alert && <AlertModal alert={alert} onClose={() => setAlert(null)} />}
-
         {/* Subtle top progress indicator for river switches & live refreshes */}
         {(riverLoading || isRefreshing) && (
           <div
@@ -540,7 +600,9 @@ function DashboardContent() {
         {/* Tier 1: Primary Navigation Bar (Admin Hub removed) */}
         <AppHeader
           selectedRiverId={selectedRiverId}
+          riverName={activeRiver.name}
           assignedStationId={assignedStationId}
+          assignedStationName={localizedStationName}
           profile={profile}
           onOpenAuth={openAuthModal}
           onPrefetchAuth={prefetchAuthBundle}
@@ -575,6 +637,8 @@ function DashboardContent() {
             stations={activeStations}
             assignedStationId={assignedStationId}
             loading={riverLoading}
+            refreshFailed={refreshFailed}
+            lastUpdatedLabel={lastUpdatedLabel}
             onSeeBasin={scrollToBasin}
           />
 
@@ -597,71 +661,103 @@ function DashboardContent() {
             </div>
           )}
 
-          {/* Row 1: Four Live Telemetry KPI Cards */}
-          <section aria-label={tRead('liveMetricsAria')} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. Station Water Level */}
-            <div className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 flex items-center gap-4">
-              <div className="relative w-4 h-16 rounded-full border border-[#D8D1C2] bg-[#FAF8F4] overflow-hidden shrink-0">
-                <div
-                  className={`absolute bottom-0 left-0 right-0 transition-all duration-700 ${statusMeta.bar}`}
-                  style={{ height: `${fillPct}%` }}
-                />
+          {/* Row 1: Four Live Telemetry KPI Cards (2-col on mobile, 4-col on desktop) */}
+          <section aria-label={tRead('liveMetricsAria')} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {/* 1. Station Water Level (Prioritized) */}
+            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  {tRead('waterLevel')}
+                </span>
+                <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${statusMeta.pill}`}>
+                  {statusMeta.text}
+                </span>
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                    {tRead('waterLevel')}
+
+              <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
+                {riverLoading ? (
+                  <span className="inline-block h-7 w-24 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
+                ) : waterLevel !== null ? (
+                  <>
+                    {formatDecimal(waterLevel, locale, 2)}{' '}
+                    <span className="text-sm sm:text-base font-semibold text-[#64748B]">{unitM}</span>
+                  </>
+                ) : (
+                  <span className="text-[#94A3B8] text-xl">-- {unitM}</span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[#64748B]">
+                {waterTrend ? (
+                  <span
+                    className={`inline-flex items-center gap-1 font-semibold ${
+                      waterTrend.direction === 'rising'
+                        ? 'text-[#B45309]'
+                        : waterTrend.direction === 'falling'
+                          ? 'text-[#087985]'
+                          : 'text-[#475569]'
+                    }`}
+                  >
+                    <i
+                      className={`fas ${
+                        waterTrend.direction === 'rising'
+                          ? 'fa-arrow-trend-up'
+                          : waterTrend.direction === 'falling'
+                            ? 'fa-arrow-trend-down'
+                            : 'fa-minus'
+                      } text-[10px]`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {waterTrend.direction === 'rising'
+                        ? tRead('trendRising', { delta: formatDecimal(waterTrend.delta, locale, 2) })
+                        : waterTrend.direction === 'falling'
+                          ? tRead('trendFalling', { delta: formatDecimal(waterTrend.delta, locale, 2) })
+                          : tRead('trendStable')}
+                    </span>
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusMeta.pill}`}>
-                    {statusMeta.text}
+                ) : (
+                  <span className="truncate">{localizedStationName ?? activeRiver.name}</span>
+                )}
+                {recordedTimeLabel && (
+                  <span className="text-[10px] text-[#94A3B8] whitespace-nowrap">
+                    {tRead('recordedAt', { time: recordedTimeLabel })}
                   </span>
-                </div>
-                <div className="text-2xl sm:text-3xl font-extrabold text-[#111827] leading-tight mt-1 tabular-nums">
-                  {riverLoading ? (
-                    <span className="inline-block h-7 w-24 rounded-lg bg-[#EFECE4] animate-pulse align-middle" aria-hidden="true" />
-                  ) : waterLevel !== null ? (
-                    <>
-                      {formatDecimal(waterLevel, locale, 2)} <span className="text-base font-semibold text-[#6B7280]">{unitM}</span>
-                    </>
-                  ) : (
-                    <span className="text-[#9CA3AF] text-xl">-- {unitM}</span>
-                  )}
-                </div>
-                <div className="text-[11px] text-[#6B7280] mt-0.5 truncate">
-                  {localizedStationName ?? activeRiver.name}
-                </div>
+                )}
               </div>
             </div>
 
             {/* 2. Station Rainfall */}
-            <div className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 flex flex-col justify-between gap-2">
+            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                    {tRead('stationRainfall')}
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-extrabold text-[#0E5A64] leading-tight mt-1 tabular-nums">
-                    {riverLoading ? (
-                      <span className="inline-block h-7 w-24 rounded-lg bg-[#E8F2F3] animate-pulse align-middle" aria-hidden="true" />
-                    ) : rainfallVal !== null ? (
-                      <>
-                        {formatDecimal(rainfallVal, locale, 1)} <span className="text-base font-semibold text-[#6B7280]">{unitMm}</span>
-                      </>
-                    ) : (
-                      <span className="text-[#9CA3AF] text-xl">-- {unitMm}</span>
-                    )}
-                  </div>
-                </div>
-                <div className="w-9 h-9 rounded-xl bg-[#E8F2F3] text-[#0E5A64] flex items-center justify-center shrink-0">
-                  <i className="fas fa-cloud-rain text-base" />
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  {tRead('stationRainfall')}
+                </span>
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#E6F4F7] text-[#087985] flex items-center justify-center shrink-0">
+                  <i className="fas fa-cloud-rain text-xs sm:text-sm" aria-hidden="true" />
                 </div>
               </div>
-              <div className="border-b border-[#E6E1D6] flex items-end gap-1.5 h-6 px-0.5" aria-hidden="true">
+
+              <div className="text-2xl sm:text-3xl font-extrabold text-[#087985] leading-tight tabular-nums">
+                {riverLoading ? (
+                  <span className="inline-block h-7 w-24 rounded-lg bg-[#E6F4F7] animate-pulse align-middle" aria-hidden="true" />
+                ) : rainfallVal !== null ? (
+                  <>
+                    {formatDecimal(rainfallVal, locale, 1)}{' '}
+                    <span className="text-sm sm:text-base font-semibold text-[#64748B]">{unitMm}</span>
+                  </>
+                ) : (
+                  <span className="text-[#94A3B8] text-xl">-- {unitMm}</span>
+                )}
+              </div>
+
+              <div className="border-b border-[#E2E8F0] flex items-end gap-1 h-5 px-0.5" aria-hidden="true">
                 {rainfallSparkBars.map((h, i) => (
                   <div
                     key={i}
-                    className={`flex-1 rounded-t-sm transition-all duration-500 ${i === 0 ? 'bg-[#0E5A64]' : 'bg-[#7CB3BC]'
-                      }`}
+                    className={`flex-1 rounded-t-sm transition-all duration-500 ${
+                      i === 0 ? 'bg-[#087985]' : 'bg-[#7CB3BC]'
+                    }`}
                     style={{ height: `${h}%` }}
                   />
                 ))}
@@ -669,121 +765,91 @@ function DashboardContent() {
             </div>
 
             {/* 3. Station Temperature */}
-            <div className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] flex items-center justify-center shrink-0">
-                <i className="fas fa-temperature-half text-xl text-[#D97706]" />
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                   {tRead('temperature')}
+                </span>
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] flex items-center justify-center shrink-0">
+                  <i className="fas fa-temperature-half text-xs sm:text-sm text-[#D97706]" aria-hidden="true" />
                 </div>
-                <div className="text-2xl sm:text-3xl font-extrabold text-[#111827] leading-tight mt-0.5 tabular-nums">
-                  {riverLoading ? (
-                    <span className="inline-block h-7 w-20 rounded-lg bg-[#EFECE4] animate-pulse align-middle" aria-hidden="true" />
-                  ) : tempVal !== null ? (
-                    <>
-                      {formatDecimal(tempVal, locale, 1)} <span className="text-base font-semibold text-[#6B7280]">{unitC}</span>
-                    </>
-                  ) : (
-                    <span className="text-[#9CA3AF] text-xl">-- {unitC}</span>
-                  )}
-                </div>
-                <div className="text-[11px] text-[#6B7280] mt-0.5">{tRead('surfaceWeather')}</div>
               </div>
+
+              <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
+                {riverLoading ? (
+                  <span className="inline-block h-7 w-20 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
+                ) : tempVal !== null ? (
+                  <>
+                    {formatDecimal(tempVal, locale, 1)}{' '}
+                    <span className="text-sm sm:text-base font-semibold text-[#64748B]">{unitC}</span>
+                  </>
+                ) : (
+                  <span className="text-[#94A3B8] text-xl">-- {unitC}</span>
+                )}
+              </div>
+
+              <div className="text-[11px] text-[#64748B] truncate">{tRead('surfaceWeather')}</div>
             </div>
 
             {/* 4. Station Humidity */}
-            <div className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#E8F2F3] border border-[#BFE0E4] flex items-center justify-center shrink-0">
-                <i className="fas fa-droplet text-xl text-[#0E5A64]" />
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                   {tRead('relativeHumidity')}
+                </span>
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#E6F4F7] border border-[#CBE3EA] flex items-center justify-center shrink-0">
+                  <i className="fas fa-droplet text-xs sm:text-sm text-[#087985]" aria-hidden="true" />
                 </div>
-                <div className="text-2xl sm:text-3xl font-extrabold text-[#111827] leading-tight mt-0.5 tabular-nums">
-                  {riverLoading ? (
-                    <span className="inline-block h-7 w-16 rounded-lg bg-[#EFECE4] animate-pulse align-middle" aria-hidden="true" />
-                  ) : humidityVal !== null ? (
-                    <>
-                      {Math.round(humidityVal)}
-                      <span className="text-base font-semibold text-[#6B7280] ml-0.5">{unitPct}</span>
-                    </>
-                  ) : (
-                    <span className="text-[#9CA3AF] text-xl">-- {unitPct}</span>
-                  )}
-                </div>
-                <div className="text-[11px] text-[#6B7280] mt-0.5">{tRead('stationSensor')}</div>
               </div>
+
+              <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
+                {riverLoading ? (
+                  <span className="inline-block h-7 w-16 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
+                ) : humidityVal !== null ? (
+                  <>
+                    {Math.round(humidityVal)}
+                    <span className="text-sm sm:text-base font-semibold text-[#64748B] ml-0.5">{unitPct}</span>
+                  </>
+                ) : (
+                  <span className="text-[#94A3B8] text-xl">-- {unitPct}</span>
+                )}
+              </div>
+
+              <div className="text-[11px] text-[#64748B] truncate">{tRead('stationSensor')}</div>
             </div>
           </section>
 
-          {/* Row 2: Thresholds + Forecast (Left) | Interactive Station/River Map (Right) */}
+          {/* Row 2: Mobile order: Thresholds -> Map -> Forecast | Desktop: Thresholds + Forecast (Left) | Map (Right) */}
           <div className="grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-5 items-stretch">
-            <div className="space-y-5 flex flex-col justify-between min-w-0">
-              {/* Safety Thresholds Card */}
-              <section className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <h2 className="text-sm font-bold text-[#111827] flex items-center gap-2 min-w-0 break-words">
-                    <i className="fas fa-sliders-h text-[#0E5A64] shrink-0" />
-                    <span className="break-words">
-                      {tThresh('sectionTitle', { target: localizedStationName ?? activeRiver.name })}
-                    </span>
-                  </h2>
-                  {waterLevel !== null && (
-                    <span className="text-xs font-mono font-bold text-[#0E5A64] tabular-nums">
-                      {tRead('currentLabel', { value: formatDecimal(waterLevel, locale, 2) })}
-                    </span>
-                  )}
-                </div>
+            <div className="order-1 lg:col-start-1 lg:row-start-1 min-w-0">
+              <SafetyThresholdsCard
+                targetLabel={localizedStationName ?? activeRiver.name}
+                riverName={activeRiver.name}
+                hasStationData={Boolean(cur)}
+                hasStations={activeStations.length > 0}
+                riverLoading={riverLoading}
+                waterLevel={waterLevel}
+                minorM={minorM}
+                majorM={majorM}
+                criticalM={criticalM}
+                statusBarClass={statusMeta.bar}
+              />
+            </div>
 
-                {cur ? (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 font-mono text-xs">
-                      <div className="bg-[#FFFBEB] border border-[#FCD34D] rounded-xl p-2.5 sm:p-3 text-center">
-                        <div className="text-xs sm:text-[10px] font-bold text-[#92400E] uppercase">{tThresh('minorFlood')}</div>
-                        <div className="text-sm sm:text-base font-extrabold text-[#B45309] mt-0.5 tabular-nums">
-                          {formatDecimal(minorM, locale, 2)} {unitM}
-                        </div>
-                      </div>
-                      <div className="bg-[#FFF5EB] border border-[#F5B076] rounded-xl p-2.5 sm:p-3 text-center">
-                        <div className="text-xs sm:text-[10px] font-bold text-[#9A3412] uppercase">{tThresh('majorFlood')}</div>
-                        <div className="text-sm sm:text-base font-extrabold text-[#C2410C] mt-0.5 tabular-nums">
-                          {formatDecimal(majorM, locale, 2)} {unitM}
-                        </div>
-                      </div>
-                      <div className="bg-[#FDF2F2] border border-[#E5989B] rounded-xl p-2.5 sm:p-3 text-center">
-                        <div className="text-xs sm:text-[10px] font-bold text-[#7F1D1D] uppercase">{tThresh('criticalLevel')}</div>
-                        <div className="text-sm sm:text-base font-extrabold text-[#B91C1C] mt-0.5 tabular-nums">
-                          {formatDecimal(criticalM, locale, 2)} {unitM}
-                        </div>
-                      </div>
-                    </div>
+            <div className="order-2 lg:col-start-2 lg:row-start-1 lg:row-span-2 min-w-0 h-full">
+              <LazySection minHeight={360} className="h-full">
+                <StationMapCard
+                  riverKey={selectedRiverId}
+                  riverName={activeRiver.name}
+                  riverLat={activeRiver.latitude}
+                  riverLon={activeRiver.longitude}
+                  stationId={assignedStationId}
+                  onSelectStation={handleSelectStation}
+                />
+              </LazySection>
+            </div>
 
-                    {/* Visual Level Progress Bar */}
-                    <div className="space-y-1">
-                      <div className="w-full h-2.5 rounded-full bg-[#F5F2EB] border border-[#E6E1D6] overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-700 ${statusMeta.bar}`}
-                          style={{ width: `${fillPct}%` }}
-                        />
-                      </div>
-                      <div className="flex justify-between text-[10px] font-mono text-[#6B7280]">
-                        <span>{tThresh('baseline')}</span>
-                        <span>{tThresh('criticalCap', { value: formatDecimal(criticalM, locale, 2) })}</span>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-4 text-xs text-[#6B7280]">
-                    {activeStations.length === 0 && !riverLoading
-                      ? tThresh('noStationsForRiver', { river: activeRiver.name })
-                      : tThresh('selectZoneHint', { river: activeRiver.name })}
-                  </div>
-                )}
-              </section>
-
-              {/* 4-Day Hydro-Meteorological Forecast */}
+            <div className="order-3 lg:col-start-1 lg:row-start-2 min-w-0">
               <LazySection minHeight={172}>
                 <PredictiveModelsCard
                   key={`forecast-${selectedRiverId}`}
@@ -792,18 +858,6 @@ function DashboardContent() {
                 />
               </LazySection>
             </div>
-
-            {/* Right Panel: Interactive River / Station Map */}
-            <LazySection minHeight={360} className="h-full">
-              <StationMapCard
-                riverKey={selectedRiverId}
-                riverName={activeRiver.name}
-                riverLat={activeRiver.latitude}
-                riverLon={activeRiver.longitude}
-                stationId={assignedStationId}
-                onSelectStation={handleSelectStation}
-              />
-            </LazySection>
           </div>
 
           {/* Row 3: Water Level Trends | Basin Critical Threshold Mapping */}
@@ -817,6 +871,7 @@ function DashboardContent() {
                 minorFloodM={cur ? minorM : null}
                 majorFloodM={cur ? majorM : null}
                 criticalFloodM={cur ? criticalM : null}
+                onHistoryLoaded={handleHistoryLoaded}
                 onExpand={(loadedHistory) =>
                   setChartModal({ mode: 'trend', history: loadedHistory, stations: [] })
                 }
@@ -860,6 +915,21 @@ function DashboardContent() {
 
         <Footer />
       </div>
+
+      {/* Flood Alert Dialog / Bottom Sheet */}
+      {alertState.queue.length > 0 && (
+        <AlertModal
+          alert={alertState.queue[0]}
+          queueIndex={alertState.total - alertState.queue.length + 1}
+          queueTotal={alertState.total}
+          onClose={dismissCurrentAlert}
+          onViewStation={(a) => {
+            clearAlerts();
+            const targetRiver = a.riverId || selectedRiverId;
+            router.push(targetRiver ? `/water-monitor?river=${encodeURIComponent(targetRiver)}` : '/water-monitor');
+          }}
+        />
+      )}
 
       {/* Subscriber Auth / Profile Modal */}
       {authModalOpen && (

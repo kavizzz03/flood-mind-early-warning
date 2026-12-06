@@ -12,7 +12,6 @@ const OPTIONS: { code: Lang; label: string; shortLabel: string; nativeName: stri
 
 export default function LanguageSwitcher({
   variant = 'light',
-  compactMobile = false,
 }: {
   variant?: 'light' | 'dark';
   compactMobile?: boolean;
@@ -47,7 +46,7 @@ export default function LanguageSwitcher({
       className={`flex items-center gap-0.5 p-1 rounded-full border ${
         isDark
           ? 'bg-[#0B2340]/65 backdrop-blur-md border-white/15'
-          : 'bg-white/80 border-[#BFE0E8]'
+          : 'bg-white/85 border-[#9ACCD8]'
       }`}
     >
       {OPTIONS.map((o, idx) => {
@@ -66,26 +65,17 @@ export default function LanguageSwitcher({
             aria-pressed={active}
             onClick={() => setLang(o.code)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
-            className={`${
-              compactMobile ? 'px-2 min-[420px]:px-2.5 sm:px-3' : 'px-2 xl:px-3'
-            } min-h-[32px] py-1 rounded-full text-xs leading-4 font-semibold transition cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 ${
+            className={`px-2 sm:px-2.5 min-h-[32px] py-1 rounded-full text-xs leading-4 font-bold transition cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 ${
               isDark
                 ? active
                   ? 'bg-[#18B6D2] text-[#0B2340] shadow-sm focus-visible:ring-[#18B6D2]'
                   : 'text-[#F7F8F5]/80 hover:text-white hover:bg-white/10 focus-visible:ring-[#18B6D2]'
                 : active
-                  ? 'bg-[#0E5A64] text-white shadow-sm focus-visible:ring-[#0E5A64]'
-                  : 'text-[#6B7280] hover:text-[#111827] hover:bg-white/70 focus-visible:ring-[#0E5A64]'
+                  ? 'bg-[#073E46] text-white shadow-sm focus-visible:ring-[#073E46]'
+                  : 'text-[#374151] hover:text-[#0F262C] hover:bg-white/70 focus-visible:ring-[#073E46]'
             }`}
           >
-            {compactMobile ? (
-              <>
-                <span className="min-[420px]:hidden">{o.shortLabel}</span>
-                <span className="hidden min-[420px]:inline">{o.label}</span>
-              </>
-            ) : (
-              o.label
-            )}
+            {o.shortLabel}
           </button>
         );
       })}

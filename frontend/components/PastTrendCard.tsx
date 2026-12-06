@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { api } from '@/lib/api';
 import type { HistoryPoint } from '@/lib/types';
@@ -22,6 +22,7 @@ interface Props {
   majorFloodM?: number | null;
   criticalFloodM?: number | null;
   onExpand?: (history: HistoryPoint[]) => void;
+  onHistoryLoaded?: (stationId: number, history: HistoryPoint[]) => void;
 }
 
 export default function PastTrendCard({
@@ -32,6 +33,7 @@ export default function PastTrendCard({
   majorFloodM = null,
   criticalFloodM = null,
   onExpand,
+  onHistoryLoaded,
 }: Props) {
   const locale = useLocale();
   const tCharts = useTranslations('charts');
@@ -42,6 +44,11 @@ export default function PastTrendCard({
   const [rangeLabel, setRangeLabel] = useState('');
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [exhausted, setExhausted] = useState(false);
+  const onHistoryLoadedRef = useRef(onHistoryLoaded);
+
+  useEffect(() => {
+    onHistoryLoadedRef.current = onHistoryLoaded;
+  }, [onHistoryLoaded]);
 
   useEffect(() => {
     if (!stationId) return;
@@ -53,6 +60,7 @@ export default function PastTrendCard({
           setHistory(rows);
           setLoadedStationId(stationId);
           setExhausted(false);
+          onHistoryLoadedRef.current?.(stationId, rows);
         }
       })
       .catch(() => {

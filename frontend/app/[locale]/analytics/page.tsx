@@ -1,250 +1,576 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Line } from 'react-chartjs-2';
+import { Bar, Line } from 'react-chartjs-2';
 import { useLocale, useTranslations } from 'next-intl';
 import '@/lib/chart';
 import { api } from '@/lib/api';
-import type { StationInfo } from '@/lib/types';
-import { formatDecimal, formatShortDate, formatTimeHHMM, getLocalizedStationName } from '@/i18n/format';
+import type { MatrixStation } from '@/lib/types';
+import { formatDateTime, formatDecimal, formatTimeHHMM, getLocalizedStationName } from '@/i18n/format';
 import { RiverProvider, useRiver } from '@/components/RiverContext';
 import AppHeader from '@/components/AppHeader';
 import ZoneContextBar from '@/components/ZoneContextBar';
+import MetricStatCard from '@/components/MetricStatCard';
 import Footer from '@/components/Footer';
 import { PageShellSkeleton } from '@/components/LazySection';
 
-const RANGES = ['24h', '4d', '7d', '30d'] as const;
+const RANGE_OPTIONS = [
+  { key: '24h', matrixRange: '24h', label: '24H' },
+  { key: '4d', matrixRange: '4d', label: '4 Days' },
+  { key: '7d', matrixRange: '7d', label: '7 Days' },
+  { key: '30d', matrixRange: '1m', label: '30 Days' },
+] as const;
 
-interface Day { date: string; min: number; max: number; rain: number; hum: number | string }
+type RangeKey = (typeof RANGE_OPTIONS)[number]['key'];
+
+interface StationAggregate {
+  id: number;
+  name: string;
+  avgLevel: number | null;
+  peakLevel: number | null;
+  totalRain: number;
+  validWaterCount: number;
+  minorCrossings: number;
+  majorCrossings: number;
+  criticalCrossings: number;
+  minorM: number;
+  majorM: number;
+  criticalM: number;
+}
 
 function AnalyticsContent() {
   const locale = useLocale();
   const tZone = useTranslations('stationTargeting');
   const tCharts = useTranslations('charts');
-  const tTools = useTranslations('tools');
-  const tThresh = useTranslations('thresholds');
-  const tF = useTranslations('forecast');
   const tRead = useTranslations('readings');
-  const tErr = useTranslations('errors');
   const tCommon = useTranslations('common');
 
   const searchParams = useSearchParams();
   const initialStationParam = searchParams.get('station_id');
   const { rivers, selectedRiverId, activeRiver, setSelectedRiverId } = useRiver();
 
-  const [stations, setStations] = useState<StationInfo[]>([]);
-  const [loadedRiver, setLoadedRiver] = useState('');
-  const [stationId, setStationId] = useState<number | null>(null);
-  const [range, setRange] = useState<(typeof RANGES)[number]>('24h');
-  const [series, setSeries] = useState<{ labels: string[]; values: number[] }>({ labels: [], values: [] });
-  const [forecast, setForecast] = useState<Day[] | null>(null);
-  const [forecastError, setForecastError] = useState(false);
+  const [range, setRange] = useState<RangeKey>('7d');
+  const [stationFilter, setStationFilter] = useState<string>(initialStationParam || 'all');
+  const [matrix, setMatrix] = useState<MatrixStation[] | null>(null);
+  const [loadedScope, setLoadedScope] = useState('');
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState('');
 
+  const activeRangeCfg = RANGE_OPTIONS.find((r) => r.key === range) ?? RANGE_OPTIONS[2];
+  const scopeKey = `${selectedRiverId}:${activeRangeCfg.matrixRange}`;
+
   useEffect(() => {
-    const rKey = selectedRiverId;
     let active = true;
     api
-      .stations(rKey)
-      .then((s) => {
+      .historicalMatrix(activeRangeCfg.matrixRange, selectedRiverId)
+      .then((rows) => {
         if (!active) return;
-        setStations(s);
-        setLoadedRiver(rKey);
+        setMatrix(rows);
+        setLoadedScope(scopeKey);
         setLastUpdatedLabel(formatTimeHHMM(new Date(), locale));
-        const requested = initialStationParam ? Number(initialStationParam) : null;
-        if (requested && s.some((x) => x.id === requested)) {
-          setStationId(requested);
-        } else if (s.length > 0) {
-          setStationId(s[0].id);
-        } else {
-          setStationId(null);
-          setSeries({ labels: [], values: [] });
-          setForecast(null);
-          setForecastError(false);
-        }
+        setStationFilter((prev) => {
+          if (prev === 'all') return 'all';
+          return rows.some((r) => String(r.station_metadata.id) === prev) ? prev : 'all';
+        });
       })
       .catch(() => {
         if (active) {
-          setStations([]);
-          setStationId(null);
-          setLoadedRiver(rKey);
+          setMatrix([]);
+          setLoadedScope(scopeKey);
         }
       });
     return () => {
       active = false;
     };
-  }, [locale, selectedRiverId, initialStationParam]);
+  }, [activeRangeCfg.matrixRange, locale, scopeKey, selectedRiverId]);
 
-  const activeStations = loadedRiver === selectedRiverId ? stations : [];
-  const station = activeStations.find((s) => s.id === stationId) ?? null;
-  const minor = parseFloat(station?.minor_flood_m ?? '0') || 0;
-  const major = parseFloat(station?.major_flood_m ?? '0') || 0;
-  const critical = parseFloat(station?.critical_flood_m ?? '0') || 0;
+  const loading = loadedScope !== scopeKey;
+  const allStations = useMemo(() => (loading ? [] : matrix ?? []), [loading, matrix]);
 
-  useEffect(() => {
-    if (stationId === null || loadedRiver !== selectedRiverId) return;
-    let active = true;
-    api
-      .analyticsSeries(range, stationId)
-      .then((res) => {
-        if (active) setSeries(res);
-      })
-      .catch(() => {
-        if (active) setSeries({ labels: [], values: [] });
+  const scopedStations = useMemo(() => {
+    if (stationFilter === 'all') return allStations;
+    return allStations.filter((s) => String(s.station_metadata.id) === stationFilter);
+  }, [allStations, stationFilter]);
+
+  const selectedStationObj =
+    stationFilter !== 'all'
+      ? allStations.find((s) => String(s.station_metadata.id) === stationFilter) ?? null
+      : null;
+
+  // Compute deterministic per-station aggregates across the basin
+  const stationAggregates = useMemo<StationAggregate[]>(() => {
+    return allStations.map((st) => {
+      const m = st.station_metadata;
+      const minorM = parseFloat(m.minor_flood_m) || 0;
+      const majorM = parseFloat(m.major_flood_m) || 0;
+      const criticalM = parseFloat(m.critical_flood_m) || 0;
+
+      let waterSum = 0;
+      let waterCount = 0;
+      let peak: number | null = null;
+      let totalRain = 0;
+      let minorCrossings = 0;
+      let majorCrossings = 0;
+      let criticalCrossings = 0;
+
+      for (const log of st.timeline_logs) {
+        if (log.scaled_depth_meters !== null && log.scaled_depth_meters !== '') {
+          const v = parseFloat(log.scaled_depth_meters);
+          if (Number.isFinite(v)) {
+            waterSum += v;
+            waterCount += 1;
+            if (peak === null || v > peak) peak = v;
+            if (criticalM > 0 && v >= criticalM) criticalCrossings += 1;
+            else if (majorM > 0 && v >= majorM) majorCrossings += 1;
+            else if (minorM > 0 && v >= minorM) minorCrossings += 1;
+          }
+        }
+        if (log.rainfall !== null && log.rainfall !== '') {
+          const r = parseFloat(log.rainfall);
+          if (Number.isFinite(r) && r > 0) totalRain += r;
+        }
+      }
+
+      return {
+        id: m.id,
+        name: getLocalizedStationName(m.name, locale),
+        avgLevel: waterCount > 0 ? waterSum / waterCount : null,
+        peakLevel: peak,
+        totalRain,
+        validWaterCount: waterCount,
+        minorCrossings,
+        majorCrossings,
+        criticalCrossings,
+        minorM,
+        majorM,
+        criticalM,
+      };
+    });
+  }, [allStations, locale]);
+
+  // Scoped summary KPIs
+  const scopedSummary = useMemo(() => {
+    const targets =
+      stationFilter === 'all'
+        ? stationAggregates
+        : stationAggregates.filter((a) => String(a.id) === stationFilter);
+
+    const validAvgs = targets.filter((t) => t.avgLevel !== null);
+    const avgWater =
+      validAvgs.length > 0
+        ? validAvgs.reduce((acc, t) => acc + (t.avgLevel ?? 0), 0) / validAvgs.length
+        : null;
+    const validPeaks = targets.filter((t) => t.peakLevel !== null);
+    const peakWater =
+      validPeaks.length > 0 ? Math.max(...validPeaks.map((t) => t.peakLevel ?? 0)) : null;
+    const totalRainfall = targets.reduce((acc, t) => acc + t.totalRain, 0);
+    const totalCrossings = targets.reduce(
+      (acc, t) => acc + t.minorCrossings + t.majorCrossings + t.criticalCrossings,
+      0
+    );
+
+    return { avgWater, peakWater, totalRainfall, totalCrossings };
+  }, [stationAggregates, stationFilter]);
+
+  // Time-bucketed water & rainfall patterns for the primary selected station (or first station with logs)
+  const primarySeriesStation = useMemo(() => {
+    if (selectedStationObj) return selectedStationObj;
+    return scopedStations.find((s) => s.timeline_logs.length > 0) ?? scopedStations[0] ?? null;
+  }, [scopedStations, selectedStationObj]);
+
+  const timeSeries = useMemo(() => {
+    if (!primarySeriesStation) return { labels: [], water: [], rain: [] };
+    const logs = primarySeriesStation.timeline_logs;
+    const labels: string[] = [];
+    const water: (number | null)[] = [];
+    const rain: number[] = [];
+
+    for (const log of logs) {
+      labels.push(formatDateTime(log.recorded_at, locale, false));
+      const w = log.scaled_depth_meters !== null ? parseFloat(log.scaled_depth_meters) : NaN;
+      water.push(Number.isFinite(w) ? w : null);
+      const r = log.rainfall !== null ? parseFloat(log.rainfall) : NaN;
+      rain.push(Number.isFinite(r) && r >= 0 ? r : 0);
+    }
+    return { labels, water, rain };
+  }, [locale, primarySeriesStation]);
+
+  // Deterministic River Insights
+  const insights = useMemo(() => {
+    const list: { title: string; detail: string; icon: string; tone: string }[] = [];
+    const withAvg = stationAggregates.filter((a) => a.avgLevel !== null);
+    if (withAvg.length > 0) {
+      const highestAvg = withAvg.reduce((best, cur) =>
+        (cur.avgLevel ?? 0) > (best.avgLevel ?? 0) ? cur : best
+      );
+      list.push({
+        title: 'Highest Average Water Level',
+        detail: `${highestAvg.name} averaged ${formatDecimal(highestAvg.avgLevel ?? 0, locale, 2)} ${tCommon('unitMeters')} over the ${activeRangeCfg.label} period.`,
+        icon: 'fa-water',
+        tone: 'text-[#087985] bg-[#E6F4F7]',
       });
-    return () => {
-      active = false;
-    };
-  }, [range, stationId, loadedRiver, selectedRiverId]);
+    }
 
-  useEffect(() => {
-    if (!station) return;
-    let cancelled = false;
-    const lat = station.latitude || String(activeRiver.latitude);
-    const lon = station.longitude || String(activeRiver.longitude);
-    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,rain_sum,relative_humidity_2m_max&timezone=Asia%2FColombo&forecast_days=4`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return;
-        setForecastError(false);
-        setForecast(
-          Array.from({ length: 4 }, (_, i) => ({
-            date: d.daily.time[i],
-            min: d.daily.temperature_2m_min[i],
-            max: d.daily.temperature_2m_max[i],
-            rain: d.daily.rain_sum[i],
-            hum: d.daily.relative_humidity_2m_max ? d.daily.relative_humidity_2m_max[i] : tCommon('na'),
-          }))
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setForecastError(true);
+    const withRain = stationAggregates.filter((a) => a.totalRain > 0);
+    if (withRain.length > 0) {
+      const wettest = withRain.reduce((best, cur) => (cur.totalRain > best.totalRain ? cur : best));
+      list.push({
+        title: 'Highest Recorded Rainfall',
+        detail: `${wettest.name} recorded ${formatDecimal(wettest.totalRain, locale, 1)} ${tCommon('unitMillimeters')} total rainfall in this window.`,
+        icon: 'fa-cloud-rain',
+        tone: 'text-[#0B2340] bg-[#EFF4F8]',
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [station, activeRiver.latitude, activeRiver.longitude, tCommon]);
+    }
 
-  const flat = (v: number) => Array(series.labels.length).fill(v);
-  const loadingStations = loadedRiver !== selectedRiverId;
-  const stationTitle = station ? getLocalizedStationName(station.name, locale) : activeRiver.name;
+    const totalCrossings = stationAggregates.reduce(
+      (sum, a) => sum + a.minorCrossings + a.majorCrossings + a.criticalCrossings,
+      0
+    );
+    list.push({
+      title: 'Threshold Crossings',
+      detail:
+        totalCrossings > 0
+          ? `${totalCrossings} recorded reading(s) reached or exceeded Minor flood thresholds across ${activeRiver.name}.`
+          : `No readings exceeded Minor flood thresholds across ${activeRiver.name} during the ${activeRangeCfg.label} window.`,
+      icon: totalCrossings > 0 ? 'fa-triangle-exclamation' : 'fa-shield-halved',
+      tone:
+        totalCrossings > 0
+          ? 'text-[#B45309] bg-[#FFFBEB]'
+          : 'text-[#15803D] bg-[#F0F7F4]',
+    });
+
+    return list;
+  }, [activeRangeCfg.label, activeRiver.name, locale, stationAggregates, tCommon]);
+
   const unitM = tCommon('unitMeters');
   const unitMm = tCommon('unitMillimeters');
-  const unitC = tCommon('unitCelsius');
-  const unitPct = tCommon('unitPercent');
+  const primaryStationName = primarySeriesStation
+    ? getLocalizedStationName(primarySeriesStation.station_metadata.name, locale)
+    : activeRiver.name;
 
   return (
-    <div className="min-h-dvh bg-[#FAF8F4] text-[#111827] flex flex-col overflow-x-hidden">
-      <AppHeader selectedRiverId={selectedRiverId} assignedStationId={stationId} />
+    <div className="min-h-dvh bg-[#F7F8F5] text-[#0B2340] flex flex-col overflow-x-hidden">
+      <AppHeader
+        selectedRiverId={selectedRiverId}
+        riverName={activeRiver.name}
+        assignedStationId={selectedStationObj?.station_metadata.id ?? null}
+        assignedStationName={selectedStationObj ? primaryStationName : null}
+      />
 
       <ZoneContextBar
         rivers={rivers}
         selectedRiverId={selectedRiverId}
         activeRiver={activeRiver}
         onRiverChange={setSelectedRiverId}
-        assignedStationId={station?.id ?? null}
-        assignedStationName={station?.name ?? null}
+        assignedStationId={selectedStationObj?.station_metadata.id ?? null}
+        assignedStationName={selectedStationObj?.station_metadata.name ?? null}
         lastUpdatedLabel={lastUpdatedLabel}
+        isRefreshing={loading}
         subtitleOverride={tZone('subtitleAnalytics')}
       />
 
       <main className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5 flex-1">
-        {loadingStations ? (
-          <div className="rounded-2xl bg-white border border-[#E6E1D6] p-12 text-center text-[#6B7280] text-xs animate-pulse">
+        {/* A. Analytics Overview & Filter Bar */}
+        <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-[#0B2340] flex items-center gap-2">
+                <i className="fas fa-chart-column text-[#087985]" aria-hidden="true" />
+                <span>{activeRiver.name} — Basin Analytics &amp; Patterns</span>
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Aggregated water-level trends, rainfall accumulation, and station-to-station comparisons.
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl bg-[#F7F8F5] border border-[#E2E8F0] p-1">
+              {RANGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setRange(opt.key)}
+                  className={`px-3 min-h-[34px] rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    range === opt.key
+                      ? 'bg-[#087985] text-white shadow-xs'
+                      : 'text-[#475569] hover:text-[#0B2340]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!loading && allStations.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[#F1F5F9]">
+              <div className="flex-1 min-w-[200px] sm:max-w-xs">
+                <select
+                  aria-label="Filter analytics by station"
+                  value={stationFilter}
+                  onChange={(e) => setStationFilter(e.target.value)}
+                  className="w-full bg-[#F7F8F5] border border-[#CBD5E1] rounded-xl px-3 min-h-[40px] py-1.5 text-xs font-semibold text-[#0B2340] focus:outline-none focus:border-[#087985]"
+                >
+                  <option value="all">All Stations ({allStations.length})</option>
+                  {allStations.map((s) => (
+                    <option key={s.station_metadata.id} value={String(s.station_metadata.id)}>
+                      {getLocalizedStationName(s.station_metadata.name, locale)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="text-xs text-[#64748B]">
+                Derived strictly from valid recorded readings ({activeRangeCfg.label}).
+              </span>
+            </div>
+          )}
+        </section>
+
+        {loading ? (
+          <div className="rounded-2xl bg-white border border-[#E2E8F0] p-12 text-center text-[#64748B] text-xs animate-pulse">
             {tCharts('loadingStations', { river: activeRiver.name })}
           </div>
-        ) : activeStations.length === 0 ? (
-          <div className="rounded-2xl bg-white border border-[#E6E1D6] p-12 text-center text-[#6B7280] text-xs">
+        ) : allStations.length === 0 ? (
+          <div className="rounded-2xl bg-white border border-[#E2E8F0] p-12 text-center text-[#64748B] text-xs">
             {tCharts('noTelemetryStations', { river: activeRiver.name })}
           </div>
         ) : (
           <>
-            <section className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-5 sm:p-6">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-5">
-                <div className="w-full sm:w-1/2">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#6B7280] mb-1.5">
-                    {tZone('targetGaugingStation', { river: activeRiver.name })}
-                  </label>
-                  <select
-                    value={stationId ?? ''}
-                    onChange={(e) => setStationId(Number(e.target.value))}
-                    className="w-full bg-[#FAF8F4] border border-[#D8D1C2] rounded-xl px-3.5 min-h-[48px] py-2 text-base sm:text-sm text-[#111827] font-semibold focus:outline-none focus:border-[#0E5A64]"
-                  >
-                    {activeStations.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {getLocalizedStationName(s.name, locale)} ({unitM})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="bg-[#F5F2EB] p-1 rounded-2xl sm:rounded-full border border-[#E6E1D6] flex flex-wrap justify-center gap-1 w-full sm:w-auto">
-                  {RANGES.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setRange(r)}
-                      className={`px-3 sm:px-4 min-h-[44px] py-1.5 text-xs font-semibold rounded-full transition cursor-pointer ${
-                        range === r ? 'bg-[#0E5A64] text-white shadow-xs' : 'text-[#4B5563] hover:text-[#111827]'
-                      }`}
-                    >
-                      {r === '24h' ? tTools('range24h') : tTools('rangeDays', { days: r.replace('d', '') })}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-4 mb-4 font-mono text-[11px] items-center px-1">
-                <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-[#0E5A64] block" /><span className="text-[#374151]">{tCharts('liveReadingUnit')}</span></div>
-                <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 border-t border-dashed border-[#D97706] block" /><span className="text-[#B45309]">{tThresh('minorLine', { value: formatDecimal(minor, locale, 2) })}</span></div>
-                <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 border-t border-dashed border-[#EA580C] block" /><span className="text-[#C2410C]">{tThresh('majorLine', { value: formatDecimal(major, locale, 2) })}</span></div>
-                <div className="flex items-center gap-1.5"><span className="w-3 h-0.5 border-t border-dashed border-[#C82333] block" /><span className="text-[#991B1B]">{tThresh('criticalLine', { value: formatDecimal(critical, locale, 2) })}</span></div>
-              </div>
-
-              <div className="h-[380px] bg-[#FAF8F4] p-4 rounded-xl border border-[#E6E1D6] relative">
-                <Line
-                  key={`analytics-chart-${stationId}-${range}-${locale}`}
-                  data={{
-                    labels: series.labels,
-                    datasets: [
-                      { label: tCharts('liveHeightUnit'), data: series.values, borderColor: '#0E5A64', backgroundColor: 'rgba(14,90,100,0.1)', borderWidth: 2.4, tension: 0.15, fill: true, pointRadius: range === '24h' ? 2 : 0, order: 1 },
-                      { label: tCharts('minorThreshold'), data: flat(minor), borderColor: '#D97706', borderWidth: 1.4, borderDash: [5, 5], pointRadius: 0, fill: false, order: 2 },
-                      { label: tCharts('majorThreshold'), data: flat(major), borderColor: '#EA580C', borderWidth: 1.4, borderDash: [5, 5], pointRadius: 0, fill: false, order: 2 },
-                      { label: tCharts('criticalThreshold'), data: flat(critical), borderColor: '#C82333', borderWidth: 1.8, borderDash: [6, 4], pointRadius: 0, fill: false, order: 2 },
-                    ],
-                  }}
-                  options={{
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                      x: { grid: { color: 'rgba(15,23,42,0.04)' }, ticks: { color: '#6B7280', font: { size: 10 } } },
-                      y: { grid: { color: 'rgba(15,23,42,0.06)' }, ticks: { color: '#4B5563', font: { size: 10 } }, suggestedMax: critical * 1.1 },
-                    },
-                  }}
-                />
-              </div>
+            {/* B. Aggregated Summary Metrics */}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <MetricStatCard
+                label="Average Water Level"
+                value={
+                  scopedSummary.avgWater !== null
+                    ? formatDecimal(scopedSummary.avgWater, locale, 2)
+                    : '--'
+                }
+                unit={unitM}
+                icon="fa-water"
+                iconTone="teal"
+                subtitle={stationFilter === 'all' ? `${activeRiver.name} mean` : primaryStationName}
+              />
+              <MetricStatCard
+                label="Highest Water Level"
+                value={
+                  scopedSummary.peakWater !== null
+                    ? formatDecimal(scopedSummary.peakWater, locale, 2)
+                    : '--'
+                }
+                unit={unitM}
+                icon="fa-arrow-trend-up"
+                iconTone="orange"
+                subtitle={`${activeRangeCfg.label} peak`}
+              />
+              <MetricStatCard
+                label="Total Recorded Rainfall"
+                value={formatDecimal(scopedSummary.totalRainfall, locale, 1)}
+                unit={unitMm}
+                icon="fa-cloud-rain"
+                iconTone="navy"
+                subtitle={`${activeRangeCfg.label} cumulative`}
+              />
+              <MetricStatCard
+                label="Threshold Crossings"
+                value={scopedSummary.totalCrossings.toLocaleString()}
+                icon="fa-triangle-exclamation"
+                iconTone={scopedSummary.totalCrossings > 0 ? 'amber' : 'green'}
+                subtitle="Readings ≥ Minor threshold"
+              />
             </section>
 
-            <section className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-5 sm:p-6">
-              <h3 className="text-sm font-bold text-[#111827] mb-4 flex items-center gap-2">
-                <i className="fas fa-cloud-sun-rain text-[#0E5A64]" />
-                <span>{tF('extendedTitle', { target: stationTitle })}</span>
-              </h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 font-mono text-xs text-[#4B5563]">
-                {forecastError && <div className="text-[#991B1B] font-bold col-span-4 text-center">{tErr('weatherFailed')}</div>}
-                {!forecast && !forecastError && <div className="col-span-4 text-center py-4 animate-pulse">{tF('loadingWeather')}</div>}
-                {forecast?.map((d) => (
-                  <div key={d.date} className={`p-4 rounded-xl border ${d.rain > 50 ? 'border-[#FCD34D] bg-[#FFFBEB]' : 'border-[#E6E1D6] bg-[#FAF8F4]'}`}>
-                    <div className="text-[#111827] font-bold border-b border-[#E6E1D6] pb-1.5 mb-2">{formatShortDate(d.date, locale)}</div>
-                    <div>{tRead('tempShort')}: <span className="text-[#111827] font-bold">{formatDecimal(d.min, locale, 1)}{unitC} – {formatDecimal(d.max, locale, 1)}{unitC}</span></div>
-                    <div className="text-[#0E5A64] mt-1">{tRead('rainfall')}: <span className="font-bold">{formatDecimal(d.rain, locale, 1)} {unitMm}</span></div>
-                    <div className="text-[#15803D] mt-1">{tRead('maxHumidity')}: <span>{d.hum}{typeof d.hum === 'number' ? unitPct : ''}</span></div>
+            {/* D. Deterministic River Insights */}
+            {insights.length > 0 && (
+              <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {insights.map((ins) => (
+                  <div
+                    key={ins.title}
+                    className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 flex items-start gap-3"
+                  >
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${ins.tone}`}
+                    >
+                      <i className={`fas ${ins.icon} text-sm`} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-[#0B2340]">{ins.title}</h3>
+                      <p className="text-xs text-[#475569] mt-1 leading-relaxed">{ins.detail}</p>
+                    </div>
                   </div>
                 ))}
-              </div>
-            </section>
+              </section>
+            )}
+
+            {/* C. Main Visualizations (2x2 Grid) */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* 1. Water-Level Patterns Over Time */}
+              <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#0B2340]">
+                    Water-Level Pattern · {primaryStationName}
+                  </h3>
+                  <span className="text-[11px] text-[#64748B]">{activeRangeCfg.label}</span>
+                </div>
+                <div className="h-[260px] bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] p-3">
+                  <Line
+                    key={`ana-water-${primarySeriesStation?.station_metadata.id}-${range}-${locale}`}
+                    data={{
+                      labels: timeSeries.labels,
+                      datasets: [
+                        {
+                          label: tCharts('waterLevelUnit'),
+                          data: timeSeries.water,
+                          borderColor: '#087985',
+                          backgroundColor: 'rgba(8, 121, 133, 0.12)',
+                          borderWidth: 2.2,
+                          pointRadius: timeSeries.labels.length > 50 ? 0 : 2,
+                          tension: 0.25,
+                          fill: true,
+                        },
+                      ],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      plugins: { legend: { display: false } },
+                      scales: {
+                        x: { grid: { display: false }, ticks: { color: '#64748B', font: { size: 10 }, maxTicksLimit: 6 } },
+                        y: { beginAtZero: true, grid: { color: 'rgba(11,35,64,0.06)' }, ticks: { color: '#475569', font: { size: 10 } } },
+                      },
+                    }}
+                  />
+                </div>
+              </section>
+
+              {/* 2. Rainfall Patterns Over Time */}
+              <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#0B2340]">
+                    Rainfall Pattern · {primaryStationName}
+                  </h3>
+                  <span className="text-[11px] text-[#64748B]">{unitMm}</span>
+                </div>
+                <div className="h-[260px] bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] p-3">
+                  <Bar
+                    key={`ana-rain-${primarySeriesStation?.station_metadata.id}-${range}-${locale}`}
+                    data={{
+                      labels: timeSeries.labels,
+                      datasets: [
+                        {
+                          label: tCharts('rainfallUnit'),
+                          data: timeSeries.rain,
+                          backgroundColor: '#18B6D2',
+                          borderRadius: 4,
+                        },
+                      ],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      plugins: { legend: { display: false } },
+                      scales: {
+                        x: { grid: { display: false }, ticks: { color: '#64748B', font: { size: 10 }, maxTicksLimit: 6 } },
+                        y: { beginAtZero: true, grid: { color: 'rgba(11,35,64,0.06)' }, ticks: { color: '#475569', font: { size: 10 } } },
+                      },
+                    }}
+                  />
+                </div>
+              </section>
+
+              {/* 3. Station-to-Station Comparison */}
+              <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#0B2340]">
+                    Station-to-Station Comparison (Average vs Peak)
+                  </h3>
+                  <span className="text-[11px] text-[#64748B]">{unitM}</span>
+                </div>
+                <div className="h-[260px] bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] p-3">
+                  <Bar
+                    key={`ana-compare-${selectedRiverId}-${range}-${locale}`}
+                    data={{
+                      labels: stationAggregates.map((a) => a.name),
+                      datasets: [
+                        {
+                          label: `Average (${unitM})`,
+                          data: stationAggregates.map((a) => a.avgLevel ?? 0),
+                          backgroundColor: '#087985',
+                          borderRadius: 5,
+                        },
+                        {
+                          label: `Peak (${unitM})`,
+                          data: stationAggregates.map((a) => a.peakLevel ?? 0),
+                          backgroundColor: '#0B2340',
+                          borderRadius: 5,
+                        },
+                      ],
+                    }}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      plugins: { legend: { labels: { color: '#475569', font: { size: 11 }, boxWidth: 12 } } },
+                      scales: {
+                        x: { grid: { display: false }, ticks: { color: '#475569', font: { size: 10 } } },
+                        y: { beginAtZero: true, grid: { color: 'rgba(11,35,64,0.06)' }, ticks: { color: '#475569', font: { size: 10 } } },
+                      },
+                    }}
+                  />
+                </div>
+              </section>
+
+              {/* 4. Historical Threshold Crossings Breakdown */}
+              <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#0B2340]">
+                    Threshold Crossings by Station
+                  </h3>
+                  <span className="text-[11px] text-[#64748B]">Readings in {activeRangeCfg.label}</span>
+                </div>
+                <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1">
+                  {stationAggregates.map((a) => {
+                    const total = a.minorCrossings + a.majorCrossings + a.criticalCrossings;
+                    return (
+                      <div
+                        key={a.id}
+                        className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#0B2340] truncate">{a.name}</div>
+                          <div className="text-[11px] text-[#64748B]">
+                            {a.validWaterCount} readings · Peak{' '}
+                            {a.peakLevel !== null ? `${formatDecimal(a.peakLevel, locale, 2)} ${unitM}` : '--'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                          {total === 0 ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#F0F7F4] border border-[#B7DEC9] text-[#14532D]">
+                              {tRead('statusNormalShort')}
+                            </span>
+                          ) : (
+                            <>
+                              {a.minorCrossings > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
+                                  {tRead('statusMinorShort')}: {a.minorCrossings}
+                                </span>
+                              )}
+                              {a.majorCrossings > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#FFF5EB] border border-[#FED7AA] text-[#9A3412]">
+                                  {tRead('statusMajorShort')}: {a.majorCrossings}
+                                </span>
+                              )}
+                              {a.criticalCrossings > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#FDF2F2] border border-[#FECACA] text-[#991B1B]">
+                                  {tRead('statusCriticalShort')}: {a.criticalCrossings}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
           </>
         )}
       </main>

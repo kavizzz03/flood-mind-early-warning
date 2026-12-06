@@ -10,6 +10,7 @@ import { KELANI_ZONES } from '@/lib/kelaniZones';
 import type { Profile, Zone } from '@/lib/types';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import FloodMindLogo from '@/components/FloodMindLogo';
+import AskFlowLauncher from '@/components/AskFlowLauncher';
 
 const AuthModal = dynamic(() => import('@/components/AuthModal'), {
   ssr: false,
@@ -17,7 +18,9 @@ const AuthModal = dynamic(() => import('@/components/AuthModal'), {
 
 interface AppHeaderProps {
   selectedRiverId: string;
+  riverName?: string;
   assignedStationId?: number | null;
+  assignedStationName?: string | null;
   profile?: Profile | null;
   onOpenAuth?: () => void;
   onPrefetchAuth?: () => void;
@@ -40,7 +43,9 @@ function getInitials(fullName: string): string {
 
 export default function AppHeader({
   selectedRiverId,
+  riverName,
   assignedStationId = null,
+  assignedStationName = null,
   profile = null,
   onOpenAuth,
   onPrefetchAuth,
@@ -53,12 +58,10 @@ export default function AppHeader({
   const tSub = useTranslations('subscriber');
   const [menuOpen, setMenuOpen] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [selfProfile, setSelfProfile] = useState<Profile | null>(null);
   const [selfAuthOpen, setSelfAuthOpen] = useState(false);
   const [selfLocations, setSelfLocations] = useState<Zone[]>(KELANI_ZONES);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const headerRef = useRef<HTMLElement | null>(null);
 
   const isControlledAuth = Boolean(onOpenAuth);
   const effectiveProfile = isControlledAuth ? profile : selfProfile;
@@ -71,7 +74,7 @@ export default function AppHeader({
       .then((res) => {
         if (active) setSelfProfile(res.profile);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -98,7 +101,7 @@ export default function AppHeader({
       .then((locs) => {
         if (locs.length > 0) setSelfLocations(locs);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [onOpenAuth, selectedRiverId]);
 
   const handleLogout = useCallback(async () => {
@@ -155,24 +158,6 @@ export default function AppHeader({
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!mobileNavOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
-        setMobileNavOpen(false);
-      }
-    };
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileNavOpen(false);
-    };
-    document.addEventListener('mousedown', onOutside);
-    document.addEventListener('keydown', onEsc);
-    return () => {
-      document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('keydown', onEsc);
-    };
-  }, [mobileNavOpen]);
-
-  useEffect(() => {
     if (!emergencyOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -207,36 +192,41 @@ export default function AppHeader({
       : '/analytics';
 
   const navItems = [
-    { label: t('overview'), href: overviewHref, match: '/dashboard' },
-    { label: t('forecast'), href: rq ? `/predictions?${rq}` : '/predictions', match: '/predictions' },
-    { label: t('history'), href: rq ? `/historical?${rq}` : '/historical', match: '/historical' },
-    { label: t('analytics'), href: analyticsHref, match: '/analytics' },
-    { label: t('liveMonitor'), href: rq ? `/water-monitor?${rq}` : '/water-monitor', match: '/water-monitor' },
+    { label: t('overview'), href: overviewHref, match: '/dashboard', icon: 'fa-gauge-high' },
+    { label: t('forecast'), href: rq ? `/predictions?${rq}` : '/predictions', match: '/predictions', icon: 'fa-chart-line' },
+    { label: t('history'), href: rq ? `/historical?${rq}` : '/historical', match: '/historical', icon: 'fa-clock-rotate-left' },
+    { label: t('analytics'), href: analyticsHref, match: '/analytics', icon: 'fa-chart-column' },
+    { label: t('liveMonitor'), href: rq ? `/water-monitor?${rq}` : '/water-monitor', match: '/water-monitor', icon: 'fa-map-location-dot' },
   ];
+
+  const activeSectionLabel = navItems.find((item) => item.match === pathname)?.label ?? t('overview');
+  const displayRiverName =
+    riverName || (selectedRiverId ? `${selectedRiverId.charAt(0).toUpperCase()}${selectedRiverId.slice(1)} River` : 'River Basin');
 
   return (
     <>
-      <header ref={headerRef} className="sticky top-0 z-50 bg-[#E6F4F7] border-b border-[#C5E2EA] shadow-[0_1px_2px_rgba(14,90,100,0.06)] pt-[env(safe-area-inset-top)]">
-        <div className="max-w-[1380px] mx-auto px-3 sm:px-4 xl:px-6 min-h-14 sm:min-h-16 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 xl:gap-3">
-          {/* Left: Brand (icon-only on mobile, icon + wordmark on md and up) */}
-          <div className="flex items-center shrink-0">
+      <header className="sticky top-0 z-50 bg-[#E6F4F7] border-b border-[#C5E2EA] shadow-[0_1px_2px_rgba(14,90,100,0.06)] pt-[env(safe-area-inset-top)]">
+        <div className="max-w-[1380px] mx-auto px-3 sm:px-4 xl:px-6 min-h-14 sm:min-h-16 py-1.5 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-1.5 sm:gap-2 xl:gap-3">
+          {/* Left: Brand (icon-only on mobile, icon + FloodMind wordmark on web/md+) */}
+          <div className="flex items-center shrink-0 lg:justify-self-start">
             <Link
-              href={overviewHref}
+              href={rq ? `/?${rq}` : '/'}
               locale={locale}
-              aria-label={t('overviewLogoAria')}
-              title={t('overviewLogoAria')}
-              className="flex items-center shrink-0 group min-h-[40px] sm:min-h-[44px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985] rounded-xl"
+              aria-label={t('homeLogoAria')}
+              title={t('homeLogoTooltip')}
+              className="flex items-center shrink-0 group min-h-[40px] sm:min-h-[44px] px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985] rounded-xl hover:bg-white/60 transition"
             >
               <FloodMindLogo
                 variant="light"
                 size="responsive"
+                showWordmark
                 wordmarkClassName="hidden md:inline"
               />
             </Link>
           </div>
 
           {/* Center: Primary Nav */}
-          <nav aria-label={t('primaryNavAria')} className="hidden lg:flex items-center justify-center flex-nowrap gap-0.5 xl:gap-1 min-w-0">
+          <nav aria-label={t('primaryNavAria')} className="hidden lg:flex items-center justify-center lg:justify-self-center flex-nowrap gap-1 min-w-0">
             {navItems.map((item) => {
               const active = pathname === item.match;
               return (
@@ -244,29 +234,33 @@ export default function AppHeader({
                   key={item.match}
                   href={item.href}
                   locale={locale}
-                  className={`px-2 xl:px-3 min-h-[36px] py-1.5 inline-flex items-center justify-center rounded-full text-xs xl:text-[13px] leading-snug transition whitespace-nowrap ${
+                  className={`px-3 min-h-[36px] py-1.5 inline-flex items-center justify-center gap-1.5 rounded-full text-xs xl:text-[13px] font-bold leading-snug transition whitespace-nowrap ${
                     active
-                      ? 'bg-[#0E5A64] text-white font-semibold shadow-sm'
-                      : 'text-[#1E3A42] font-medium hover:text-[#0E5A64] hover:bg-white/80'
+                      ? 'bg-[#054E56] text-white shadow-xs'
+                      : 'text-[#061527] hover:text-[#054E56] hover:bg-white/85'
                   }`}
                 >
-                  {item.label}
+                  <i className={`fas ${item.icon} text-[11px] ${active ? 'text-white' : 'text-[#054E56]'}`} aria-hidden="true" />
+                  <span>{item.label}</span>
                 </Link>
               );
             })}
           </nav>
 
           {/* Right: Language Switcher + Emergency 117 + User Menu */}
-          <div className="flex items-center justify-end gap-1.5 xl:gap-2 shrink-0">
-            <div className="hidden sm:flex shrink-0">
+          <div className="flex items-center justify-end lg:justify-self-end gap-1.5 xl:gap-2 shrink-0">
+            <div className="flex shrink-0">
               <LanguageSwitcher />
             </div>
             <button
               type="button"
               onClick={() => setEmergencyModal(true)}
-              className="px-2.5 xl:px-3.5 min-h-[40px] sm:min-h-[44px] py-1.5 justify-center leading-snug rounded-full bg-[#C82333] hover:bg-[#AD1D2B] text-white text-xs xl:text-[13px] font-semibold shadow-sm transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+              aria-label={t('emergency')}
+              className="px-2.5 sm:px-3 xl:px-3.5 min-h-[36px] sm:min-h-[42px] py-1 justify-center leading-snug rounded-full bg-[#C82333] hover:bg-[#AD1D2B] text-white text-xs xl:text-[13px] font-bold shadow-sm transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>{t('emergency')}</span>
+              <i className="fas fa-phone-volume text-[11px] sm:hidden" aria-hidden="true" />
+              <span className="sm:hidden">117</span>
+              <span className="hidden sm:inline">{t('emergency')}</span>
             </button>
 
             {effectiveProfile ? (
@@ -278,9 +272,9 @@ export default function AppHeader({
                   onFocus={handlePrefetchAuth}
                   aria-expanded={menuOpen}
                   aria-label={t('accountMenuAria')}
-                  className="pl-1 pr-2 sm:pl-1.5 sm:pr-3 min-h-[40px] sm:min-h-[44px] py-1 rounded-full border border-[#BFE0E8] bg-white/85 hover:bg-white text-[#111827] text-xs sm:text-[13px] font-medium flex items-center gap-1.5 sm:gap-2 transition cursor-pointer"
+                  className="pl-1 pr-2 sm:pl-1.5 sm:pr-3 min-h-[40px] sm:min-h-[44px] py-1 rounded-full border border-[#9ACCD8] bg-white/85 hover:bg-white text-[#061527] text-xs sm:text-[13px] font-bold flex items-center gap-1.5 sm:gap-2 transition cursor-pointer"
                 >
-                  <span className="w-7 h-7 rounded-full bg-[#0E5A64] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-full bg-[#054E56] text-white text-xs font-bold flex items-center justify-center shrink-0">
                     {getInitials(effectiveProfile.full_name)}
                   </span>
                   <span className="hidden sm:inline max-w-[120px] truncate">
@@ -339,52 +333,40 @@ export default function AppHeader({
                 onClick={handleOpenAuth}
                 onMouseEnter={handlePrefetchAuth}
                 onFocus={handlePrefetchAuth}
-                className="px-2.5 xl:px-3.5 min-h-[40px] sm:min-h-[44px] py-1.5 justify-center leading-snug rounded-full border border-[#BFE0E8] bg-white/85 hover:bg-white text-[#111827] text-xs xl:text-[13px] font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                aria-label={t('signIn')}
+                className="px-2.5 xl:px-3.5 min-h-[36px] sm:min-h-[42px] py-1 justify-center leading-snug rounded-full border border-[#9ACCD8] bg-white/85 hover:bg-white text-[#061527] text-xs xl:text-[13px] font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <i className="fas fa-user-circle text-[#0E5A64]" />
-                <span>{t('signIn')}</span>
+                <i className="fas fa-user-circle text-[#054E56]" />
+                <span className="hidden sm:inline">{t('signIn')}</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen((v) => !v)}
-              aria-label={t('toggleNavAria')}
-              aria-expanded={mobileNavOpen}
-              className="lg:hidden w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-[#BFE0E8] bg-white/85 hover:bg-white text-[#1E3A42] flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <i className={`fas ${mobileNavOpen ? 'fa-times' : 'fa-bars'} text-sm`} />
-            </button>
           </div>
         </div>
 
-        {/* Mobile navigation drawer (overlay — does not push page content down) */}
-        {mobileNavOpen && (
-          <nav aria-label={t('mobileNavAria')} className="lg:hidden absolute left-0 right-0 top-full z-50 border-t border-b border-[#C5E2EA] bg-[#EEF7FA]/98 backdrop-blur-md px-3 py-3 grid grid-cols-2 gap-2 max-h-[calc(100dvh-3.5rem)] overflow-y-auto shadow-[0_14px_32px_rgba(11,35,64,0.16)]">
-            {navItems.map((item) => {
-              const active = pathname === item.match;
-              return (
-                <Link
-                  key={item.match}
-                  href={item.href}
-                  locale={locale}
-                  onClick={() => setMobileNavOpen(false)}
-                  className={`px-3.5 min-h-[44px] py-2 flex items-center justify-center rounded-xl text-xs leading-snug text-center transition ${
-                    active
-                      ? 'bg-[#0E5A64] text-white font-semibold'
-                      : 'bg-white/90 text-[#1E3A42] border border-[#D4E9EF] font-medium'
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-            <div className="col-span-2 sm:hidden flex flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-[#F1EDE4]">
-              <span className="text-xs font-semibold text-[#6B7280]">{t('language')}</span>
-              <LanguageSwitcher />
-            </div>
-          </nav>
-        )}
+        {/* Mobile/Tablet single horizontal scrollable navigation strip */}
+        <nav
+          aria-label={t('mobileNavAria')}
+          className="lg:hidden border-t border-[#CBE3EA] bg-white/95 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto"
+        >
+          {navItems.map((item) => {
+            const active = pathname === item.match;
+            return (
+              <Link
+                key={item.match}
+                href={item.href}
+                locale={locale}
+                className={`px-3 min-h-[34px] py-1 inline-flex items-center gap-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                  active
+                    ? 'bg-[#054E56] text-white shadow-xs'
+                    : 'bg-[#F7F8F5] text-[#061527] border border-[#CBD5E1] hover:border-[#054E56]'
+                }`}
+              >
+                <i className={`fas ${item.icon} text-[11px] ${active ? 'text-white' : 'text-[#054E56]'}`} aria-hidden="true" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
       </header>
 
       {/* Emergency 117 Modal */}
@@ -455,6 +437,13 @@ export default function AppHeader({
           onResult={(p) => setSelfProfile(p)}
         />
       )}
+
+      <AskFlowLauncher
+        riverKey={selectedRiverId}
+        riverName={displayRiverName}
+        stationName={assignedStationName}
+        sectionName={activeSectionLabel}
+      />
     </>
   );
 }
