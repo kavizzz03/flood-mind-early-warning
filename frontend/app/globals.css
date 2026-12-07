@@ -329,6 +329,201 @@ html[lang="ta"] select {
   animation: fmWaveHand 1.6s ease-in-out infinite;
 }
 
+/* Landslide entry & slope animations */
+@keyframes fmLsCloudsIn {
+  0% { opacity: 0; transform: translateX(-18px); }
+  25% { opacity: 0.9; transform: translateX(0); }
+  100% { opacity: 0.95; transform: translateX(6px); }
+}
+.fm-ls-clouds {
+  animation: fmLsCloudsIn 2.2s ease-out both;
+}
+
+@keyframes fmLsRainFall {
+  0%, 15% { opacity: 0; transform: translate(0, -6px); }
+  35% { opacity: 0.85; transform: translate(-4px, 8px); }
+  65% { opacity: 0.7; transform: translate(-8px, 18px); }
+  100% { opacity: 0.85; transform: translate(-12px, 26px); }
+}
+.fm-ls-rain {
+  animation: fmLsRainFall 1.8s linear infinite;
+}
+
+@keyframes fmLsCrackAppear {
+  0%, 35% { opacity: 0; stroke-dashoffset: 36; }
+  60% { opacity: 0.95; stroke-dashoffset: 0; }
+  100% { opacity: 1; stroke-dashoffset: 0; }
+}
+.fm-ls-crack {
+  stroke-dasharray: 36;
+  animation: fmLsCrackAppear 2.1s ease-out both;
+}
+
+@keyframes fmLsSlideDebris {
+  0%, 42% { opacity: 0; transform: translate(-10px, -10px); }
+  58% { opacity: 1; transform: translate(0, 0); }
+  88%, 100% { opacity: 1; transform: translate(22px, 34px); }
+}
+.fm-ls-slide-debris {
+  animation: fmLsSlideDebris 2.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fmLsWarningPop {
+  0%, 62% { opacity: 0; transform: translate(278px, 96px) scale(0.7); }
+  82% { opacity: 1; transform: translate(278px, 84px) scale(1.06); }
+  100% { opacity: 1; transform: translate(278px, 86px) scale(1); }
+}
+.fm-ls-warning-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmLsWarningPop 2.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes fmLsMiniRocks {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(3px, 4px); }
+}
+.fm-ls-mini-rocks {
+  animation: fmLsMiniRocks 2.2s ease-in-out infinite;
+}
+
+@keyframes fmLsMiniTumble {
+  0% { transform: translate(-4px, -5px); opacity: 0.35; }
+  45% { transform: translate(2px, 3px); opacity: 1; }
+  100% { transform: translate(9px, 12px); opacity: 0.15; }
+}
+.fm-ls-mini-tumble {
+  animation: fmLsMiniTumble 1.15s ease-in-out infinite;
+}
+
+/* Creative multi-stage landsliding entrance keyframes */
+@keyframes fmSlideCloudDrift {
+  0% { transform: translateX(-18px); opacity: 0; }
+  25% { opacity: 0.92; }
+  100% { transform: translateX(12px); opacity: 0.95; }
+}
+.fm-slide-cloud {
+  animation: fmSlideCloudDrift 2.2s ease-out both;
+}
+
+@keyframes fmSlideRainFall {
+  0% { transform: translate(4px, -10px); opacity: 0; }
+  25% { opacity: 0.8; }
+  75% { opacity: 0.7; }
+  100% { transform: translate(-10px, 26px); opacity: 0; }
+}
+.fm-slide-rain-1 {
+  animation: fmSlideRainFall 0.95s linear infinite;
+}
+.fm-slide-rain-2 {
+  animation: fmSlideRainFall 0.95s linear 0.32s infinite;
+}
+.fm-slide-rain-3 {
+  animation: fmSlideRainFall 0.95s linear 0.64s infinite;
+}
+
+@keyframes fmSlideFracture {
+  0%, 24% { stroke-dashoffset: 90; opacity: 0; }
+  45% { opacity: 1; }
+  68%, 100% { stroke-dashoffset: 0; opacity: 0.95; }
+}
+.fm-slide-fracture {
+  stroke-dasharray: 90;
+  stroke-dashoffset: 90;
+  animation: fmSlideFracture 1.6s ease-out both;
+}
+
+@keyframes fmSlideTreeTilt {
+  0%, 34% { transform: rotate(0deg); }
+  58% { transform: rotate(16deg); }
+  82%, 100% { transform: rotate(28deg) translate(3px, 4px); }
+}
+.fm-slide-tree {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: fmSlideTreeTilt 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fmSlideSoilMass {
+  0%, 36% { transform: translate(0, 0); opacity: 0.95; }
+  52% { transform: translate(4px, 6px); opacity: 1; }
+  86%, 100% { transform: translate(42px, 52px); opacity: 1; }
+}
+.fm-slide-mass {
+  animation: fmSlideSoilMass 1.65s cubic-bezier(0.32, 0.05, 0.25, 1) both;
+}
+
+@keyframes fmSlideBoulderA {
+  0%, 38% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  46% { opacity: 1; }
+  78% { transform: translate(54px, 66px) rotate(190deg); opacity: 1; }
+  90% { transform: translate(64px, 62px) rotate(240deg); opacity: 1; }
+  100% { transform: translate(72px, 69px) rotate(280deg); opacity: 0.95; }
+}
+.fm-slide-boulder-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmSlideBoulderA 1.65s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+@keyframes fmSlideBoulderB {
+  0%, 44% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  52% { opacity: 1; }
+  84% { transform: translate(48px, 60px) rotate(-175deg); opacity: 1; }
+  100% { transform: translate(58px, 64px) rotate(-220deg); opacity: 0.95; }
+}
+.fm-slide-boulder-b {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmSlideBoulderB 1.65s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+@keyframes fmSlideBoulderC {
+  0%, 48% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  56% { opacity: 1; }
+  88%, 100% { transform: translate(38px, 52px) rotate(150deg); opacity: 0.9; }
+}
+.fm-slide-boulder-c {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmSlideBoulderC 1.65s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+}
+
+@keyframes fmSlideDustPuff {
+  0%, 66% { transform: scale(0.35); opacity: 0; }
+  82% { transform: scale(1.1); opacity: 0.72; }
+  100% { transform: scale(1.45) translateY(-6px); opacity: 0; }
+}
+.fm-slide-dust {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmSlideDustPuff 1.65s ease-out both;
+}
+
+@keyframes fmSlideBeaconPop {
+  0%, 58% { transform: scale(0.6); opacity: 0; }
+  78% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.fm-slide-beacon {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fmSlideBeaconPop 1.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes fmBellRing {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(14deg); }
+  30% { transform: rotate(-12deg); }
+  45% { transform: rotate(10deg); }
+  60% { transform: rotate(-8deg); }
+  75% { transform: rotate(4deg); }
+}
+.fm-bell-ring {
+  transform-origin: top center;
+  animation: fmBellRing 0.9s ease-in-out 2;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .particles { display: none !important; }
   .lazy-fade-in,
@@ -347,7 +542,27 @@ html[lang="ta"] select {
   .fm-chat-msg-in,
   .fm-typing-dot,
   .fm-chat-launcher-jump,
-  .fm-wave-hand {
+  .fm-wave-hand,
+  .fm-ls-clouds,
+  .fm-ls-rain,
+  .fm-ls-crack,
+  .fm-ls-slide-debris,
+  .fm-ls-warning-pop,
+  .fm-ls-mini-rocks,
+  .fm-ls-mini-tumble,
+  .fm-slide-cloud,
+  .fm-slide-rain-1,
+  .fm-slide-rain-2,
+  .fm-slide-rain-3,
+  .fm-slide-fracture,
+  .fm-slide-tree,
+  .fm-slide-mass,
+  .fm-slide-boulder-a,
+  .fm-slide-boulder-b,
+  .fm-slide-boulder-c,
+  .fm-slide-dust,
+  .fm-slide-beacon,
+  .fm-bell-ring {
     animation: none !important;
     transition: none !important;
   }
