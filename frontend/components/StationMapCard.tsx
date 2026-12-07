@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
+import 'leaflet/dist/leaflet.css';
+import type * as LeafletNS from 'leaflet';
+import type { GeoJsonObject as LeafletGeoJsonObject } from 'geojson';
 import { api } from '@/lib/api';
 import { getRiverMapMeta } from '@/lib/rivers';
 import { formatDecimal, getLocalizedStationName } from '@/i18n/format';
@@ -38,17 +40,59 @@ type GeoJsonObject =
   | GeoJsonGeometry;
 
 const STATUS_COLORS: Record<FloodStatus, string> = {
-  normal: '#0E5A64',
-  minor: '#D97706',
+  normal: '#16A34A',
+  minor: '#F59E0B',
   major: '#EA580C',
-  critical: '#C82333',
+  critical: '#DC2626',
 };
 
-const BASIN_STATUS_COLORS: Record<FloodStatus, string> = {
-  normal: '#22d3ee',
-  minor: '#EAB308',
-  major: '#EA580C',
-  critical: '#C82333',
+type StationTrend = 'rising' | 'falling' | 'steady';
+
+function createHexStationIcon(
+  L: typeof LeafletNS,
+  color: string,
+  isSelected: boolean,
+  trend: StationTrend = 'steady',
+): LeafletNS.DivIcon {
+  const size = isSelected ? 34 : 24;
+  const cx = size / 2;
+  const r = isSelected ? 11 : 9.5;
+  const ring = isSelected
+    ? `<circle cx="${cx}" cy="${cx}" r="15.5" fill="rgba(24,182,210,0.22)" stroke="#18B6D2" stroke-width="2"/>`
+    : '';
+  const pts = Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * i - Math.PI / 2;
+    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cx + r * Math.sin(a)).toFixed(1)}`;
+  }).join(' ');
+
+  const arrowHtml =
+    trend === 'rising'
+      ? `<span style="position:absolute;top:-5px;right:-7px;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:999px;background:#16A34A;color:#FFFFFF;font-size:10px;font-weight:900;border:1.5px solid #FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,0.4);line-height:1;">↑</span>`
+      : trend === 'falling'
+        ? `<span style="position:absolute;top:-5px;right:-7px;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:999px;background:#DC2626;color:#FFFFFF;font-size:10px;font-weight:900;border:1.5px solid #FFFFFF;box-shadow:0 1px 2px rgba(0,0,0,0.4);line-height:1;">↓</span>`
+        : '';
+
+  return L.divIcon({
+    className: '',
+    iconSize: [size, size],
+    iconAnchor: [cx, cx],
+    popupAnchor: [0, -cx],
+    html: `<div style="position:relative;width:${size}px;height:${size}px;">
+      <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.45));">
+        ${ring}
+        <polygon points="${pts}" fill="${color}" stroke="#FFFFFF" stroke-width="${isSelected ? 2.4 : 1.8}" stroke-linejoin="round"/>
+        <path d="M${cx - 3.5} ${cx + 2} L${cx - 1} ${cx - 0.5} L${cx + 1} ${cx + 1} L${cx + 3.8} ${cx - 2.2}" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      ${arrowHtml}
+    </div>`,
+  });
+}
+
+const BASIN_STATUS_COLORS: Record<FloodStatus, { fill: string; stroke: string }> = {
+  normal: { fill: '#93C5FD', stroke: '#0B2E59' },
+  minor: { fill: '#FDE047', stroke: '#92400E' },
+  major: { fill: '#FDBA74', stroke: '#9A3412' },
+  critical: { fill: '#FCA5A5', stroke: '#991B1B' },
 };
 
 const STATUS_RANK: Record<FloodStatus, number> = {
@@ -58,18 +102,9 @@ const STATUS_RANK: Record<FloodStatus, number> = {
   critical: 3,
 };
 
-// Module-level caches so script loading and GeoJSON fetches happen once per session
-let mapsLoaderPromise: Promise<google.maps.MapsLibrary> | null = null;
 const geojsonCache = new Map<string, GeoJsonObject | null>();
 const basinGeojsonCache = new Map<string, GeoJsonObject | null>();
-
-function loadGoogleMapsOnce(apiKey: string): Promise<google.maps.MapsLibrary> {
-  if (!mapsLoaderPromise) {
-    setOptions({ key: apiKey, v: 'weekly' });
-    mapsLoaderPromise = importLibrary('maps');
-  }
-  return mapsLoaderPromise;
-}
+let districtsGeoCache: GeoJsonObject | null = null;
 
 function getStationStatus(station: StationInfo): FloodStatus {
   const level = parseFloat(station.current_water_level);
@@ -86,37 +121,6 @@ function getStationStatus(station: StationInfo): FloodStatus {
 
 function shortStationName(name: string): string {
   return name.replace(/^Station\s+\d+\s*[-–·]\s*/i, '').trim() || name;
-}
-
-function extendBoundsWithGeoJson(bounds: google.maps.LatLngBounds, geojson: GeoJsonObject) {
-  const addCoord = (coord: number[]) => {
-    if (coord.length >= 2 && Number.isFinite(coord[0]) && Number.isFinite(coord[1])) {
-      bounds.extend({ lat: coord[1], lng: coord[0] });
-    }
-  };
-
-  const walkGeometry = (geom: GeoJsonGeometry | null | undefined) => {
-    if (!geom) return;
-    if (geom.type === 'Point') {
-      addCoord(geom.coordinates);
-    } else if (geom.type === 'LineString' || geom.type === 'MultiPoint') {
-      geom.coordinates.forEach(addCoord);
-    } else if (geom.type === 'MultiLineString' || geom.type === 'Polygon') {
-      geom.coordinates.forEach((ring) => ring.forEach(addCoord));
-    } else if (geom.type === 'MultiPolygon') {
-      geom.coordinates.forEach((poly) => poly.forEach((ring) => ring.forEach(addCoord)));
-    } else if (geom.type === 'GeometryCollection') {
-      geom.geometries.forEach(walkGeometry);
-    }
-  };
-
-  if (geojson.type === 'FeatureCollection') {
-    geojson.features.forEach((f) => walkGeometry(f.geometry));
-  } else if (geojson.type === 'Feature') {
-    walkGeometry(geojson.geometry);
-  } else {
-    walkGeometry(geojson);
-  }
 }
 
 function escapeHtml(str: string): string {
@@ -188,13 +192,6 @@ function getHighestBasinStatus(stations: StationInfo[]): FloodStatus {
   return best;
 }
 
-function clearDataLayer(layer: google.maps.Data | null) {
-  if (!layer) return;
-  layer.forEach((feature) => {
-    layer.remove(feature);
-  });
-}
-
 export default function StationMapCard({
   riverKey,
   riverName,
@@ -210,12 +207,16 @@ export default function StationMapCard({
   const tCommon = useTranslations('common');
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapInstanceRef = useRef<google.maps.Map | null>(null);
-  const basinLayerRef = useRef<google.maps.Data | null>(null);
-  const basinHaloLayerRef = useRef<google.maps.Data | null>(null);
+  const leafletRef = useRef<typeof LeafletNS | null>(null);
+  const mapInstanceRef = useRef<LeafletNS.Map | null>(null);
+  const tileLayerRef = useRef<LeafletNS.TileLayer | null>(null);
+  const districtLayerGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const basinLayerGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const riverLayerGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const markerLayerGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
   const activeBasinRef = useRef<GeoJsonObject | null>(null);
-  const markersRef = useRef<Map<number, { marker: google.maps.Marker; station: StationInfo }>>(new Map());
-  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
+  const basinGeoLayerRef = useRef<LeafletNS.GeoJSON | null>(null);
+  const markersRef = useRef<Map<number, { marker: LeafletNS.Marker; station: StationInfo; trend: StationTrend }>>(new Map());
   const onSelectStationRef = useRef(onSelectStation);
 
   useEffect(() => {
@@ -229,188 +230,219 @@ export default function StationMapCard({
   const [loadedKey, setLoadedKey] = useState('');
   const [loadedRiverMapKey, setLoadedRiverMapKey] = useState('');
   const [missingPathRiverKey, setMissingPathRiverKey] = useState('');
-  const [mapMode, setMapMode] = useState<'m' | 'k'>('m');
+  const [mapMode, setMapMode] = useState<'m' | 'k'>('k');
   const [showRiver, setShowRiver] = useState(true);
   const [showBasin, setShowBasin] = useState(true);
   const showBasinRef = useRef(true);
   const [basinAreaKm2, setBasinAreaKm2] = useState<number | undefined>(undefined);
   const [basinTooltip, setBasinTooltip] = useState<{ x: number; y: number } | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [mapsLoadError, setMapsLoadError] = useState<string | null>(null);
+  const [mapsError, setMapsError] = useState<string | null>(null);
 
   useEffect(() => {
     showBasinRef.current = showBasin;
   }, [showBasin]);
 
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
-  const mapsError = !apiKey
-    ? tErrors('mapsNoKey')
-    : mapsLoadError;
   const riverLoading = Boolean(riverKey && mapReady && !mapsError && loadedRiverMapKey !== riverKey);
   const missingPathNote = Boolean(riverKey && missingPathRiverKey === riverKey);
 
-  // 1) Load Google Maps JS API and create the map instance ONCE when mounted (inside LazySection)
+  // 1) Initialize Leaflet map ONCE (no Google Maps watermark)
   useEffect(() => {
-    if (!apiKey) return;
     const container = mapContainerRef.current;
     if (!container || mapInstanceRef.current) return;
 
     let cancelled = false;
     const initialMeta = getRiverMapMeta(riverKey, riverName, riverLat, riverLon);
 
-    loadGoogleMapsOnce(apiKey)
-      .then((mapsLib) => {
+    import('leaflet')
+      .then(async (mod) => {
         const el = mapContainerRef.current;
         if (cancelled || !el || !(el instanceof Element) || !el.isConnected || mapInstanceRef.current) return;
 
-        const map = new mapsLib.Map(el, {
-          center: initialMeta.fallbackCenter,
+        const L = mod.default;
+        leafletRef.current = L;
+
+        const map = L.map(el, {
+          center: [initialMeta.fallbackCenter.lat, initialMeta.fallbackCenter.lng],
           zoom: initialMeta.fallbackZoom,
-          mapTypeId: mapMode === 'k' ? 'satellite' : 'roadmap',
-          disableDefaultUI: true,
+          minZoom: 7,
+          maxZoom: 16,
           zoomControl: false,
-          mapTypeControl: false,
-          streetViewControl: false,
-          fullscreenControl: false,
-          gestureHandling: 'greedy',
         });
 
-        const basinHaloLayer = new mapsLib.Data({ map });
-        if (mapMode !== 'k') basinHaloLayer.setMap(null);
-        basinHaloLayer.setStyle({
-          fillOpacity: 0,
-          strokeColor: '#FFFFFF',
-          strokeWeight: 4,
-          strokeOpacity: 0.65,
-          zIndex: 0,
-          clickable: false,
-        });
+        const tileUrl =
+          mapMode === 'k'
+            ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+            : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+        const attribution =
+          mapMode === 'k'
+            ? 'Tiles &copy; Esri'
+            : '&copy; OpenStreetMap contributors';
 
-        const basinLayer = new mapsLib.Data({ map });
-        basinLayer.setStyle({
-          fillColor: BASIN_STATUS_COLORS.normal,
-          fillOpacity: mapMode === 'k' ? 0.16 : 0.12,
-          strokeColor: BASIN_STATUS_COLORS.normal,
-          strokeWeight: 2,
-          strokeOpacity: 0.7,
-          zIndex: 1,
-          clickable: false,
-        });
+        tileLayerRef.current = L.tileLayer(tileUrl, { attribution, maxZoom: 18 }).addTo(map);
+        districtLayerGroupRef.current = L.layerGroup().addTo(map);
+        basinLayerGroupRef.current = L.layerGroup().addTo(map);
+        riverLayerGroupRef.current = L.layerGroup().addTo(map);
+        markerLayerGroupRef.current = L.layerGroup().addTo(map);
 
-        map.data.setStyle({
-          strokeColor: '#22d3ee',
-          strokeWeight: 4,
-          strokeOpacity: 0.9,
-          zIndex: 5,
-          clickable: false,
-        });
+        // Load official Sri Lanka District Boundaries once
+        if (!districtsGeoCache) {
+          try {
+            const res = await fetch('/geo/sri-lanka-districts.geojson');
+            if (res.ok) {
+              districtsGeoCache = (await res.json()) as GeoJsonObject;
+            }
+          } catch {
+            /* non-fatal */
+          }
+        }
+        if (districtsGeoCache && districtLayerGroupRef.current && !cancelled) {
+          L.geoJSON(districtsGeoCache as LeafletGeoJsonObject, {
+            style: {
+              color: '#64748B',
+              weight: 1,
+              opacity: 0.45,
+              dashArray: '4 3',
+              fillColor: '#F8FAFC',
+              fillOpacity: 0.04,
+            },
+            interactive: false,
+          }).addTo(districtLayerGroupRef.current);
+        }
 
-        map.addListener('mousemove', (e: google.maps.MapMouseEvent) => {
+        map.on('mousemove', (e: LeafletNS.LeafletMouseEvent) => {
           const basin = activeBasinRef.current;
-          if (!showBasinRef.current || !basin || !e.latLng) {
+          if (!showBasinRef.current || !basin || !e.latlng) {
             setBasinTooltip(null);
             return;
           }
-          const lat = e.latLng.lat();
-          const lng = e.latLng.lng();
-          if (!isLatLngInGeoJson(lat, lng, basin)) {
+          if (!isLatLngInGeoJson(e.latlng.lat, e.latlng.lng, basin)) {
             setBasinTooltip(null);
             return;
           }
-          const domEvent = e.domEvent as MouseEvent | undefined;
           const rect = mapContainerRef.current?.getBoundingClientRect();
-          if (domEvent && rect) {
+          const orig = e.originalEvent;
+          if (orig && rect) {
             setBasinTooltip({
-              x: Math.min(Math.max(domEvent.clientX - rect.left + 12, 8), Math.max(rect.width - 180, 8)),
-              y: Math.min(Math.max(domEvent.clientY - rect.top + 12, 8), Math.max(rect.height - 44, 8)),
+              x: Math.min(Math.max(orig.clientX - rect.left + 12, 8), Math.max(rect.width - 180, 8)),
+              y: Math.min(Math.max(orig.clientY - rect.top + 12, 8), Math.max(rect.height - 44, 8)),
             });
           }
         });
 
-        map.addListener('mouseout', () => {
+        map.on('mouseout', () => {
           setBasinTooltip(null);
         });
 
-        basinHaloLayerRef.current = basinHaloLayer;
-        basinLayerRef.current = basinLayer;
-        infoWindowRef.current = new google.maps.InfoWindow();
         mapInstanceRef.current = map;
         setMapReady(true);
       })
       .catch(() => {
         if (!cancelled) {
-          setMapsLoadError(tErrors('mapsLoadFailed'));
+          setMapsError(tErrors('mapsLoadFailed'));
         }
       });
 
     return () => {
       cancelled = true;
-    };
-    // Intentionally run once on mount; riverKey/mapMode changes are handled by dedicated effects
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey]);
-
-  // 2) Sync Map / Satellite toggle, layer visibility, and live basin status tinting without recreating the map
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-    map.setMapTypeId(mapMode === 'k' ? 'satellite' : 'roadmap');
-    markersRef.current.forEach(({ marker, station }) => {
-      const label = marker.getLabel();
-      if (label && typeof label === 'object') {
-        marker.setLabel({
-          ...label,
-          text: shortStationName(station.name),
-          color: mapMode === 'k' ? '#FFFFFF' : '#111827',
-        });
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
       }
-    });
-  }, [mapMode]);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  // 2) Sync Map / Satellite toggle
+  useEffect(() => {
+    const L = leafletRef.current;
+    const map = mapInstanceRef.current;
+    if (!mapReady || !L || !map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    const tileUrl =
+      mapMode === 'k'
+        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const attribution =
+      mapMode === 'k'
+        ? 'Tiles &copy; Esri'
+        : '&copy; OpenStreetMap contributors';
+    tileLayerRef.current = L.tileLayer(tileUrl, { attribution, maxZoom: 18 }).addTo(map);
+    tileLayerRef.current.bringToBack();
+  }, [mapMode, mapReady]);
+
+  // Toggle River / Basin visibility
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map) return;
-    map.data.setMap(showRiver ? map : null);
-    basinLayerRef.current?.setMap(showBasin ? map : null);
-    basinHaloLayerRef.current?.setMap(showBasin && mapMode === 'k' ? map : null);
-  }, [showRiver, showBasin, mapMode, mapReady]);
+    if (!map || !mapReady) return;
+    if (riverLayerGroupRef.current) {
+      if (showRiver) riverLayerGroupRef.current.addTo(map);
+      else map.removeLayer(riverLayerGroupRef.current);
+    }
+    if (basinLayerGroupRef.current) {
+      if (showBasin) basinLayerGroupRef.current.addTo(map);
+      else map.removeLayer(basinLayerGroupRef.current);
+    }
+  }, [showRiver, showBasin, mapReady]);
 
+  // Tint basin polygon by highest flood status with clear catchment boundary + subtle blue/teal fill
   useEffect(() => {
-    const basinLayer = basinLayerRef.current;
+    const basinLayer = basinGeoLayerRef.current;
     if (!basinLayer) return;
     const riverStations = loadedKey === riverKey ? stations : [];
     const highestStatus = getHighestBasinStatus(riverStations);
-    const color = BASIN_STATUS_COLORS[highestStatus];
-    const fillOpacity =
-      mapMode === 'k'
-        ? highestStatus === 'normal'
-          ? 0.16
-          : 0.18
-        : highestStatus === 'normal'
-          ? 0.12
-          : 0.14;
+    const styleColors = BASIN_STATUS_COLORS[highestStatus];
+    const fillOpacity = mapMode === 'k' ? 0.62 : 0.35;
 
     basinLayer.setStyle({
-      fillColor: color,
+      fillColor: styleColors.fill,
       fillOpacity,
-      strokeColor: color,
-      strokeWeight: 2,
-      strokeOpacity: 0.7,
-      zIndex: 1,
-      clickable: false,
+      color: styleColors.stroke,
+      weight: 3.2,
+      opacity: 0.95,
     });
   }, [stations, loadedKey, riverKey, mapMode, mapReady]);
 
-  // 3) On river change: fetch GeoJSON (cached + AbortController) and stations, redraw layer + markers + fitBounds
+  const buildStationPopupHtml = (st: StationInfo) => {
+    const status = getStationStatus(st);
+    const statusLabel =
+      status === 'critical'
+        ? tRead('statusCriticalShort')
+        : status === 'major'
+          ? tRead('statusMajorShort')
+          : status === 'minor'
+            ? tRead('statusMinorShort')
+            : tRead('statusNormalShort');
+    const statusColor = STATUS_COLORS[status];
+    const levelNum = parseFloat(st.current_water_level);
+    const levelText = Number.isFinite(levelNum)
+      ? `${formatDecimal(levelNum, locale, 2)} ${tCommon('unitMeters')}`
+      : tRead('noReading');
+    const minorNum = parseFloat(st.minor_flood_m);
+    const minorText = Number.isFinite(minorNum)
+      ? `${formatDecimal(minorNum, locale, 1)} ${tCommon('unitMeters')}`
+      : '';
+    return `<div style="font-family:system-ui,sans-serif;padding:2px 4px;color:#0B2340;min-width:155px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-weight:700;font-size:12px;">${escapeHtml(getLocalizedStationName(st.name, locale))}</span>
+        <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:${statusColor};color:#fff;">${escapeHtml(statusLabel)}</span>
+      </div>
+      <div style="font-size:11px;color:#334155;margin-top:4px;font-weight:600;">${escapeHtml(tTools('mapWaterLevel', { level: levelText }))}</div>
+      ${minorText ? `<div style="font-size:10px;color:#64748B;margin-top:2px;">${escapeHtml(tRead('statusMinorShort'))}: ${escapeHtml(minorText)}</div>` : ''}
+    </div>`;
+  };
+
+  // 3) On river change: fetch river GeoJSON, basin GeoJSON, and stations, then render layers & fitBounds
   useEffect(() => {
-    if (!riverKey) return;
+    if (!riverKey || !mapReady) return;
     const controller = new AbortController();
     const meta = getRiverMapMeta(riverKey, riverName, riverLat, riverLon);
 
     const fetchGeoJson = async (): Promise<GeoJsonObject | null> => {
-      if (geojsonCache.has(riverKey)) {
-        return geojsonCache.get(riverKey) ?? null;
-      }
+      if (geojsonCache.has(riverKey)) return geojsonCache.get(riverKey) ?? null;
       try {
         const res = await fetch(meta.geojsonUrl, { signal: controller.signal });
         if (!res.ok) {
@@ -428,9 +460,7 @@ export default function StationMapCard({
     };
 
     const fetchBasinGeoJson = async (): Promise<GeoJsonObject | null> => {
-      if (basinGeojsonCache.has(riverKey)) {
-        return basinGeojsonCache.get(riverKey) ?? null;
-      }
+      if (basinGeojsonCache.has(riverKey)) return basinGeojsonCache.get(riverKey) ?? null;
       try {
         const res = await fetch(meta.basinGeojsonUrl, { signal: controller.signal });
         if (!res.ok) {
@@ -447,10 +477,33 @@ export default function StationMapCard({
       }
     };
 
-    const fetchStations = api.stations(riverKey).catch(() => [] as StationInfo[]);
+    const fetchStationsWithTrends = api
+      .stations(riverKey)
+      .then(async (list) => {
+        const trendEntries = await Promise.all(
+          list.map(async (st): Promise<[number, StationTrend]> => {
+            try {
+              const pts = await api.stationHistory(st.id);
+              if (pts && pts.length >= 2) {
+                const latest = parseFloat(pts[pts.length - 1].scaled_depth_meters || '0');
+                const prevIdx = Math.max(0, pts.length - 4);
+                const prev = parseFloat(pts[prevIdx].scaled_depth_meters || '0');
+                const delta = latest - prev;
+                if (delta > 0.005) return [st.id, 'rising'];
+                if (delta < -0.005) return [st.id, 'falling'];
+              }
+            } catch {
+              /* ignore */
+            }
+            return [st.id, 'steady'];
+          }),
+        );
+        return { list, trendMap: new Map<number, StationTrend>(trendEntries) };
+      })
+      .catch(() => ({ list: [] as StationInfo[], trendMap: new Map<number, StationTrend>() }));
 
-    Promise.all([fetchGeoJson(), fetchBasinGeoJson(), fetchStations])
-      .then(([geojson, basinGeojson, fetchedStations]) => {
+    Promise.all([fetchGeoJson(), fetchBasinGeoJson(), fetchStationsWithTrends])
+      .then(([geojson, basinGeojson, { list: fetchedStations, trendMap }]) => {
         if (controller.signal.aborted) return;
 
         setStations(fetchedStations);
@@ -459,121 +512,99 @@ export default function StationMapCard({
         activeBasinRef.current = basinGeojson;
         setBasinAreaKm2(meta.basinAreaKm2 ?? extractBasinAreaKm2(basinGeojson));
 
+        const L = leafletRef.current;
         const map = mapInstanceRef.current;
-        if (!map) {
-          return;
-        }
+        if (!L || !map) return;
 
-        // Remove previous river and basin features
-        clearDataLayer(map.data);
-        clearDataLayer(basinLayerRef.current);
-        clearDataLayer(basinHaloLayerRef.current);
-
-        // Clear previous markers
-        markersRef.current.forEach(({ marker }) => marker.setMap(null));
+        basinLayerGroupRef.current?.clearLayers();
+        riverLayerGroupRef.current?.clearLayers();
+        markerLayerGroupRef.current?.clearLayers();
+        basinGeoLayerRef.current = null;
         markersRef.current.clear();
-        infoWindowRef.current?.close();
 
-        const basinBounds = new google.maps.LatLngBounds();
-        if (basinGeojson) {
-          basinLayerRef.current?.addGeoJson(basinGeojson);
-          basinHaloLayerRef.current?.addGeoJson(basinGeojson);
-          extendBoundsWithGeoJson(basinBounds, basinGeojson);
+        let basinBounds: LeafletNS.LatLngBounds | null = null;
+        if (basinGeojson && basinLayerGroupRef.current) {
+          const highestStatus = getHighestBasinStatus(fetchedStations);
+          const styleColors = BASIN_STATUS_COLORS[highestStatus];
+          const bLayer = L.geoJSON(basinGeojson as LeafletGeoJsonObject, {
+            style: {
+              fillColor: styleColors.fill,
+              fillOpacity: mapMode === 'k' ? 0.62 : 0.35,
+              color: styleColors.stroke,
+              weight: 3.2,
+              opacity: 0.95,
+            },
+            interactive: false,
+          }).addTo(basinLayerGroupRef.current);
+          basinGeoLayerRef.current = bLayer;
+          const b = bLayer.getBounds();
+          if (b.isValid()) basinBounds = b;
         }
 
-        const bounds = new google.maps.LatLngBounds();
-
-        if (geojson) {
-          map.data.addGeoJson(geojson);
-          extendBoundsWithGeoJson(bounds, geojson);
+        const bounds = L.latLngBounds([]);
+        if (geojson && riverLayerGroupRef.current) {
+          const rLayer = L.geoJSON(geojson as LeafletGeoJsonObject, {
+            style: (feature) => {
+              const ord = Number(feature?.properties?.ORD_STRA ?? 3);
+              if (ord >= 4) {
+                return { color: '#0B2E59', weight: 3.4, opacity: 0.96 };
+              }
+              if (ord === 3) {
+                return { color: '#0B3B6E', weight: 2.2, opacity: 0.88 };
+              }
+              return { color: '#1E40AF', weight: 1.25, opacity: 0.78 };
+            },
+            interactive: false,
+          }).addTo(riverLayerGroupRef.current);
+          const rb = rLayer.getBounds();
+          if (rb.isValid()) bounds.extend(rb);
           setMissingPathRiverKey('');
         } else {
           setMissingPathRiverKey(riverKey);
         }
 
-        // Draw station markers
-        fetchedStations.forEach((st: StationInfo) => {
-          const lat = parseFloat(st.latitude);
-          const lng = parseFloat(st.longitude);
-          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        // Draw hexagonal station markers + highlighted selected station
+        if (markerLayerGroupRef.current) {
+          fetchedStations.forEach((st: StationInfo) => {
+            const lat = parseFloat(st.latitude);
+            const lng = parseFloat(st.longitude);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
-          const pos = { lat, lng };
-          bounds.extend(pos);
+            bounds.extend([lat, lng]);
+            const isSelected = stationId !== null ? st.id === stationId : fetchedStations[0]?.id === st.id;
+            const color = STATUS_COLORS[getStationStatus(st)];
+            const trend = trendMap.get(st.id) ?? 'steady';
 
-          const isSelected = stationId !== null ? st.id === stationId : fetchedStations[0]?.id === st.id;
-          const color = STATUS_COLORS[getStationStatus(st)];
+            const cm = L.marker([lat, lng], {
+              icon: createHexStationIcon(L, color, isSelected, trend),
+              zIndexOffset: isSelected ? 500 : 100,
+            }).addTo(markerLayerGroupRef.current!);
 
-          const marker = new google.maps.Marker({
-            position: pos,
-            map,
-            title: st.name,
-            zIndex: isSelected ? 100 : 10,
-            icon: {
-              path: google.maps.SymbolPath.CIRCLE,
-              scale: isSelected ? 11 : 7,
-              fillColor: color,
-              fillOpacity: 0.95,
-              strokeColor: '#FFFFFF',
-              strokeWeight: isSelected ? 3 : 2,
-              labelOrigin: new google.maps.Point(0, -2.3),
-            },
-            label: {
-              text: shortStationName(st.name),
-              color: mapMode === 'k' ? '#FFFFFF' : '#111827',
-              fontSize: '11px',
-              fontWeight: isSelected ? '700' : '600',
-              className: 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]',
-            },
+            cm.bindTooltip(shortStationName(st.name), {
+              direction: 'top',
+              offset: [0, -12],
+            });
+            cm.bindPopup(buildStationPopupHtml(st));
+            cm.on('click', () => {
+              onSelectStationRef.current?.(st);
+            });
+
+            markersRef.current.set(st.id, { marker: cm, station: st, trend });
           });
-
-          marker.addListener('click', () => {
-            onSelectStationRef.current?.(st);
-          });
-
-          markersRef.current.set(st.id, { marker, station: st });
-        });
-
-        if (!basinBounds.isEmpty()) {
-          map.fitBounds(basinBounds, 40);
-        } else if (!bounds.isEmpty()) {
-          map.fitBounds(bounds, 40);
-        } else {
-          map.setCenter(meta.fallbackCenter);
-          map.setZoom(meta.fallbackZoom);
         }
 
-        // Open InfoWindow on the active station
+        if (basinBounds && basinBounds.isValid()) {
+          map.fitBounds(basinBounds, { padding: [28, 28] });
+        } else if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [28, 28] });
+        } else {
+          map.setView([meta.fallbackCenter.lat, meta.fallbackCenter.lng], meta.fallbackZoom);
+        }
+
         const activeTargetId = stationId ?? fetchedStations[0]?.id ?? null;
         if (activeTargetId !== null) {
           const entry = markersRef.current.get(activeTargetId);
-          if (entry && infoWindowRef.current) {
-            const st = entry.station;
-            const status = getStationStatus(st);
-            const statusLabel =
-              status === 'critical'
-                ? tRead('statusCriticalShort')
-                : status === 'major'
-                  ? tRead('statusMajorShort')
-                  : status === 'minor'
-                    ? tRead('statusMinorShort')
-                    : tRead('statusNormalShort');
-            const statusColor = STATUS_COLORS[status];
-            const levelNum = parseFloat(st.current_water_level);
-            const levelText = Number.isFinite(levelNum) ? `${formatDecimal(levelNum, locale, 2)} ${tCommon('unitMeters')}` : tRead('noReading');
-            const minorNum = parseFloat(st.minor_flood_m);
-            const minorText = Number.isFinite(minorNum) ? `${formatDecimal(minorNum, locale, 1)} ${tCommon('unitMeters')}` : '';
-            infoWindowRef.current.setContent(
-              `<div style="font-family:system-ui,sans-serif;padding:4px 6px;color:#0B2340;min-width:150px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                  <span style="font-weight:700;font-size:12px;">${escapeHtml(getLocalizedStationName(st.name, locale))}</span>
-                  <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:${statusColor};color:#fff;">${escapeHtml(statusLabel)}</span>
-                </div>
-                <div style="font-size:11px;color:#334155;margin-top:4px;font-weight:600;">${escapeHtml(tTools('mapWaterLevel', { level: levelText }))}</div>
-                ${minorText ? `<div style="font-size:10px;color:#64748B;margin-top:2px;">${escapeHtml(tRead('statusMinorShort'))}: ${escapeHtml(minorText)}</div>` : ''}
-              </div>`
-            );
-            infoWindowRef.current.open({ map, anchor: entry.marker });
-          }
+          entry?.marker.openPopup();
         }
 
         lastRiverLoadedRef.current = riverKey;
@@ -590,76 +621,35 @@ export default function StationMapCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [riverKey, mapReady]);
 
-  // 4) On selected station change (within the same river): highlight marker, open InfoWindow, smooth pan
+  // 4) On selected station change (within the same river): highlight marker, open popup, smooth pan
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady || lastRiverLoadedRef.current !== riverKey) return;
 
     const targetId = stationId ?? stations[0]?.id ?? null;
 
-    markersRef.current.forEach(({ marker, station }, id) => {
+    const L = leafletRef.current;
+    markersRef.current.forEach(({ marker, station, trend }, id) => {
       const isSelected = targetId !== null && id === targetId;
       const color = STATUS_COLORS[getStationStatus(station)];
-
-      marker.setZIndex(isSelected ? 100 : 10);
-      marker.setIcon({
-        path: google.maps.SymbolPath.CIRCLE,
-        scale: isSelected ? 11 : 7,
-        fillColor: color,
-        fillOpacity: 0.95,
-        strokeColor: '#FFFFFF',
-        strokeWeight: isSelected ? 3 : 2,
-        labelOrigin: new google.maps.Point(0, -2.3),
-      });
-      marker.setLabel({
-        text: shortStationName(station.name),
-        color: mapMode === 'k' ? '#FFFFFF' : '#111827',
-        fontSize: '11px',
-        fontWeight: isSelected ? '700' : '600',
-        className: 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]',
-      });
+      if (L) {
+        marker.setIcon(createHexStationIcon(L, color, isSelected, trend));
+      }
+      marker.setZIndexOffset(isSelected ? 500 : 100);
     });
 
     if (targetId !== null) {
       const entry = markersRef.current.get(targetId);
       if (entry) {
-        const pos = entry.marker.getPosition();
-        if (pos && prevStationIdRef.current !== stationId) {
-          map.panTo(pos);
+        if (prevStationIdRef.current !== stationId) {
+          map.panTo(entry.marker.getLatLng());
         }
-        if (infoWindowRef.current) {
-          const st = entry.station;
-          const status = getStationStatus(st);
-          const statusLabel =
-            status === 'critical'
-              ? tRead('statusCriticalShort')
-              : status === 'major'
-                ? tRead('statusMajorShort')
-                : status === 'minor'
-                  ? tRead('statusMinorShort')
-                  : tRead('statusNormalShort');
-          const statusColor = STATUS_COLORS[status];
-          const levelNum = parseFloat(st.current_water_level);
-          const levelText = Number.isFinite(levelNum) ? `${formatDecimal(levelNum, locale, 2)} ${tCommon('unitMeters')}` : tRead('noReading');
-          const minorNum = parseFloat(st.minor_flood_m);
-          const minorText = Number.isFinite(minorNum) ? `${formatDecimal(minorNum, locale, 1)} ${tCommon('unitMeters')}` : '';
-          infoWindowRef.current.setContent(
-            `<div style="font-family:system-ui,sans-serif;padding:4px 6px;color:#0B2340;min-width:150px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <span style="font-weight:700;font-size:12px;">${escapeHtml(getLocalizedStationName(st.name, locale))}</span>
-                <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:${statusColor};color:#fff;">${escapeHtml(statusLabel)}</span>
-              </div>
-              <div style="font-size:11px;color:#334155;margin-top:4px;font-weight:600;">${escapeHtml(tTools('mapWaterLevel', { level: levelText }))}</div>
-              ${minorText ? `<div style="font-size:10px;color:#64748B;margin-top:2px;">${escapeHtml(tRead('statusMinorShort'))}: ${escapeHtml(minorText)}</div>` : ''}
-            </div>`
-          );
-          infoWindowRef.current.open({ map, anchor: entry.marker });
-        }
+        entry.marker.setPopupContent(buildStationPopupHtml(entry.station));
+        entry.marker.openPopup();
       }
     }
 
     prevStationIdRef.current = stationId;
-    // Intentionally excludes translation helpers/locale so the map isn't re-synced on every language switch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stationId, riverKey, mapReady, mapMode, stations]);
 
@@ -713,29 +703,27 @@ export default function StationMapCard({
             <p>{mapsError}</p>
           </div>
         ) : (
-          <div ref={mapContainerRef} className="w-full h-full min-h-[220px] sm:min-h-[260px]" aria-label={tTools('mapAria', { title: mapTitle })} />
+          <div ref={mapContainerRef} className="w-full h-full min-h-[220px] sm:min-h-[260px] z-0" aria-label={tTools('mapAria', { title: mapTitle })} />
         )}
 
-        <div className="absolute top-2.5 left-2.5 z-10 flex bg-white/95 border border-[#DDD7C9] rounded-lg p-0.5 shadow-sm text-xs font-semibold">
+        <div className="absolute top-2.5 left-2.5 z-[500] flex bg-white/95 border border-[#DDD7C9] rounded-lg p-0.5 shadow-sm text-xs font-semibold">
           <button
             type="button"
             onClick={() => setMapMode('m')}
-            className={`px-3 min-h-[36px] rounded-md cursor-pointer transition ${mapMode === 'm' ? 'bg-[#0E5A64] text-white' : 'text-[#374151] hover:bg-[#F5F2EB]'
-              }`}
+            className={`px-3 min-h-[36px] rounded-md cursor-pointer transition ${mapMode === 'm' ? 'bg-[#0E5A64] text-white' : 'text-[#374151] hover:bg-[#F5F2EB]'}`}
           >
             {tTools('mapModeMap')}
           </button>
           <button
             type="button"
             onClick={() => setMapMode('k')}
-            className={`px-3 min-h-[36px] rounded-md cursor-pointer transition ${mapMode === 'k' ? 'bg-[#0E5A64] text-white' : 'text-[#374151] hover:bg-[#F5F2EB]'
-              }`}
+            className={`px-3 min-h-[36px] rounded-md cursor-pointer transition ${mapMode === 'k' ? 'bg-[#0E5A64] text-white' : 'text-[#374151] hover:bg-[#F5F2EB]'}`}
           >
             {tTools('mapModeSatellite')}
           </button>
         </div>
 
-        <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-3 bg-white/95 border border-[#DDD7C9] rounded-lg px-2.5 py-1.5 shadow-sm text-xs font-semibold text-[#374151]">
+        <div className="absolute top-2.5 right-2.5 z-[500] flex items-center gap-3 bg-white/95 border border-[#DDD7C9] rounded-lg px-2.5 py-1.5 shadow-sm text-xs font-semibold text-[#374151]">
           <label className="flex items-center gap-1.5 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -743,7 +731,7 @@ export default function StationMapCard({
               onChange={(e) => setShowRiver(e.target.checked)}
               className="accent-[#0E5A64] cursor-pointer"
             />
-            <span className="inline-block w-3 h-0.5 rounded bg-[#22d3ee]" aria-hidden="true" />
+            <span className="inline-block w-3 h-0.5 rounded bg-[#0284C7]" aria-hidden="true" />
             <span>{tTools('layerRiver')}</span>
           </label>
           <label className="flex items-center gap-1.5 cursor-pointer select-none">
@@ -764,7 +752,7 @@ export default function StationMapCard({
 
         {showBasin && basinTooltip && !mapsError && (
           <div
-            className="absolute z-20 pointer-events-none px-2.5 py-1.5 rounded-lg bg-[#111827]/90 text-white text-[11px] font-medium shadow-md whitespace-nowrap"
+            className="absolute z-[500] pointer-events-none px-2.5 py-1.5 rounded-lg bg-[#111827]/90 text-white text-[11px] font-medium shadow-md whitespace-nowrap"
             style={{ left: basinTooltip.x, top: basinTooltip.y }}
           >
             <span>{tTools('basinTooltipName', { river: riverName })}</span>
@@ -778,7 +766,7 @@ export default function StationMapCard({
         )}
 
         {riverLoading && !mapsError && (
-          <div className="absolute inset-0 z-10 bg-white/55 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
+          <div className="absolute inset-0 z-[500] bg-white/55 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
             <div className="px-3 py-1.5 rounded-full bg-white border border-[#DDD7C9] shadow-sm text-xs font-semibold text-[#0E5A64] flex items-center gap-2">
               <span className="w-3 h-3 rounded-full border-2 border-[#0E5A64] border-t-transparent animate-spin" />
               <span>{tTools('loadingRiver')}</span>
@@ -787,12 +775,12 @@ export default function StationMapCard({
         )}
 
         {missingPathNote && !riverLoading && !mapsError && (
-          <div className="absolute bottom-2.5 left-2.5 z-10 px-2.5 py-1 rounded-md bg-white/95 border border-[#DDD7C9] shadow-sm text-xs font-medium text-[#6B7280]">
+          <div className="absolute bottom-2.5 left-2.5 z-[500] px-2.5 py-1 rounded-md bg-white/95 border border-[#DDD7C9] shadow-sm text-xs font-medium text-[#6B7280]">
             {tTools('riverPathUnavailable')}
           </div>
         )}
 
-        <div className="absolute bottom-2.5 right-2.5 z-10 flex flex-col bg-white/95 border border-[#CBD5E1] rounded-lg overflow-hidden shadow-sm text-[#0B2340] font-bold text-base">
+        <div className="absolute bottom-2.5 right-2.5 z-[500] flex flex-col bg-white/95 border border-[#CBD5E1] rounded-lg overflow-hidden shadow-sm text-[#0B2340] font-bold text-base">
           <button
             type="button"
             onClick={() => handleZoom(1)}
@@ -812,29 +800,49 @@ export default function StationMapCard({
         </div>
       </div>
 
-      {/* Simple Map Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pt-2.5 text-[11px] text-[#475569]">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#0E5A64] border border-white shadow-xs" aria-hidden="true" />
-            <span>{tRead('statusNormalShort')}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#D97706] border border-white shadow-xs" aria-hidden="true" />
-            <span>{tRead('statusMinorShort')}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#EA580C] border border-white shadow-xs" aria-hidden="true" />
-            <span>{tRead('statusMajorShort')}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#C82333] border border-white shadow-xs" aria-hidden="true" />
-            <span>{tRead('statusCriticalShort')}</span>
-          </span>
-        </div>
-        <span className="inline-flex items-center gap-1.5 text-[#0B2340] font-medium">
-          <span className="w-3 h-3 rounded-full bg-[#087985] ring-2 ring-[#18B6D2]/50 border-2 border-white" aria-hidden="true" />
-          <span>{tTools('mapLegendSelected')}</span>
+      {/* FloodMind Map Legend */}
+      <div className="pt-2.5 border-t border-[#EFECE4] grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1.5 text-[11px] text-[#334155]">
+        <span className="inline-flex items-center gap-1.5">
+          <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
+            <polygon points="8,1 14.5,4.5 14.5,11.5 8,15 1.5,11.5 1.5,4.5" fill="#16A34A" stroke="#FFFFFF" strokeWidth="1.2" />
+          </svg>
+          <span>Normal water level</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
+            <polygon points="8,1 14.5,4.5 14.5,11.5 8,15 1.5,11.5 1.5,4.5" fill="#F59E0B" stroke="#FFFFFF" strokeWidth="1.2" />
+          </svg>
+          <span>Minor flood risk</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
+            <polygon points="8,1 14.5,4.5 14.5,11.5 8,15 1.5,11.5 1.5,4.5" fill="#DC2626" stroke="#FFFFFF" strokeWidth="1.2" />
+          </svg>
+          <span>Critical flood risk</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center font-bold text-[#16A34A] shrink-0" aria-hidden="true">🟢 ↑</span>
+          <span>Water level rising</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center font-bold text-[#DC2626] shrink-0" aria-hidden="true">🔴 ↓</span>
+          <span>Water level falling</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 h-1 rounded-full bg-[#0B2E59] inline-block shrink-0" aria-hidden="true" />
+          <span>Main river</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 h-0.5 rounded-full bg-[#1E40AF] inline-block shrink-0" aria-hidden="true" />
+          <span>Tributary</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3.5 h-2.5 rounded-xs border-2 border-[#0B2E59] bg-[#93C5FD]/40 inline-block shrink-0" aria-hidden="true" />
+          <span>Basin boundary</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <i className="fas fa-chart-line text-[#087985] text-xs shrink-0" aria-hidden="true" />
+          <span>Water-level trend</span>
         </span>
       </div>
     </section>

@@ -27,6 +27,7 @@ import {
   LandslideSlopeAnimation,
 } from '@/components/DisasterAnimations';
 import LocationWarningModal from '@/components/LocationWarningModal';
+import LandslideRiskMap from '@/components/LandslideRiskMap';
 import { evaluateAlert, type FloodAlert } from '@/components/AlertModal';
 
 const LOCALE_SWITCH_SCROLL_KEY = 'floodmind_switch_scroll_y';
@@ -616,6 +617,15 @@ export default function LandslidesPageView() {
               </div>
             )}
           </section>
+
+          {/* C2. Landslide Risk Map + Active Warnings Panel */}
+          <LandslideRiskMap
+            bulletin={activeBulletin}
+            onSelectDistrict={(d) => handleDistrictChange(d)}
+            onViewDetails={() => {
+              document.getElementById('district-warnings')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          />
 
           {/* D. Location Selection (Triggers Warning Lookup & Centered Modal — NEVER on scroll) */}
           <section

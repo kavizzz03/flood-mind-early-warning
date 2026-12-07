@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import 'leaflet/dist/leaflet.css';
+import type * as LeafletNS from 'leaflet';
+import type { Feature, FeatureCollection, GeoJsonObject } from 'geojson';
 import { api } from '@/lib/api';
 import { getRiverMapMeta } from '@/lib/rivers';
 import type { RiverInfo, StationInfo } from '@/lib/types';
@@ -25,32 +27,12 @@ interface Props {
   onViewStationDetails?: () => void;
 }
 
-const DISTRICT_COORDS: Record<string, { lat: number; lng: number }> = {
-  colombo: { lat: 6.9271, lng: 79.8612 },
-  gampaha: { lat: 7.084, lng: 80.0098 },
-  kalutara: { lat: 6.5854, lng: 79.9607 },
-  ratnapura: { lat: 6.6828, lng: 80.3992 },
-  kegalle: { lat: 7.2513, lng: 80.3464 },
-  kandy: { lat: 7.2906, lng: 80.6337 },
-  matale: { lat: 7.4675, lng: 80.6234 },
-  'nuwara eliya': { lat: 6.9497, lng: 80.7891 },
-  badulla: { lat: 6.9934, lng: 81.055 },
-  monaragala: { lat: 6.8728, lng: 81.3507 },
-  matara: { lat: 5.9549, lng: 80.555 },
-  galle: { lat: 6.0535, lng: 80.221 },
-  hambantota: { lat: 6.1429, lng: 81.1212 },
-  kurunegala: { lat: 7.4863, lng: 80.3647 },
-};
+function normalizeDistrictKey(name: string): string {
+  return name.toLowerCase().replace(/\s+district$/i, '').trim();
+}
 
-let mapsLoaderPromise: Promise<google.maps.MapsLibrary> | null = null;
-const geoCache = new Map<string, object | null>();
-
-function loadGoogleMapsOnce(apiKey: string): Promise<google.maps.MapsLibrary> {
-  if (!mapsLoaderPromise) {
-    setOptions({ key: apiKey, v: 'weekly' });
-    mapsLoaderPromise = importLibrary('maps');
-  }
-  return mapsLoaderPromise;
+function normalizeDivisionKey(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
 function classifyStation(s: StationInfo): StationLevelStatus {
@@ -83,21 +65,6 @@ function stationBadgeStyle(st: StationLevelStatus): { label: string; cls: string
   return { label: 'Normal', cls: 'bg-emerald-100 text-emerald-700' };
 }
 
-function buildDistrictPolygon(lat: number, lng: number, seed: number): Array<{ lat: number; lng: number }> {
-  const pts: Array<{ lat: number; lng: number }> = [];
-  const sides = 11;
-  const radius = 0.2;
-  for (let i = 0; i < sides; i += 1) {
-    const a = (2 * Math.PI * i) / sides + (seed % 4) * 0.18;
-    const wobble = 0.78 + (((i * 5 + seed * 3) % 5) * 0.085);
-    pts.push({
-      lat: lat + Math.sin(a) * radius * wobble * 0.82,
-      lng: lng + Math.cos(a) * radius * wobble,
-    });
-  }
-  return pts;
-}
-
 const LANDSLIDE_TRIANGLE_ICON_URL =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
@@ -119,24 +86,27 @@ export default function MultiHazardOverviewMap({
   onViewStationDetails,
 }: Props) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<google.maps.Map | null>(null);
-  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
-  const markersRef = useRef<google.maps.Marker[]>([]);
-  const polygonsRef = useRef<google.maps.Polygon[]>([]);
-  const circlesRef = useRef<google.maps.Circle[]>([]);
-  const riverLayerRef = useRef<google.maps.Data | null>(null);
+  const leafletRef = useRef<typeof LeafletNS | null>(null);
+  const mapRef = useRef<LeafletNS.Map | null>(null);
+  const tileLayerRef = useRef<LeafletNS.TileLayer | null>(null);
+  const riverGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const districtGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const divisionGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const overlayGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const markerGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const districtBoundsRef = useRef<Map<string, LeafletNS.LatLngBounds>>(new Map());
 
   const [mapType, setMapType] = useState<'roadmap' | 'satellite'>('roadmap');
   const [filter, setFilter] = useState<HazardFilter>('all');
   const [selectedStation, setSelectedStation] = useState<StationInfo | null>(null);
+  const [selectedDistrict, setSelectedDistrict] = useState<string>('');
   const [stationTrend, setStationTrend] = useState<{ label: string; delta: number } | null>(null);
   const [weatherInfo, setWeatherInfo] = useState<{ rainMm: number; tempC: number; humPct: number } | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
+  const [districtsGeo, setDistrictsGeo] = useState<FeatureCollection | null>(null);
+  const [dsdGeo, setDsdGeo] = useState<FeatureCollection | null>(null);
 
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
-
-  // Default selected station: highest alert station or first station
   const activeStation = useMemo(() => {
     if (selectedStation) return selectedStation;
     const priority = stations.find((s) => classifyStation(s) !== 'normal');
@@ -184,102 +154,272 @@ export default function MultiHazardOverviewMap({
     };
   }, [activeStation]);
 
-  // Initialize Google Map once
+  // Load official Sri Lanka district boundaries (ADM2)
   useEffect(() => {
-    if (!apiKey) {
-      setMapError('Google Maps API key not configured.');
-      return;
-    }
-    if (!mapElRef.current || mapRef.current) return;
-
     let cancelled = false;
-    loadGoogleMapsOnce(apiKey)
-      .then((mapsLib) => {
+    fetch('/geo/sri-lanka-districts.geojson')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: FeatureCollection | null) => {
+        if (!cancelled && json) setDistrictsGeo(json);
+      })
+      .catch(() => {
+        if (!cancelled) setMapError('Could not load Sri Lanka district boundaries.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Lazily load official Sri Lanka DS/GN division boundaries (ADM3) when a district is clicked
+  useEffect(() => {
+    if (!selectedDistrict || dsdGeo) return;
+    let cancelled = false;
+    fetch('/geo/sri-lanka-dsd.geojson')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: FeatureCollection | null) => {
+        if (!cancelled && json) setDsdGeo(json);
+      })
+      .catch(() => {
+        /* non-fatal */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDistrict, dsdGeo]);
+
+  // Initialize Leaflet map (no Google Maps watermark)
+  useEffect(() => {
+    if (!mapElRef.current || mapRef.current) return;
+    let cancelled = false;
+
+    import('leaflet')
+      .then((mod) => {
         if (cancelled || !mapElRef.current) return;
-        const map = new mapsLib.Map(mapElRef.current, {
-          center: { lat: 6.98, lng: 80.32 },
-          zoom: 9,
-          mapTypeId: mapType,
-          mapTypeControl: false,
-          streetViewControl: false,
-          fullscreenControl: false,
-          styles: [{ featureType: 'poi', stylers: [{ visibility: 'off' }] }],
+        const L = mod.default;
+        leafletRef.current = L;
+
+        const map = L.map(mapElRef.current, {
+          center: [7.02, 80.35],
+          zoom: 8,
+          minZoom: 7,
+          maxZoom: 15,
+          zoomControl: true,
         });
+
+        const tileUrl =
+          mapType === 'satellite'
+            ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+            : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+        const attribution =
+          mapType === 'satellite'
+            ? 'Tiles &copy; Esri'
+            : '&copy; OpenStreetMap contributors';
+
+        tileLayerRef.current = L.tileLayer(tileUrl, { attribution, maxZoom: 18 }).addTo(map);
+        districtGroupRef.current = L.layerGroup().addTo(map);
+        divisionGroupRef.current = L.layerGroup().addTo(map);
+        overlayGroupRef.current = L.layerGroup().addTo(map);
+        riverGroupRef.current = L.layerGroup().addTo(map);
+        markerGroupRef.current = L.layerGroup().addTo(map);
+
         mapRef.current = map;
-        infoWindowRef.current = new google.maps.InfoWindow();
-        riverLayerRef.current = new google.maps.Data({ map });
         setMapReady(true);
       })
       .catch(() => {
-        if (!cancelled) setMapError('Could not load Google Maps.');
+        if (!cancelled) setMapError('Could not initialize map.');
       });
 
     return () => {
       cancelled = true;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
     };
-  }, [apiKey, mapType]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  // Switch Map / Satellite tile layer
   useEffect(() => {
-    if (mapRef.current) {
-      mapRef.current.setMapTypeId(mapType);
+    const L = leafletRef.current;
+    const map = mapRef.current;
+    if (!mapReady || !L || !map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
     }
-  }, [mapType]);
+    const tileUrl =
+      mapType === 'satellite'
+        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const attribution =
+      mapType === 'satellite'
+        ? 'Tiles &copy; Esri'
+        : '&copy; OpenStreetMap contributors';
+    tileLayerRef.current = L.tileLayer(tileUrl, { attribution, maxZoom: 18 }).addTo(map);
+    tileLayerRef.current.bringToBack();
+  }, [mapReady, mapType]);
 
-  // Render blue river lines
+  // Render blue river network
   useEffect(() => {
-    const layer = riverLayerRef.current;
-    if (!mapReady || !layer) return;
+    const L = leafletRef.current;
+    const group = riverGroupRef.current;
+    if (!mapReady || !L || !group) return;
 
-    layer.forEach((f) => layer.remove(f));
+    group.clearLayers();
     const showRivers = filter === 'all' || filter === 'flood' || filter === 'stations';
     if (!showRivers) return;
 
-    layer.setStyle({
-      strokeColor: '#2563EB',
-      strokeWeight: 3.5,
-      strokeOpacity: 0.9,
-      clickable: false,
-      zIndex: 4,
-    });
-
     const keys = Array.from(new Set(rivers.map((r) => r.key.toLowerCase())));
     keys.forEach(async (rk) => {
-      const meta = getRiverMapMeta(rk);
-      let geo = geoCache.get(meta.geojsonUrl);
-      if (geo === undefined) {
-        try {
-          const res = await fetch(meta.geojsonUrl);
-          geo = res.ok ? ((await res.json()) as object) : null;
-        } catch {
-          geo = null;
-        }
-        geoCache.set(meta.geojsonUrl, geo ?? null);
-      }
-      if (geo && riverLayerRef.current) {
-        riverLayerRef.current.addGeoJson(geo);
+      try {
+        const meta = getRiverMapMeta(rk);
+        const res = await fetch(meta.geojsonUrl);
+        if (!res.ok) return;
+        const geo = (await res.json()) as GeoJsonObject;
+        if (!riverGroupRef.current) return;
+        L.geoJSON(geo, {
+          style: {
+            color: '#2563EB',
+            weight: 3,
+            opacity: 0.85,
+          },
+          interactive: false,
+        }).addTo(riverGroupRef.current);
+      } catch {
+        /* ignore */
       }
     });
   }, [mapReady, rivers, filter]);
 
-  // Render stations, flood zones, landslide polygons, and weather overlays
-  useEffect(() => {
+  const handleSelectDistrict = useCallback((districtName: string) => {
+    setSelectedDistrict(districtName);
     const map = mapRef.current;
-    const iw = infoWindowRef.current;
-    if (!mapReady || !map) return;
+    const bounds = districtBoundsRef.current.get(normalizeDistrictKey(districtName));
+    if (map && bounds) {
+      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+    }
+  }, []);
 
-    markersRef.current.forEach((m) => m.setMap(null));
-    markersRef.current = [];
-    polygonsRef.current.forEach((p) => p.setMap(null));
-    polygonsRef.current = [];
-    circlesRef.current.forEach((c) => c.setMap(null));
-    circlesRef.current = [];
+  const handleResetView = useCallback(() => {
+    setSelectedDistrict('');
+    if (mapRef.current) {
+      mapRef.current.setView([7.02, 80.35], 8);
+    }
+  }, []);
+
+  // Group landslide items by normalized district
+  const landslidesByDistrict = useMemo(() => {
+    const map = new Map<string, { district: string; maxLevel: number; items: OverviewLandslideItem[] }>();
+    for (const ls of landslides) {
+      const key = normalizeDistrictKey(ls.district || '');
+      if (!key) continue;
+      const existing = map.get(key);
+      const lvl = Number(ls.level || 1);
+      if (!existing) {
+        map.set(key, { district: ls.district || '', maxLevel: lvl, items: [ls] });
+      } else {
+        existing.items.push(ls);
+        if (lvl > existing.maxLevel) existing.maxLevel = lvl;
+      }
+    }
+    return map;
+  }, [landslides]);
+
+  // Render District Boundaries + Risk Overlay + Flood/Weather Overlays + Markers
+  useEffect(() => {
+    const L = leafletRef.current;
+    const map = mapRef.current;
+    const distGroup = districtGroupRef.current;
+    const overlayGroup = overlayGroupRef.current;
+    const markerGroup = markerGroupRef.current;
+    if (!mapReady || !L || !map || !distGroup || !overlayGroup || !markerGroup) return;
+
+    distGroup.clearLayers();
+    overlayGroup.clearLayers();
+    markerGroup.clearLayers();
+    districtBoundsRef.current.clear();
 
     const showStations = filter === 'all' || filter === 'flood' || filter === 'stations';
     const showFloodZones = filter === 'all' || filter === 'flood';
     const showLandslides = filter === 'all' || filter === 'landslide';
     const showWeather = filter === 'all' || filter === 'weather';
 
-    // 1. Flood shaded overlays around flood-alert / lower-basin stations
+    // 1. Official Sri Lanka District Boundaries + Landslide Risk Fill
+    if (districtsGeo) {
+      const warningIcon = L.icon({
+        iconUrl: LANDSLIDE_TRIANGLE_ICON_URL,
+        iconSize: [28, 25],
+        iconAnchor: [14, 13],
+        popupAnchor: [0, -14],
+      });
+
+      L.geoJSON(districtsGeo, {
+        style: (feature?: Feature) => {
+          const shapeName = String(feature?.properties?.shapeName || '');
+          const key = normalizeDistrictKey(shapeName);
+          const lsGroup = showLandslides ? landslidesByDistrict.get(key) : undefined;
+          const isSelected = selectedDistrict && normalizeDistrictKey(selectedDistrict) === key;
+
+          if (!lsGroup) {
+            return {
+              color: '#64748B',
+              weight: 1,
+              opacity: 0.45,
+              dashArray: '4 3',
+              fillColor: '#F8FAFC',
+              fillOpacity: 0.05,
+            };
+          }
+
+          const lvl = lsGroup.maxLevel;
+          const fill = lvl >= 3 ? '#EF4444' : lvl === 2 ? '#F97316' : '#FACC15';
+          const stroke = isSelected ? '#0F294A' : lvl >= 3 ? '#DC2626' : lvl === 2 ? '#EA580C' : '#CA8A04';
+          return {
+            color: stroke,
+            weight: isSelected ? 3 : 1.8,
+            opacity: 0.92,
+            fillColor: fill,
+            fillOpacity: isSelected ? 0.25 : lvl >= 3 ? 0.4 : 0.35,
+          };
+        },
+        onEachFeature: (feature, layer) => {
+          const shapeName = String(feature?.properties?.shapeName || '');
+          const key = normalizeDistrictKey(shapeName);
+          if (!('getBounds' in layer) || typeof layer.getBounds !== 'function') return;
+
+          const bounds = layer.getBounds();
+          districtBoundsRef.current.set(key, bounds);
+
+          const lsGroup = showLandslides ? landslidesByDistrict.get(key) : undefined;
+          if (lsGroup) {
+            const center = bounds.getCenter();
+            const lvl = lsGroup.maxLevel;
+            const divs = Array.from(new Set(lsGroup.items.map((i) => i.ds_division).filter(Boolean))).join(', ');
+            const popupHtml = `
+              <div style="font-family:sans-serif;font-size:12px;color:#0F294A;min-width:190px">
+                <div style="font-weight:800;font-size:13px">${lsGroup.district} Landslide Risk (L${lvl})</div>
+                ${divs ? `<div style="color:#475569;font-size:11px;margin-top:3px">${divs}</div>` : ''}
+                <div style="color:#2563EB;font-size:11px;font-weight:700;margin-top:4px">Click to inspect DS/GN divisions</div>
+              </div>
+            `;
+            layer.bindPopup(popupHtml);
+            layer.on('click', () => handleSelectDistrict(lsGroup.district));
+
+            const marker = L.marker(center, {
+              icon: warningIcon,
+              title: `${lsGroup.district} Landslide (L${lvl})`,
+            }).addTo(markerGroup);
+            marker.bindPopup(popupHtml);
+            marker.on('click', () => handleSelectDistrict(lsGroup.district));
+          } else {
+            layer.bindTooltip(shapeName, { sticky: true });
+          }
+        },
+      }).addTo(distGroup);
+    }
+
+    // 2. Flood shaded overlays
     if (showFloodZones) {
       stations.forEach((s) => {
         const lat = parseFloat(s.latitude);
@@ -287,105 +427,37 @@ export default function MultiHazardOverviewMap({
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
         const cls = classifyStation(s);
         if (cls === 'normal' && s.id > 2) return;
-        const circle = new google.maps.Circle({
-          map,
-          center: { lat, lng },
+        L.circle([lat, lng], {
           radius: cls === 'critical' ? 9500 : cls === 'major' ? 7500 : 5500,
           fillColor: '#3B82F6',
           fillOpacity: cls === 'normal' ? 0.14 : 0.25,
-          strokeColor: '#2563EB',
-          strokeOpacity: 0.45,
-          strokeWeight: 1,
-          clickable: false,
-          zIndex: 1,
-        });
-        circlesRef.current.push(circle);
+          color: '#2563EB',
+          opacity: 0.45,
+          weight: 1,
+          interactive: false,
+        }).addTo(overlayGroup);
       });
     }
 
-    // 2. Weather rainfall shading overlays
+    // 3. Weather rainfall shading overlays
     if (showWeather) {
       stations.slice(0, 6).forEach((s) => {
         const lat = parseFloat(s.latitude);
         const lng = parseFloat(s.longitude);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-        const wxCircle = new google.maps.Circle({
-          map,
-          center: { lat: lat + 0.04, lng: lng + 0.04 },
+        L.circle([lat + 0.04, lng + 0.04], {
           radius: 12000,
           fillColor: '#0EA5E9',
           fillOpacity: 0.1,
-          strokeColor: '#0284C7',
-          strokeOpacity: 0.25,
-          strokeWeight: 1,
-          clickable: false,
-          zIndex: 1,
-        });
-        circlesRef.current.push(wxCircle);
+          color: '#0284C7',
+          opacity: 0.25,
+          weight: 1,
+          interactive: false,
+        }).addTo(overlayGroup);
       });
     }
 
-    // 3. Landslide risk polygons + markers (L3 Red, L2 Orange, L1 Yellow)
-    if (showLandslides) {
-      const seenDistricts = new Map<string, OverviewLandslideItem>();
-      for (const ls of landslides) {
-        const dKey = (ls.district || '').trim().toLowerCase();
-        if (!dKey) continue;
-        const existing = seenDistricts.get(dKey);
-        if (!existing || Number(ls.level || 1) > Number(existing.level || 1)) {
-          seenDistricts.set(dKey, ls);
-        }
-      }
-
-      let idx = 0;
-      seenDistricts.forEach((ls, dKey) => {
-        idx += 1;
-        const coords = DISTRICT_COORDS[dKey];
-        if (!coords) return;
-        const lvl = Number(ls.level || 1);
-        const fill = lvl >= 3 ? '#EF4444' : lvl === 2 ? '#F97316' : '#FACC15';
-        const stroke = lvl >= 3 ? '#DC2626' : lvl === 2 ? '#EA580C' : '#CA8A04';
-        const opacity = lvl >= 3 ? 0.45 : lvl === 2 ? 0.4 : 0.38;
-
-        const poly = new google.maps.Polygon({
-          map,
-          paths: buildDistrictPolygon(coords.lat, coords.lng, idx),
-          fillColor: fill,
-          fillOpacity: opacity,
-          strokeColor: stroke,
-          strokeOpacity: 0.9,
-          strokeWeight: 1.8,
-          zIndex: 2,
-        });
-        polygonsRef.current.push(poly);
-
-        const marker = new google.maps.Marker({
-          position: coords,
-          map,
-          title: `${ls.district} Landslide (L${lvl})`,
-          zIndex: 9,
-          icon: {
-            url: LANDSLIDE_TRIANGLE_ICON_URL,
-            scaledSize: new google.maps.Size(30, 27),
-            anchor: new google.maps.Point(15, 14),
-          },
-        });
-        marker.addListener('click', () => {
-          if (!iw) return;
-          iw.setContent(
-            `<div style="font-family:sans-serif;font-size:12px;color:#0F294A">
-              <strong>${ls.district} Landslide Risk (L${lvl})</strong><br/>
-              ${ls.ds_division || ''}<br/>
-              Status: <strong>${ls.risk_label || `Level ${lvl}`}</strong>
-            </div>`,
-          );
-          iw.open(map, marker);
-        });
-        markersRef.current.push(marker);
-      });
-    }
-
-    // 4. Station markers (Green = Normal, Yellow = Minor/Warning, Orange = Major, Red = Critical)
+    // 4. Station markers
     if (showStations) {
       stations.forEach((s) => {
         const lat = parseFloat(s.latitude);
@@ -395,41 +467,87 @@ export default function MultiHazardOverviewMap({
         const cls = classifyStation(s);
         const color = stationMarkerColor(cls);
         const isSelected = activeStation?.id === s.id;
+        const badge = stationBadgeStyle(cls);
 
-        const marker = new google.maps.Marker({
-          position: { lat, lng },
-          map,
-          title: `${s.name} (S${s.id})`,
-          zIndex: isSelected ? 20 : 12,
-          icon: {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: isSelected ? 9 : 7,
-            fillColor: color,
-            fillOpacity: 1,
-            strokeColor: '#FFFFFF',
-            strokeWeight: isSelected ? 3 : 2,
-          },
-        });
+        const cm = L.circleMarker([lat, lng], {
+          radius: isSelected ? 9 : 7,
+          fillColor: color,
+          fillOpacity: 1,
+          color: '#FFFFFF',
+          weight: isSelected ? 3 : 2,
+        }).addTo(markerGroup);
 
-        marker.addListener('click', () => {
-          setSelectedStation(s);
-          if (!iw) return;
-          const badge = stationBadgeStyle(cls);
-          iw.setContent(
-            `<div style="font-family:sans-serif;font-size:12px;color:#0F294A;min-width:170px">
-              <div style="font-weight:800;font-size:13px">${s.name} (S${s.id})</div>
-              <div style="margin-top:4px">Water Level: <strong>${parseFloat(s.current_water_level || '0').toFixed(2)} m</strong></div>
-              <div>Status: <strong>${badge.label}</strong></div>
-              <div style="color:#64748B;font-size:11px;margin-top:2px">Updated: ${s.recorded_at || 'N/A'}</div>
-            </div>`,
-          );
-          iw.open(map, marker);
-        });
-
-        markersRef.current.push(marker);
+        cm.bindPopup(
+          `<div style="font-family:sans-serif;font-size:12px;color:#0F294A;min-width:170px">
+            <div style="font-weight:800;font-size:13px">${s.name} (S${s.id})</div>
+            <div style="margin-top:4px">Water Level: <strong>${parseFloat(s.current_water_level || '0').toFixed(2)} m</strong></div>
+            <div>Status: <strong>${badge.label}</strong></div>
+            <div style="color:#64748B;font-size:11px;margin-top:2px">Updated: ${s.recorded_at || 'N/A'}</div>
+          </div>`,
+        );
+        cm.on('click', () => setSelectedStation(s));
       });
     }
-  }, [mapReady, stations, landslides, filter, activeStation]);
+  }, [
+    mapReady,
+    districtsGeo,
+    landslidesByDistrict,
+    stations,
+    filter,
+    activeStation,
+    selectedDistrict,
+    handleSelectDistrict,
+  ]);
+
+  // Layer 3b: Highlight affected DS/GN divisions inside selected district
+  useEffect(() => {
+    const L = leafletRef.current;
+    const divGroup = divisionGroupRef.current;
+    if (!mapReady || !L || !divGroup) return;
+
+    divGroup.clearLayers();
+    const showLandslides = filter === 'all' || filter === 'landslide';
+    if (!showLandslides || !selectedDistrict || !dsdGeo) return;
+
+    const dKey = normalizeDistrictKey(selectedDistrict);
+    const lsGroup = landslidesByDistrict.get(dKey);
+    const districtBounds = districtBoundsRef.current.get(dKey);
+    if (!lsGroup || !districtBounds) return;
+
+    const divTokens = lsGroup.items
+      .flatMap((i) => (i.ds_division || '').split(/[,;/]+/))
+      .map((s) => normalizeDivisionKey(s))
+      .filter(Boolean);
+
+    if (!divTokens.length) return;
+
+    for (const f of dsdGeo.features) {
+      const shapeName = String(f.properties?.shapeName || '');
+      const normShape = normalizeDivisionKey(shapeName);
+      if (!normShape) continue;
+
+      const temp = L.geoJSON(f);
+      const center = temp.getBounds().getCenter();
+      if (!districtBounds.pad(0.05).contains(center)) continue;
+
+      const matched = divTokens.some((tok) => normShape.includes(tok) || tok.includes(normShape));
+      if (!matched) continue;
+
+      const lvl = lsGroup.maxLevel;
+      const fill = lvl >= 3 ? '#EF4444' : lvl === 2 ? '#F97316' : '#FACC15';
+      const layer = L.geoJSON(f, {
+        style: {
+          color: '#0F294A',
+          weight: 2,
+          opacity: 0.95,
+          fillColor: fill,
+          fillOpacity: 0.6,
+        },
+      });
+      layer.bindTooltip(`${shapeName} (${lsGroup.district} L${lvl})`, { sticky: true });
+      layer.addTo(divGroup);
+    }
+  }, [mapReady, dsdGeo, selectedDistrict, landslidesByDistrict, filter]);
 
   const activeBadge = activeStation ? stationBadgeStyle(classifyStation(activeStation)) : null;
   const activeRiverName =
@@ -439,7 +557,10 @@ export default function MultiHazardOverviewMap({
 
   const nearbyLandslide = useMemo(() => {
     if (!landslides.length) return null;
-    return landslides.reduce((best, cur) => (Number(cur.level || 0) > Number(best?.level || 0) ? cur : best), landslides[0]);
+    return landslides.reduce(
+      (best, cur) => (Number(cur.level || 0) > Number(best?.level || 0) ? cur : best),
+      landslides[0],
+    );
   }, [landslides]);
 
   return (
@@ -451,12 +572,22 @@ export default function MultiHazardOverviewMap({
           <div>
             <h3 className="text-sm font-extrabold text-[#0F294A]">Multi-Hazard Situation Overview</h3>
             <p className="text-[11px] text-slate-500">
-              Live river network, flood zones, DMC/NBRO landslides, weather &amp; stations.
+              Official Sri Lanka boundaries, river network, flood zones, DMC/NBRO landslides &amp; stations.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {selectedDistrict && (
+            <button
+              type="button"
+              onClick={handleResetView}
+              className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-[#0F294A] cursor-pointer transition"
+            >
+              Reset View
+            </button>
+          )}
+
           <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-semibold">
             {[
               { key: 'all' as const, label: 'All Hazards' },
@@ -503,18 +634,18 @@ export default function MultiHazardOverviewMap({
 
       {/* Map + Selected Location Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_265px] gap-3.5 items-stretch">
-        <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-[360px]">
+        <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-[380px] min-h-[380px]">
           {mapError ? (
             <div className="h-full flex items-center justify-center text-xs text-slate-500 p-4 text-center">
               {mapError}
             </div>
           ) : (
-            <div ref={mapElRef} className="w-full h-full" />
+            <div ref={mapElRef} className="w-full h-full min-h-[380px] z-0" />
           )}
 
           {/* Weather Pill Overlay */}
           {(filter === 'all' || filter === 'weather') && weatherInfo && (
-            <div className="absolute top-2.5 right-2.5 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm flex items-center gap-2 text-[11px]">
+            <div className="absolute top-2.5 right-2.5 z-[500] bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm flex items-center gap-2 text-[11px]">
               <i className="fas fa-cloud-rain text-blue-600" />
               <div>
                 <div className="text-[10px] text-slate-500 leading-none">Rainfall</div>
@@ -524,7 +655,7 @@ export default function MultiHazardOverviewMap({
           )}
 
           {/* Compact 2-Column Legend */}
-          <div className="absolute bottom-2.5 left-2.5 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3 py-2 shadow-md text-[10px] text-slate-700 pointer-events-none">
+          <div className="absolute bottom-2.5 left-2.5 z-[500] bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3 py-2 shadow-md text-[10px] text-slate-700 pointer-events-none">
             <div className="grid grid-cols-2 gap-x-4 gap-y-1">
               <div className="font-extrabold text-[#0F294A] col-span-1">Stations</div>
               <div className="font-extrabold text-[#0F294A] col-span-1">Landslide (DMC)</div>
@@ -593,8 +724,8 @@ export default function MultiHazardOverviewMap({
                         const lat = parseFloat(chosen.latitude);
                         const lng = parseFloat(chosen.longitude);
                         if (mapRef.current && Number.isFinite(lat) && Number.isFinite(lng)) {
-                          mapRef.current.panTo({ lat, lng });
-                          if ((mapRef.current.getZoom() || 9) < 10) mapRef.current.setZoom(10);
+                          const z = Math.max(mapRef.current.getZoom() || 8, 10);
+                          mapRef.current.setView([lat, lng], z);
                         }
                       }
                     }}

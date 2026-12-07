@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
+import 'leaflet/dist/leaflet.css';
+import type * as LeafletNS from 'leaflet';
+import type { GeoJsonObject } from 'geojson';
 import { getRiverMapMeta } from '@/lib/rivers';
 import type { RiverInfo, StationInfo, Zone } from '@/lib/types';
 
@@ -27,25 +29,13 @@ const DISTRICT_PALETTE = [
   { fill: '#6366F1', stroke: '#4338CA', swatch: 'bg-indigo-400 border-indigo-600' },
 ];
 
-let mapsLoaderPromise: Promise<google.maps.MapsLibrary> | null = null;
-const riverGeoJsonCache = new Map<string, object | null>();
-
-function loadGoogleMapsOnce(apiKey: string): Promise<google.maps.MapsLibrary> {
-  if (!mapsLoaderPromise) {
-    setOptions({ key: apiKey, v: 'weekly' });
-    mapsLoaderPromise = importLibrary('maps');
-  }
-  return mapsLoaderPromise;
-}
+const riverGeoJsonCache = new Map<string, GeoJsonObject | null>();
+let districtsGeoCache: GeoJsonObject | null = null;
 
 function zoneId(z: Zone): string {
   return `${z.district}::${z.local_authority}::${z.gn_zone}`;
 }
 
-/**
- * Generate a deterministic GeoJSON Polygon boundary around a zone's linked station
- * so each GN Zone has a distinct clickable boundary on the Google Map.
- */
 function buildZoneGeoJsonFeature(
   zone: Zone,
   indexInStation: number,
@@ -103,15 +93,14 @@ export default function GNZoneMap({
   districts,
 }: Props) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<google.maps.Map | null>(null);
-  const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
-  const stationMarkersRef = useRef<google.maps.Marker[]>([]);
-  const riverLayerRef = useRef<google.maps.Data | null>(null);
-  const zoneLayerRef = useRef<google.maps.Data | null>(null);
+  const leafletRef = useRef<typeof LeafletNS | null>(null);
+  const mapRef = useRef<LeafletNS.Map | null>(null);
+  const districtGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const riverGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const zoneGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
+  const markerGroupRef = useRef<LeafletNS.LayerGroup | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
-
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
 
   const districtColorMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -147,7 +136,6 @@ export default function GNZoneMap({
       const baseLng = st ? parseFloat(st.longitude) : 79.96;
       if (!Number.isFinite(baseLat) || !Number.isFinite(baseLng)) continue;
 
-      // Cap per-station polygons to keep map responsive when "All Rivers" is selected
       const capped = group.slice(0, 30);
       capped.forEach((z, idx) => {
         const cIdx = districtColorMap.get(z.district) ?? 0;
@@ -161,60 +149,80 @@ export default function GNZoneMap({
     };
   }, [zones, stations, districtColorMap]);
 
-  // Initialize Google Map once
+  // Initialize Leaflet map once (no Google Maps watermark)
   useEffect(() => {
-    if (!apiKey) {
-      setMapError('Google Maps API key (NEXT_PUBLIC_GOOGLE_MAPS_API_KEY) is not configured.');
-      return;
-    }
     if (!mapElRef.current || mapRef.current) return;
-
     let cancelled = false;
-    loadGoogleMapsOnce(apiKey)
-      .then((mapsLib) => {
+
+    import('leaflet')
+      .then(async (mod) => {
         if (cancelled || !mapElRef.current) return;
-        const map = new mapsLib.Map(mapElRef.current, {
-          center: { lat: 6.9481, lng: 79.96 },
+        const L = mod.default;
+        leafletRef.current = L;
+
+        const map = L.map(mapElRef.current, {
+          center: [6.9481, 79.96],
           zoom: 11,
-          mapTypeControl: false,
-          streetViewControl: false,
-          fullscreenControl: true,
-          styles: [
-            { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-          ],
+          minZoom: 7,
+          maxZoom: 16,
+          zoomControl: true,
         });
 
-        mapRef.current = map;
-        infoWindowRef.current = new google.maps.InfoWindow();
-        riverLayerRef.current = new google.maps.Data({ map });
-        zoneLayerRef.current = new google.maps.Data({ map });
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 18,
+        }).addTo(map);
 
+        districtGroupRef.current = L.layerGroup().addTo(map);
+        riverGroupRef.current = L.layerGroup().addTo(map);
+        zoneGroupRef.current = L.layerGroup().addTo(map);
+        markerGroupRef.current = L.layerGroup().addTo(map);
+
+        if (!districtsGeoCache) {
+          try {
+            const res = await fetch('/geo/sri-lanka-districts.geojson');
+            if (res.ok) districtsGeoCache = (await res.json()) as GeoJsonObject;
+          } catch {
+            /* non-fatal */
+          }
+        }
+        if (districtsGeoCache && districtGroupRef.current && !cancelled) {
+          L.geoJSON(districtsGeoCache, {
+            style: {
+              color: '#64748B',
+              weight: 1,
+              opacity: 0.45,
+              dashArray: '4 3',
+              fillColor: '#F8FAFC',
+              fillOpacity: 0.04,
+            },
+            interactive: false,
+          }).addTo(districtGroupRef.current);
+        }
+
+        mapRef.current = map;
         setMapReady(true);
       })
       .catch(() => {
-        if (!cancelled) setMapError('Could not load Google Maps JavaScript API.');
+        if (!cancelled) setMapError('Could not initialize map.');
       });
 
     return () => {
       cancelled = true;
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
     };
-  }, [apiKey]);
+  }, []);
 
   // Render blue river lines
   useEffect(() => {
-    const map = mapRef.current;
-    const riverLayer = riverLayerRef.current;
-    if (!mapReady || !map || !riverLayer) return;
+    const L = leafletRef.current;
+    const group = riverGroupRef.current;
+    if (!mapReady || !L || !group) return;
 
-    riverLayer.forEach((f) => riverLayer.remove(f));
-    riverLayer.setStyle({
-      strokeColor: '#2563EB',
-      strokeWeight: 3.5,
-      strokeOpacity: 0.9,
-      clickable: false,
-      zIndex: 3,
-    });
-
+    group.clearLayers();
     const targetKeys =
       riverFilter === 'all'
         ? Array.from(new Set(rivers.map((r) => r.key.toLowerCase())))
@@ -226,143 +234,124 @@ export default function GNZoneMap({
       if (geo === undefined) {
         try {
           const res = await fetch(meta.geojsonUrl);
-          geo = res.ok ? ((await res.json()) as object) : null;
+          geo = res.ok ? ((await res.json()) as GeoJsonObject) : null;
         } catch {
           geo = null;
         }
         riverGeoJsonCache.set(meta.geojsonUrl, geo ?? null);
       }
-      if (geo && riverLayerRef.current) {
-        riverLayerRef.current.addGeoJson(geo);
+      if (geo && riverGroupRef.current) {
+        L.geoJSON(geo, {
+          style: {
+            color: '#2563EB',
+            weight: 3.5,
+            opacity: 0.9,
+          },
+          interactive: false,
+        }).addTo(riverGroupRef.current);
       }
     });
   }, [mapReady, riverFilter, rivers]);
 
   // Render colored GN Zone polygons + handle click & highlight
   useEffect(() => {
+    const L = leafletRef.current;
     const map = mapRef.current;
-    const zoneLayer = zoneLayerRef.current;
-    const infoWindow = infoWindowRef.current;
-    if (!mapReady || !map || !zoneLayer) return;
+    const group = zoneGroupRef.current;
+    if (!mapReady || !L || !map || !group) return;
 
-    zoneLayer.forEach((f) => zoneLayer.remove(f));
-    zoneLayer.addGeoJson(zoneGeoJsonCollection);
-
+    group.clearLayers();
     const selectedId = selectedZone ? zoneId(selectedZone) : '';
+    let selectedLayer: LeafletNS.Layer | null = null;
 
-    zoneLayer.setStyle((feature) => {
-      const fid = String(feature.getProperty('zoneId') || '');
-      const cIdx = Number(feature.getProperty('colorIndex') || 0);
-      const pal = DISTRICT_PALETTE[cIdx % DISTRICT_PALETTE.length];
-      const isSelected = Boolean(selectedId && fid === selectedId);
-      return {
-        fillColor: pal.fill,
-        fillOpacity: isSelected ? 0.52 : 0.24,
-        strokeColor: isSelected ? '#1D4ED8' : pal.stroke,
-        strokeWeight: isSelected ? 3 : 1.25,
-        strokeOpacity: isSelected ? 1 : 0.75,
-        zIndex: isSelected ? 10 : 1,
-        clickable: true,
-      };
-    });
+    L.geoJSON(zoneGeoJsonCollection as GeoJsonObject, {
+      style: (feature) => {
+        const fid = String(feature?.properties?.zoneId || '');
+        const cIdx = Number(feature?.properties?.colorIndex || 0);
+        const pal = DISTRICT_PALETTE[cIdx % DISTRICT_PALETTE.length];
+        const isSelected = Boolean(selectedId && fid === selectedId);
+        return {
+          fillColor: pal.fill,
+          fillOpacity: isSelected ? 0.52 : 0.24,
+          color: isSelected ? '#1D4ED8' : pal.stroke,
+          weight: isSelected ? 3 : 1.25,
+          opacity: isSelected ? 1 : 0.75,
+        };
+      },
+      onEachFeature: (feature, layer) => {
+        const fid = String(feature?.properties?.zoneId || '');
+        const gn = String(feature?.properties?.gn_zone || '');
+        const dist = String(feature?.properties?.district || '');
+        const la = String(feature?.properties?.local_authority || '');
 
-    const clickListener = zoneLayer.addListener('click', (event: google.maps.Data.MouseEvent) => {
-      const f = event.feature;
-      const gn = String(f.getProperty('gn_zone') || '');
-      const dist = String(f.getProperty('district') || '');
-      const la = String(f.getProperty('local_authority') || '');
-      const matched = zones.find(
-        (z) => z.gn_zone === gn && z.district === dist && z.local_authority === la,
-      );
-      if (matched) onSelectZone(matched);
+        if (selectedId && fid === selectedId) {
+          selectedLayer = layer;
+        }
 
-      if (infoWindow && event.latLng) {
-        infoWindow.setContent(
+        layer.bindPopup(
           `<div style="font-family:sans-serif;font-size:12px;color:#0F294A;min-width:170px">
             <div style="font-weight:800;font-size:13px;margin-bottom:2px">${gn}</div>
             <div style="color:#475569">${la}</div>
             <div style="color:#64748B;font-size:11px;margin-top:2px">District: <strong>${dist}</strong></div>
           </div>`,
         );
-        infoWindow.setPosition(event.latLng);
-        infoWindow.open(map);
-      }
-    });
 
-    // Pan to selected GN Zone if present
-    if (selectedId) {
-      let targetFeature: google.maps.Data.Feature | null = null;
-      zoneLayer.forEach((f) => {
-        if (String(f.getProperty('zoneId') || '') === selectedId) targetFeature = f;
-      });
-      if (targetFeature) {
-        const bounds = new google.maps.LatLngBounds();
-        (targetFeature as google.maps.Data.Feature).getGeometry()?.forEachLatLng((ll) => bounds.extend(ll));
-        if (!bounds.isEmpty()) {
-          map.panTo(bounds.getCenter());
-          if ((map.getZoom() || 10) < 12) map.setZoom(12);
-        }
+        layer.on('click', () => {
+          const matched = zones.find(
+            (z) => z.gn_zone === gn && z.district === dist && z.local_authority === la,
+          );
+          if (matched) onSelectZone(matched);
+        });
+      },
+    }).addTo(group);
+
+    if (selectedLayer && 'getBounds' in selectedLayer && typeof (selectedLayer as LeafletNS.Polygon).getBounds === 'function') {
+      const b = (selectedLayer as LeafletNS.Polygon).getBounds();
+      if (b.isValid()) {
+        map.panTo(b.getCenter());
+        if ((map.getZoom() || 10) < 12) map.setZoom(12);
       }
     }
-
-    return () => {
-      google.maps.event.removeListener(clickListener);
-    };
   }, [mapReady, zoneGeoJsonCollection, selectedZone, zones, onSelectZone]);
 
   // Render blue monitoring station markers
   useEffect(() => {
+    const L = leafletRef.current;
     const map = mapRef.current;
-    const infoWindow = infoWindowRef.current;
-    if (!mapReady || !map) return;
+    const group = markerGroupRef.current;
+    if (!mapReady || !L || !map || !group) return;
 
-    stationMarkersRef.current.forEach((m) => m.setMap(null));
-    stationMarkersRef.current = [];
-
-    const bounds = new google.maps.LatLngBounds();
+    group.clearLayers();
+    const bounds = L.latLngBounds([]);
 
     visibleStations.forEach((s) => {
       const lat = parseFloat(s.latitude);
       const lng = parseFloat(s.longitude);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
-      const pos = { lat, lng };
-      bounds.extend(pos);
+      bounds.extend([lat, lng]);
+      const level = parseFloat(s.current_water_level || '0').toFixed(2);
+      const status = s.alert_status || 'NORMAL';
 
-      const marker = new google.maps.Marker({
-        position: pos,
-        map,
-        title: `${s.name} (S${s.id})`,
-        zIndex: 20,
-        icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          scale: 7,
-          fillColor: '#2563EB',
-          fillOpacity: 1,
-          strokeColor: '#FFFFFF',
-          strokeWeight: 2.5,
-        },
-      });
+      const cm = L.circleMarker([lat, lng], {
+        radius: 7,
+        fillColor: '#2563EB',
+        fillOpacity: 1,
+        color: '#FFFFFF',
+        weight: 2.5,
+      }).addTo(group);
 
-      marker.addListener('click', () => {
-        if (!infoWindow) return;
-        const level = parseFloat(s.current_water_level || '0').toFixed(2);
-        const status = s.alert_status || 'NORMAL';
-        infoWindow.setContent(
-          `<div style="font-family:sans-serif;font-size:12px;color:#0F294A;min-width:170px">
-            <div style="font-weight:800;font-size:13px">${s.name} <span style="color:#64748B">(S${s.id})</span></div>
-            <div style="margin-top:4px">Water Level: <strong style="color:#2563EB">${level} m</strong></div>
-            <div style="font-size:11px;color:#475569;margin-top:2px">Status: <strong>${status}</strong></div>
-          </div>`,
-        );
-        infoWindow.open(map, marker);
-      });
-
-      stationMarkersRef.current.push(marker);
+      cm.bindPopup(
+        `<div style="font-family:sans-serif;font-size:12px;color:#0F294A;min-width:170px">
+          <div style="font-weight:800;font-size:13px">${s.name} <span style="color:#64748B">(S${s.id})</span></div>
+          <div style="margin-top:4px">Water Level: <strong style="color:#2563EB">${level} m</strong></div>
+          <div style="font-size:11px;color:#475569;margin-top:2px">Status: <strong>${status}</strong></div>
+        </div>`,
+      );
     });
 
-    if (!selectedZone && !bounds.isEmpty()) {
-      map.fitBounds(bounds, 48);
+    if (!selectedZone && bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [36, 36] });
     }
   }, [mapReady, visibleStations, selectedZone]);
 
@@ -414,11 +403,11 @@ export default function GNZoneMap({
             <div className="font-semibold text-[#0F294A]">{mapError}</div>
           </div>
         ) : (
-          <div ref={mapElRef} className="w-full h-full" />
+          <div ref={mapElRef} className="w-full h-full z-0" />
         )}
 
         {/* Map Legend Overlay */}
-        <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3 py-2.5 shadow-md text-[11px] text-slate-700 space-y-1.5 pointer-events-none">
+        <div className="absolute bottom-3 left-3 z-[500] bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl px-3 py-2.5 shadow-md text-[11px] text-slate-700 space-y-1.5 pointer-events-none">
           <div className="flex items-center gap-2 font-semibold">
             <span className="w-2.5 h-2.5 rounded-full bg-blue-600 border border-white shadow-xs inline-block" />
             <span>Station</span>
