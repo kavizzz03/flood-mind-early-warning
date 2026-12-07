@@ -8,7 +8,6 @@ import AppHeader from '@/components/AppHeader';
 import ZoneContextBar from '@/components/ZoneContextBar';
 import BasinAlertBanner from '@/components/BasinAlertBanner';
 import SafetyThresholdsCard from '@/components/SafetyThresholdsCard';
-import LandslideDiscoveryCard from '@/components/LandslideDiscoveryCard';
 import Footer from '@/components/Footer';
 import LazySection, { LazyCardSkeleton, PageShellSkeleton } from '@/components/LazySection';
 import { RiverProvider, useRiver } from '@/components/RiverContext';
@@ -609,6 +608,7 @@ function DashboardContent() {
           onPrefetchAuth={prefetchAuthBundle}
           onLogout={logout}
           onOpenZonePicker={() => setZonePickerOpen(true)}
+          suppressDiscovery={anyModalOpen}
         />
 
         {/* Tier 2: MY ZONE + River Switcher + Live Status Strip */}
@@ -916,12 +916,6 @@ function DashboardContent() {
 
         <Footer />
       </div>
-
-      {/* Subtle Landslide Feature Discovery Card (dismissible per session, never covers modals) */}
-      <LandslideDiscoveryCard
-        selectedRiverId={selectedRiverId}
-        suppressed={anyModalOpen}
-      />
 
       {/* Flood Alert Dialog / Bottom Sheet */}
       {alertState.queue.length > 0 && (

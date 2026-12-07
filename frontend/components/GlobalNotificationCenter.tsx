@@ -261,32 +261,30 @@ export default function GlobalNotificationCenter() {
             ? t('bellUnreadAria', { count: unreadCount })
             : t('bellAria')
         }
-        className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#054E56] ${
-          open
-            ? 'bg-[#054E56] text-white border-[#054E56] shadow-xs'
-            : 'bg-white/90 hover:bg-white text-[#061527] border-[#9ACCD8] shadow-[0_1px_2px_rgba(5,78,86,0.05)]'
-        }`}
+        className={`relative w-10 h-10 rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#054E56] ${open
+          ? 'bg-[#054E56] text-white border-[#054E56] shadow-xs'
+          : 'bg-white/90 hover:bg-white text-[#061527] border-[#9ACCD8] shadow-[0_1px_2px_rgba(5,78,86,0.05)]'
+          }`}
       >
         <i
-          className={`fas fa-bell text-[15px] ${ringing ? 'fm-bell-ring' : ''}`}
+          className={`fas fa-bell text-[16px] ${ringing ? 'fm-bell-ring' : ''}`}
           aria-hidden="true"
         />
         {unreadCount > 0 && (
           <span
-            className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold leading-none flex items-center justify-center shadow-xs ring-2 ring-[#E6F4F7] ${badgeBg}`}
+            className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold leading-none flex items-center justify-center shadow-xs ring-2 ring-white ${badgeBg}`}
           >
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
         {unreadCount === 0 && highestActiveSeverity && (
           <span
-            className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
-              highestActiveSeverity === 'critical'
-                ? 'bg-[#DC2626]'
-                : highestActiveSeverity === 'major'
-                  ? 'bg-[#D97706]'
-                  : 'bg-[#CA8A04]'
-            }`}
+            className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${highestActiveSeverity === 'critical'
+              ? 'bg-[#DC2626]'
+              : highestActiveSeverity === 'major'
+                ? 'bg-[#D97706]'
+                : 'bg-[#CA8A04]'
+              }`}
             aria-hidden="true"
           />
         )}
@@ -322,13 +320,12 @@ export default function GlobalNotificationCenter() {
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="inline-flex items-center gap-1.5 text-[#475569]">
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    fetchError
-                      ? 'bg-red-500'
-                      : syncing
-                        ? 'bg-[#18B6D2] animate-ping'
-                        : 'bg-emerald-500'
-                  }`}
+                  className={`w-2 h-2 rounded-full ${fetchError
+                    ? 'bg-red-500'
+                    : syncing
+                      ? 'bg-[#18B6D2] animate-ping'
+                      : 'bg-emerald-500'
+                    }`}
                   aria-hidden="true"
                 />
                 <span>{syncing ? t('syncing') : syncedLabel || t('syncing')}</span>
@@ -407,29 +404,26 @@ export default function GlobalNotificationCenter() {
                 return (
                   <div
                     key={item.id}
-                    className={`p-3.5 transition hover:bg-[#F8FAFC] ${
-                      isUnread ? 'bg-[#F0F9FA]/60' : 'bg-white'
-                    }`}
+                    className={`p-3.5 transition hover:bg-[#F8FAFC] ${isUnread ? 'bg-[#F0F9FA]/60' : 'bg-white'
+                      }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            item.type === 'flood'
-                              ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                              : item.type === 'road_hazard'
-                                ? 'bg-orange-50 text-orange-800 border border-orange-200'
-                                : 'bg-amber-50 text-amber-900 border border-amber-200'
-                          }`}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${item.type === 'flood'
+                            ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                            : item.type === 'road_hazard'
+                              ? 'bg-orange-50 text-orange-800 border border-orange-200'
+                              : 'bg-amber-50 text-amber-900 border border-amber-200'
+                            }`}
                         >
                           <i
-                            className={`fas ${
-                              item.type === 'flood'
-                                ? 'fa-water'
-                                : item.type === 'road_hazard'
-                                  ? 'fa-road-barrier'
-                                  : 'fa-mountain'
-                            } text-[9px]`}
+                            className={`fas ${item.type === 'flood'
+                              ? 'fa-water'
+                              : item.type === 'road_hazard'
+                                ? 'fa-road-barrier'
+                                : 'fa-mountain'
+                              } text-[9px]`}
                             aria-hidden="true"
                           />
                           <span>{getTypeLabel(item.type)}</span>

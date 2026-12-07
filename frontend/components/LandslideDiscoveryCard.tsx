@@ -10,11 +10,14 @@ interface LandslideDiscoveryCardProps {
   selectedRiverId?: string;
   /** Hide while any alert/auth/chart modal is open so it never competes with critical UI. */
   suppressed?: boolean;
+  /** 'header-tab' anchors directly beneath the Landslides nav tab; 'mobile-top' floats below the mobile header. */
+  placement?: 'header-tab' | 'mobile-top';
 }
 
 export default function LandslideDiscoveryCard({
   selectedRiverId = '',
   suppressed = false,
+  placement = 'header-tab',
 }: LandslideDiscoveryCardProps) {
   const t = useTranslations('landslides');
   const router = useRouter();
@@ -64,15 +67,26 @@ export default function LandslideDiscoveryCard({
 
   if (!mounted || suppressed) return null;
 
+  const positionClass =
+    placement === 'header-tab'
+      ? 'hidden lg:block absolute top-full right-0 mt-2.5 z-[75] w-[328px]'
+      : 'fixed top-[calc(3.85rem+env(safe-area-inset-top))] right-3 z-[65] w-[calc(100vw-1.5rem)] max-w-[336px]';
+
+  const motionClass = visible
+    ? 'opacity-100 translate-y-0 scale-100'
+    : 'opacity-0 -translate-y-2 scale-95 pointer-events-none';
+
   return (
     <aside
       aria-label={t('discoveryTitle')}
-      className={`fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-3 sm:bottom-[5.75rem] sm:right-6 z-40 w-[calc(100vw-1.5rem)] max-w-[344px] transition-all duration-200 ease-out ${
-        visible
-          ? 'opacity-100 translate-y-0 scale-100'
-          : 'opacity-0 translate-y-3 scale-95 pointer-events-none'
-      }`}
+      className={`${positionClass} transition-all duration-200 ease-out ${motionClass}`}
     >
+      {placement === 'header-tab' && (
+        <div
+          aria-hidden="true"
+          className="absolute -top-1.5 right-10 w-3 h-3 rotate-45 bg-[#152243] border-l border-t border-[#A78BFA]/45 z-10"
+        />
+      )}
       <div className="relative rounded-2xl bg-gradient-to-br from-[#0F1B33] via-[#152243] to-[#241B47] border border-[#A78BFA]/35 shadow-[0_14px_38px_rgba(11,35,64,0.34)] text-white overflow-hidden">
         {/* Subtle top lavender-amber accent line */}
         <div

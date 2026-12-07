@@ -7,24 +7,28 @@ import { useLanguage, type Lang } from '@/components/LanguageContext';
 const OPTIONS: {
   code: Lang;
   shortLabel: string;
+  ultraShortLabel: string;
   nativeName: string;
   fontFamily: string;
 }[] = [
   {
     code: 'en',
     shortLabel: 'EN',
+    ultraShortLabel: 'EN',
     nativeName: 'English',
     fontFamily: "var(--font-inter), 'Inter', sans-serif",
   },
   {
     code: 'si',
     shortLabel: 'සිං',
+    ultraShortLabel: 'සි',
     nativeName: 'සිංහල',
     fontFamily: "var(--font-sinhala), 'Noto Sans Sinhala', var(--font-inter), sans-serif",
   },
   {
     code: 'ta',
     shortLabel: 'தமிழ்',
+    ultraShortLabel: 'த',
     nativeName: 'தமிழ்',
     fontFamily: "var(--font-tamil), 'Noto Sans Tamil', var(--font-inter), sans-serif",
   },
@@ -33,10 +37,12 @@ const OPTIONS: {
 export default function LanguageSwitcher({
   variant = 'light',
   compact = false,
+  ultraCompact = false,
   className = '',
 }: {
   variant?: 'light' | 'dark';
   compact?: boolean;
+  ultraCompact?: boolean;
   compactMobile?: boolean;
   className?: string;
 } = {}) {
@@ -67,13 +73,13 @@ export default function LanguageSwitcher({
     <div
       role="group"
       aria-label={t('language')}
-      className={`grid grid-cols-3 items-center p-1 rounded-full border shrink-0 ${
-        compact ? 'h-10 w-[162px]' : 'h-11 w-[174px]'
+      className={`grid grid-cols-3 items-center p-0.5 rounded-full border shrink-0 ${
+        ultraCompact ? 'h-10 w-[114px]' : compact ? 'h-10 w-[150px]' : 'h-10 w-[166px]'
       } ${
         isDark
           ? 'bg-[#0B2340]/65 backdrop-blur-md border-white/15'
           : 'bg-white/90 border-[#9ACCD8] shadow-[0_1px_2px_rgba(5,78,86,0.05)]'
-      } ${className}`}
+        } ${className}`}
     >
       {OPTIONS.map((o, idx) => {
         const active = lang === o.code;
@@ -92,7 +98,7 @@ export default function LanguageSwitcher({
             onClick={() => setLang(o.code)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             style={{ fontFamily: o.fontFamily }}
-            className={`w-full h-full px-1 rounded-full text-[12px] leading-none font-bold flex items-center justify-center text-center transition cursor-pointer whitespace-nowrap select-none focus:outline-none focus-visible:ring-2 ${
+            className={`w-full h-full px-1 rounded-full text-[12px] leading-[1.35] font-bold flex items-center justify-center text-center transition cursor-pointer whitespace-nowrap select-none focus:outline-none focus-visible:ring-2 ${
               isDark
                 ? active
                   ? 'bg-[#18B6D2] text-[#0B2340] shadow-xs focus-visible:ring-[#18B6D2]'
@@ -102,7 +108,7 @@ export default function LanguageSwitcher({
                   : 'text-[#1E3A4C]/80 hover:text-[#054E56] hover:bg-[#D2ECF2]/70 focus-visible:ring-[#054E56]'
             }`}
           >
-            {o.shortLabel}
+            {ultraCompact ? o.ultraShortLabel : o.shortLabel}
           </button>
         );
       })}
