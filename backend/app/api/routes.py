@@ -1122,3 +1122,36 @@ def admin_delete_landslide(
     _require_admin(request, repo)
     repo.delete_landslide_report(doc_id)
     return {"success": True, "message": "Landslide report deleted."}
+
+
+@router.post("/admin/ingest-dmc")
+def admin_ingest_dmc(
+    request: Request,
+    force: bool = Query(default=False),
+    run_predictions: bool = Query(default=True),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Admin-protected endpoint to fetch latest DMC PDF, ingest 4-river data, and run ML forecast."""
+    _require_admin(request, repo)
+    from app.services.dmc_ingestion_service import run_dmc_ingestion
+
+    try:
+        return run_dmc_ingestion(repo, force=force, run_predictions=run_predictions)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"DMC ingestion failed: {exc}") from exc
+
+
+@router.get("/admin/ingest-dmc/status")
+def admin_ingest_dmc_status(
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Return the latest DMC PDF ingestion status."""
+    _require_admin(request, repo)
+    from app.services.dmc_ingestion_service import get_latest_dmc_ingestion_status
+
+    try:
+        status_doc = get_latest_dmc_ingestion_status(repo)
+        return status_doc or {"status": "never_run"}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"DMC status check failed: {exc}") from exc
