@@ -8,7 +8,7 @@ import AppHeader from '@/components/AppHeader';
 import ZoneContextBar from '@/components/ZoneContextBar';
 import BasinAlertBanner from '@/components/BasinAlertBanner';
 import SafetyThresholdsCard from '@/components/SafetyThresholdsCard';
-import LandslideDashboardSection from '@/components/LandslideDashboardSection';
+import LandslideDiscoveryCard from '@/components/LandslideDiscoveryCard';
 import Footer from '@/components/Footer';
 import LazySection, { LazyCardSkeleton, PageShellSkeleton } from '@/components/LazySection';
 import { RiverProvider, useRiver } from '@/components/RiverContext';
@@ -912,16 +912,16 @@ function DashboardContent() {
               ))}
             </ul>
           </section>
-
-          {/* Landslide Early Warning Section (DMC & NBRO — 24h Highlight, Past Warnings & District Popup) */}
-          <LandslideDashboardSection
-            selectedDistrict={sel.district || profile?.district || ''}
-            suppressPopup={alertState.queue.length > 0 || authModalOpen}
-          />
         </main>
 
         <Footer />
       </div>
+
+      {/* Subtle Landslide Feature Discovery Card (dismissible per session, never covers modals) */}
+      <LandslideDiscoveryCard
+        selectedRiverId={selectedRiverId}
+        suppressed={anyModalOpen}
+      />
 
       {/* Flood Alert Dialog / Bottom Sheet */}
       {alertState.queue.length > 0 && (

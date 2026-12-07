@@ -4,17 +4,41 @@ import { useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { useLanguage, type Lang } from '@/components/LanguageContext';
 
-const OPTIONS: { code: Lang; label: string; shortLabel: string; nativeName: string }[] = [
-  { code: 'en', label: 'English', shortLabel: 'EN', nativeName: 'English' },
-  { code: 'si', label: 'සිංහල', shortLabel: 'සිං', nativeName: 'සිංහල' },
-  { code: 'ta', label: 'தமிழ்', shortLabel: 'தமி', nativeName: 'தமிழ்' },
+const OPTIONS: {
+  code: Lang;
+  shortLabel: string;
+  nativeName: string;
+  fontFamily: string;
+}[] = [
+  {
+    code: 'en',
+    shortLabel: 'EN',
+    nativeName: 'English',
+    fontFamily: "var(--font-inter), 'Inter', sans-serif",
+  },
+  {
+    code: 'si',
+    shortLabel: 'සිං',
+    nativeName: 'සිංහල',
+    fontFamily: "var(--font-sinhala), 'Noto Sans Sinhala', var(--font-inter), sans-serif",
+  },
+  {
+    code: 'ta',
+    shortLabel: 'தமிழ்',
+    nativeName: 'தமிழ்',
+    fontFamily: "var(--font-tamil), 'Noto Sans Tamil', var(--font-inter), sans-serif",
+  },
 ];
 
 export default function LanguageSwitcher({
   variant = 'light',
+  compact = false,
+  className = '',
 }: {
   variant?: 'light' | 'dark';
+  compact?: boolean;
   compactMobile?: boolean;
+  className?: string;
 } = {}) {
   const { lang, setLang } = useLanguage();
   const t = useTranslations('header');
@@ -43,11 +67,13 @@ export default function LanguageSwitcher({
     <div
       role="group"
       aria-label={t('language')}
-      className={`flex items-center gap-0.5 p-1 rounded-full border ${
+      className={`grid grid-cols-3 items-center p-1 rounded-full border shrink-0 ${
+        compact ? 'h-10 w-[162px]' : 'h-11 w-[174px]'
+      } ${
         isDark
           ? 'bg-[#0B2340]/65 backdrop-blur-md border-white/15'
-          : 'bg-white/85 border-[#9ACCD8]'
-      }`}
+          : 'bg-white/90 border-[#9ACCD8] shadow-[0_1px_2px_rgba(5,78,86,0.05)]'
+      } ${className}`}
     >
       {OPTIONS.map((o, idx) => {
         const active = lang === o.code;
@@ -65,14 +91,15 @@ export default function LanguageSwitcher({
             aria-pressed={active}
             onClick={() => setLang(o.code)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
-            className={`px-2 sm:px-2.5 min-h-[32px] py-1 rounded-full text-xs leading-4 font-bold transition cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 ${
+            style={{ fontFamily: o.fontFamily }}
+            className={`w-full h-full px-1 rounded-full text-[12px] leading-none font-bold flex items-center justify-center text-center transition cursor-pointer whitespace-nowrap select-none focus:outline-none focus-visible:ring-2 ${
               isDark
                 ? active
-                  ? 'bg-[#18B6D2] text-[#0B2340] shadow-sm focus-visible:ring-[#18B6D2]'
+                  ? 'bg-[#18B6D2] text-[#0B2340] shadow-xs focus-visible:ring-[#18B6D2]'
                   : 'text-[#F7F8F5]/80 hover:text-white hover:bg-white/10 focus-visible:ring-[#18B6D2]'
                 : active
-                  ? 'bg-[#073E46] text-white shadow-sm focus-visible:ring-[#073E46]'
-                  : 'text-[#374151] hover:text-[#0F262C] hover:bg-white/70 focus-visible:ring-[#073E46]'
+                  ? 'bg-[#054E56] text-white shadow-xs focus-visible:ring-[#054E56]'
+                  : 'text-[#1E3A4C]/80 hover:text-[#054E56] hover:bg-[#D2ECF2]/70 focus-visible:ring-[#054E56]'
             }`}
           >
             {o.shortLabel}

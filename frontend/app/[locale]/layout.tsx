@@ -81,12 +81,12 @@ export default async function LocaleLayout({
   setRequestLocale(locale);
   const messages = await getMessages();
 
-  // Only attach the Sinhala or Tamil font variable on its own locale so other locales
-  // never load or apply the extra script font.
+  // Attach Inter + Noto Sans Sinhala & Tamil font variables (preload: false keeps initial paint fast
+  // while ensuring the EN / සිං / தமிழ் language selector always renders crisply in any locale).
   const fontClasses = [
     inter.variable,
-    locale === 'si' ? notoSinhala.variable : '',
-    locale === 'ta' ? notoTamil.variable : '',
+    notoSinhala.variable,
+    notoTamil.variable,
   ]
     .filter(Boolean)
     .join(' ');

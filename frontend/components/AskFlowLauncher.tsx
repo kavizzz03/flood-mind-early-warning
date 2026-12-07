@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage, type Lang } from '@/components/LanguageContext';
+import { formatTimeHHMM } from '@/i18n/format';
 
 interface AskFlowLauncherProps {
   riverKey?: string;
@@ -14,6 +15,11 @@ interface Message {
   id: string;
   role: 'assistant' | 'user';
   text: string;
+  sentAt?: number;
+}
+
+function nowMs(): number {
+  return Date.now();
 }
 
 const CHAT_OPEN_KEY = 'floodmind_flow_chat_open';
@@ -459,7 +465,7 @@ export default function AskFlowLauncher({
     if (!trimmed || sending) return;
 
     const seq = (msgSeqRef.current += 1);
-    const userMsg: Message = { id: `u-${seq}`, role: 'user', text: trimmed };
+    const userMsg: Message = { id: `u-${seq}`, role: 'user', text: trimmed, sentAt: nowMs() };
     const assistantId = `a-${seq}`;
 
     setMessages((prev) => [...prev, userMsg]);
@@ -495,7 +501,10 @@ export default function AskFlowLauncher({
         const decoder = new TextDecoder();
         let buffer = '';
 
-        setMessages((prev) => [...prev, { id: assistantId, role: 'assistant', text: '' }]);
+        setMessages((prev) => [
+          ...prev,
+          { id: assistantId, role: 'assistant', text: '', sentAt: nowMs() },
+        ]);
 
         while (true) {
           const { done, value } = await reader.read();
@@ -550,10 +559,13 @@ export default function AskFlowLauncher({
       const fallbackReply = buildDeterministicReply(trimmed, riverName, stationName, sectionName, lang);
       setMessages((prev) => {
         const exists = prev.some((m) => m.id === assistantId);
+        const ts = nowMs();
         if (exists) {
-          return prev.map((m) => (m.id === assistantId ? { ...m, text: fallbackReply } : m));
+          return prev.map((m) =>
+            m.id === assistantId ? { ...m, text: fallbackReply, sentAt: ts } : m
+          );
         }
-        return [...prev, { id: assistantId, role: 'assistant', text: fallbackReply }];
+        return [...prev, { id: assistantId, role: 'assistant', text: fallbackReply, sentAt: ts }];
       });
     }
 
@@ -669,15 +681,26 @@ export default function AskFlowLauncher({
             {/* Conversation Messages */}
             {messages
               .filter((m) => m.text.length > 0)
-              .map((m) =>
-                m.role === 'user' ? (
+              .map((m) => {
+                const timeText = m.sentAt ? formatTimeHHMM(new Date(m.sentAt), lang) : null;
+                return m.role === 'user' ? (
                   <div key={m.id} className="fm-chat-msg-in flex items-end justify-end gap-2">
-                    <div className="w-fit max-w-[78%] px-4 py-2.5 rounded-[20px] rounded-br-[6px] bg-[#008090] text-white text-[13px] leading-relaxed shadow-[0_2px_8px_rgba(0,128,144,0.2)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                      {m.text}
+                    <div className="flex flex-col items-end max-w-[78%]">
+                      <div className="w-fit px-4 py-2.5 rounded-[20px] rounded-br-[6px] bg-[#008090] text-white text-[13px] leading-relaxed shadow-[0_2px_8px_rgba(0,128,144,0.2)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {m.text}
+                      </div>
+                      {timeText && (
+                        <time
+                          dateTime={new Date(m.sentAt!).toISOString()}
+                          className="mt-1 mr-1 text-[10px] font-medium text-[#64748B] tabular-nums"
+                        >
+                          {timeText}
+                        </time>
+                      )}
                     </div>
                     <span
                       aria-hidden="true"
-                      className="w-8 h-8 rounded-full bg-[#E5EEF5] text-[#4E6E8E] flex items-center justify-center shrink-0"
+                      className="w-8 h-8 mb-4 rounded-full bg-[#E5EEF5] text-[#4E6E8E] flex items-center justify-center shrink-0"
                     >
                       <i className="fas fa-user text-xs" />
                     </span>
@@ -685,12 +708,22 @@ export default function AskFlowLauncher({
                 ) : (
                   <div key={m.id} className="fm-chat-msg-in flex items-start gap-2.5">
                     <WaterDropletMascot size={34} className="mt-0.5" />
-                    <div className="w-fit max-w-[84%] self-start px-4 py-3 rounded-[20px] rounded-tl-[6px] bg-[#F5F9FC] border border-[#E4EEF5] text-[#0B2340] text-[13px] leading-relaxed shadow-[0_2px_8px_rgba(11,35,64,0.04)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                      {m.text}
+                    <div className="flex flex-col items-start max-w-[84%]">
+                      <div className="w-fit self-start px-4 py-3 rounded-[20px] rounded-tl-[6px] bg-[#F5F9FC] border border-[#E4EEF5] text-[#0B2340] text-[13px] leading-relaxed shadow-[0_2px_8px_rgba(11,35,64,0.04)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        {m.text}
+                      </div>
+                      {timeText && (
+                        <time
+                          dateTime={new Date(m.sentAt!).toISOString()}
+                          className="mt-1 ml-1 text-[10px] font-medium text-[#64748B] tabular-nums"
+                        >
+                          {timeText}
+                        </time>
+                      )}
                     </div>
                   </div>
-                )
-              )}
+                );
+              })}
 
             {/* Three-dot Typing / Tool Status Indicator */}
             {sending && (statusNote || !isStreamingReply) && (
