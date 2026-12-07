@@ -22,11 +22,12 @@ import type {
 import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
 import TranslationFeedbackAdmin from '@/components/TranslationFeedbackAdmin';
 import LandslideAdminPanel from '@/components/LandslideAdminPanel';
+import DmcIngestionAdminPanel from '@/components/DmcIngestionAdminPanel';
 import GNZoneMap from '@/components/GNZoneMap';
 import { FloodMindMark } from '@/components/FloodMindLogo';
 import Footer from '@/components/Footer';
 
-type AdminTab = 'overview' | 'ml' | 'landslides' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
+type AdminTab = 'overview' | 'ml' | 'dmc' | 'landslides' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
 type Severity = 'normal' | 'warning' | 'critical';
 
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
@@ -907,6 +908,7 @@ export default function AdminPortalPage() {
       items: [
         { key: 'overview', label: 'Station Telemetry', icon: 'fa-tower-broadcast', badge: stats?.active_alerts },
         { key: 'ml', label: 'ML Forecast & Scheduler', icon: 'fa-robot' },
+        { key: 'dmc', label: 'DMC Ingestion', icon: 'fa-file-pdf' },
         { key: 'landslides', label: 'Landslide Alerts', icon: 'fa-mountain' },
       ],
     },
@@ -4069,6 +4071,7 @@ export default function AdminPortalPage() {
           )}
 
           {/* Module 6: Landslide Early Warning Management */}
+          {tab === 'dmc' && <DmcIngestionAdminPanel onNotice={setNotice} />}
           {tab === 'landslides' && <LandslideAdminPanel onNotice={setNotice} />}
 
           {/* Module 7: Translation Reports */}
