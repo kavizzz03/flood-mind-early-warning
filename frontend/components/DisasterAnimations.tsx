@@ -486,6 +486,109 @@ function RealisticLandslideCanvas({ reducedMotion }: { reducedMotion: boolean })
  * Fits edge-to-edge in the rounded card with zero blur, FloodMind lavender/amber accents,
  * indeterminate progress bar, Skip button, and `prefers-reduced-motion` support.
  */
+/**
+ * Synthesizes a realistic, non-startling landslide soundscape using Web Audio API:
+ *  - Deep low-frequency earth rumble (filtered brown noise, 45–160 Hz)
+ *  - Cascading gravel & tumbling rock texture (bandpass-filtered noise bursts)
+ * Returns a stop/cleanup callback so Skip or unmount fades it out immediately.
+ */
+function startLandslideSound(): () => void {
+  let closed = false;
+  let ctx: AudioContext | null = null;
+
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return () => {};
+
+    ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+
+    const duration = 1.9;
+    const sampleRate = ctx.sampleRate;
+    const frameCount = Math.floor(sampleRate * duration);
+
+    // 1. Deep earth rumble (brown noise passed through lowpass sweep)
+    const rumbleBuf = ctx.createBuffer(1, frameCount, sampleRate);
+    const rumbleData = rumbleBuf.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < frameCount; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.03 * white) / 1.03;
+      rumbleData[i] = lastOut * 3.2;
+    }
+
+    const rumbleSrc = ctx.createBufferSource();
+    rumbleSrc.buffer = rumbleBuf;
+
+    const rumbleFilter = ctx.createBiquadFilter();
+    rumbleFilter.type = 'lowpass';
+    rumbleFilter.frequency.setValueAtTime(110, ctx.currentTime);
+    rumbleFilter.frequency.exponentialRampToValueAtTime(185, ctx.currentTime + 0.65);
+    rumbleFilter.frequency.exponentialRampToValueAtTime(75, ctx.currentTime + duration);
+
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.setValueAtTime(0.001, ctx.currentTime);
+    rumbleGain.gain.linearRampToValueAtTime(0.24, ctx.currentTime + 0.28);
+    rumbleGain.gain.linearRampToValueAtTime(0.18, ctx.currentTime + 1.15);
+    rumbleGain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+
+    rumbleSrc.connect(rumbleFilter);
+    rumbleFilter.connect(rumbleGain);
+    rumbleGain.connect(ctx.destination);
+    rumbleSrc.start();
+
+    // 2. Rolling rocks & gravel cascade (modulated bandpass noise)
+    const gravelBuf = ctx.createBuffer(1, frameCount, sampleRate);
+    const gravelData = gravelBuf.getChannelData(0);
+    for (let i = 0; i < frameCount; i++) {
+      const t = i / sampleRate;
+      // Sparse crackle bursts mixed with continuous gravel hiss
+      const burst = Math.random() < 0.012 ? 1.8 : 0.45;
+      const envelope = Math.min(1, t / 0.35) * Math.max(0, 1 - Math.max(0, t - 1.1) / 0.8);
+      gravelData[i] = (Math.random() * 2 - 1) * burst * envelope;
+    }
+
+    const gravelSrc = ctx.createBufferSource();
+    gravelSrc.buffer = gravelBuf;
+
+    const gravelFilter = ctx.createBiquadFilter();
+    gravelFilter.type = 'bandpass';
+    gravelFilter.frequency.setValueAtTime(620, ctx.currentTime);
+    gravelFilter.frequency.exponentialRampToValueAtTime(340, ctx.currentTime + duration);
+    gravelFilter.Q.value = 1.4;
+
+    const gravelGain = ctx.createGain();
+    gravelGain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gravelGain.gain.linearRampToValueAtTime(0.09, ctx.currentTime + 0.35);
+    gravelGain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+
+    gravelSrc.connect(gravelFilter);
+    gravelFilter.connect(gravelGain);
+    gravelGain.connect(ctx.destination);
+    gravelSrc.start();
+
+    const closeTimer = window.setTimeout(() => {
+      if (!closed && ctx && ctx.state !== 'closed') {
+        void ctx.close().catch(() => {});
+      }
+    }, Math.ceil(duration * 1000) + 120);
+
+    return () => {
+      closed = true;
+      window.clearTimeout(closeTimer);
+      if (ctx && ctx.state !== 'closed') {
+        void ctx.close().catch(() => {});
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}
+
 export function LandslideEntryAnimation({
   dataReady,
   onComplete,
@@ -512,8 +615,12 @@ export function LandslideEntryAnimation({
       return () => window.clearTimeout(id);
     }
 
+    const stopSound = startLandslideSound();
     const minTimer = window.setTimeout(() => setMinElapsed(true), 1750);
-    return () => window.clearTimeout(minTimer);
+    return () => {
+      window.clearTimeout(minTimer);
+      stopSound();
+    };
   }, []);
 
   useEffect(() => {
