@@ -63,6 +63,8 @@ from app.models.schemas import (
     TranslationFeedbackIn,
     TranslationFeedbackOut,
     TranslationFeedbackPatchIn,
+    WeatherProviderConfigIn,
+    WeatherProviderConfigOut,
     ZoneDataOut,
     ZoneOut,
 )
@@ -562,6 +564,31 @@ def admin_update_ml_scheduler(
             interval_key=body.interval_key,
             river_key=body.river_key,
             include_landslide_sync=body.include_landslide_sync,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/admin/weather-provider", response_model=WeatherProviderConfigOut)
+def admin_get_weather_provider(
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    _require_admin(request, repo)
+    return repo.get_weather_provider_config()
+
+
+@router.post("/admin/weather-provider", response_model=WeatherProviderConfigOut)
+def admin_update_weather_provider(
+    body: WeatherProviderConfigIn,
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    _require_admin(request, repo)
+    try:
+        return repo.update_weather_provider_config(
+            provider=body.provider,
+            auto_fallback=body.auto_fallback,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

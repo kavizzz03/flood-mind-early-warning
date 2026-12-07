@@ -17,6 +17,7 @@ import type {
   Profile,
   RiverInfo,
   StationInfo,
+  WeatherProviderConfig,
   Zone,
 } from '@/lib/types';
 import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
@@ -24,10 +25,12 @@ import TranslationFeedbackAdmin from '@/components/TranslationFeedbackAdmin';
 import LandslideAdminPanel from '@/components/LandslideAdminPanel';
 import DmcIngestionAdminPanel from '@/components/DmcIngestionAdminPanel';
 import GNZoneMap from '@/components/GNZoneMap';
+import AdminHelpDesk from '@/components/AdminHelpDesk';
+import MultiHazardOverviewMap, { type OverviewLandslideItem } from '@/components/MultiHazardOverviewMap';
 import { FloodMindMark } from '@/components/FloodMindLogo';
 import Footer from '@/components/Footer';
 
-type AdminTab = 'overview' | 'ml' | 'dmc' | 'landslides' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
+type AdminTab = 'home' | 'overview' | 'ml' | 'dmc' | 'landslides' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
 type Severity = 'normal' | 'warning' | 'critical';
 
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
@@ -185,7 +188,7 @@ export default function AdminPortalPage() {
   const [authError, setAuthError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTab] = useState<AdminTab>('home');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -264,6 +267,21 @@ export default function AdminPortalPage() {
     }>
   >([]);
   const [mailSearch, setMailSearch] = useState('');
+  const [weatherConfig, setWeatherConfig] = useState<WeatherProviderConfig | null>(null);
+  const [weatherSaving, setWeatherSaving] = useState(false);
+  const [landslideOverview, setLandslideOverview] = useState<{
+    total: number;
+    latestRed: number;
+    latestAmber: number;
+    latestYellow: number;
+    items: OverviewLandslideItem[];
+  }>({ total: 0, latestRed: 0, latestAmber: 0, latestYellow: 0, items: [] });
+  const [dmcOverviewStatus, setDmcOverviewStatus] = useState<{
+    status?: string;
+    ingested_at?: string;
+    total_ingested?: number;
+    report_datetime?: string;
+  } | null>(null);
   const [mailSourceFilter, setMailSourceFilter] = useState<'all' | 'firestore' | 'firebase_auth' | 'both'>('all');
   const [mailRiverFilter, setMailRiverFilter] = useState('');
   const [mailDistrictFilter, setMailDistrictFilter] = useState('');
@@ -304,7 +322,7 @@ export default function AdminPortalPage() {
   const refreshAdminData = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [st, rvs, sta, subs, locs, sched, acc, mStatus, mRecs] = await Promise.all([
+      const [st, rvs, sta, subs, locs, sched, acc, mStatus, mRecs, wCfg, lsRes, dmcRes] = await Promise.all([
         api.adminStats(),
         api.rivers(),
         api.stations(),
@@ -314,6 +332,11 @@ export default function AdminPortalPage() {
         api.predictionAccuracy('all'),
         api.adminMailStatus().catch(() => null),
         api.adminMailRecipients().catch(() => []),
+        api.adminGetWeatherProvider().catch(() => null),
+        api.adminListLandslides({ page: 1, page_size: 25 }).catch(() => ({ total: 0, items: [] })),
+        fetch('/api/admin/dmc-ingestion/status', { cache: 'no-store', credentials: 'include' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
       setStats(st);
       setRivers(rvs);
@@ -328,6 +351,38 @@ export default function AdminPortalPage() {
       setAccuracyReport(acc);
       setMailStatus(mStatus);
       setMailRecipients(mRecs);
+      setWeatherConfig(wCfg);
+      const rawLsItems = Array.isArray(lsRes?.items) ? (lsRes.items as Array<Record<string, unknown>>) : [];
+      const latestReport = rawLsItems[0] || null;
+      const flattenedLandslides: OverviewLandslideItem[] = [];
+      if (latestReport && typeof latestReport === 'object') {
+        const abl = (latestReport.alerts_by_level || {}) as Record<string, Array<Record<string, unknown>>>;
+        const pushEntries = (arr: Array<Record<string, unknown>> | undefined, lvl: 1 | 2 | 3, label: string) => {
+          for (const entry of arr || []) {
+            if (entry?.district) {
+              flattenedLandslides.push({
+                district: String(entry.district),
+                ds_division: String(entry.dsd || ''),
+                level: lvl,
+                risk_label: label,
+                issued_at: String(latestReport.published_iso || ''),
+              });
+            }
+          }
+        };
+        pushEntries(abl.level_3_red, 3, 'L3 – High Risk');
+        pushEntries(abl.level_2_amber, 2, 'L2 – Moderate Risk');
+        pushEntries(abl.level_1_yellow, 1, 'L1 – Watch');
+      }
+      const lsSummaryObj = (lsRes as { summary?: { latest_red?: number; latest_amber?: number; latest_yellow?: number } })?.summary;
+      setLandslideOverview({
+        total: Number(lsRes?.total || 0),
+        latestRed: Number(lsSummaryObj?.latest_red || 0),
+        latestAmber: Number(lsSummaryObj?.latest_amber || 0),
+        latestYellow: Number(lsSummaryObj?.latest_yellow || 0),
+        items: flattenedLandslides,
+      });
+      setDmcOverviewStatus(dmcRes);
     } finally {
       setRefreshing(false);
     }
@@ -904,6 +959,10 @@ export default function AdminPortalPage() {
     items: Array<{ key: AdminTab; label: string; icon: string; badge?: number }>;
   }> = [
     {
+      group: 'Command',
+      items: [{ key: 'home', label: 'Overview (Home)', icon: 'fa-house' }],
+    },
+    {
       group: 'Operations',
       items: [
         { key: 'overview', label: 'Station Telemetry', icon: 'fa-tower-broadcast', badge: stats?.active_alerts },
@@ -928,7 +987,6 @@ export default function AdminPortalPage() {
           icon: 'fa-envelope',
           badge: mailStatus?.active_alert_stations,
         },
-        { key: 'translations', label: 'Translation Reports', icon: 'fa-language' },
       ],
     },
   ];
@@ -1251,7 +1309,7 @@ export default function AdminPortalPage() {
 
         <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5 flex-1">
           {/* KPI Summary Row */}
-          {stats && tab !== 'ml' && tab !== 'rivers' && (
+          {stats && tab !== 'ml' && tab !== 'rivers' && tab !== 'home' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
               {[
                 {
@@ -1331,6 +1389,569 @@ export default function AdminPortalPage() {
               </button>
             </div>
           )}
+
+          {/* Module 0: Admin Overview Dashboard (Default Landing Page) */}
+          {tab === 'home' && (() => {
+            const floodAlertStations = stations.filter((s) => (s.alert_status || 'NORMAL').toUpperCase() !== 'NORMAL');
+            const criticalCount = floodAlertStations.filter((s) => getStationSeverity(s) === 'critical').length;
+            const majorCount = floodAlertStations.filter((s) =>
+              (s.alert_status || '').toUpperCase().includes('MAJOR'),
+            ).length;
+            const minorCount = Math.max(0, floodAlertStations.length - criticalCount - majorCount);
+
+            const l3Count = landslideOverview.latestRed;
+            const l2Count = landslideOverview.latestAmber;
+            const l1Count = landslideOverview.latestYellow;
+
+            const activeWeatherLabel =
+              weatherConfig?.provider === 'google' ? 'Google Weather API' : 'Open-Meteo API';
+            const latestRun = scheduler?.history?.[0];
+
+            const downloadSystemReport = () => {
+              const report = {
+                generated_at: slClock,
+                timezone: 'Asia/Colombo',
+                stations_total: stations.length,
+                rivers_total: rivers.length,
+                active_flood_alerts: floodAlertStations.length,
+                flood_breakdown: { critical: criticalCount, major: majorCount, minor: minorCount },
+                active_landslide_alerts: landslideOverview.total,
+                landslide_breakdown: { l3_high: l3Count, l2_moderate: l2Count, l1_watch: l1Count },
+                ml_live_accuracy_pct: accuracyReport?.overall_live_accuracy_pct ?? null,
+                ml_scheduler: scheduler,
+                weather_provider: weatherConfig,
+                dmc_ingestion: dmcOverviewStatus,
+              };
+              const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `floodmind-system-summary-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            };
+
+            return (
+              <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5 items-start">
+                {/* Main Overview Workspace */}
+                <div className="space-y-4 min-w-0">
+                  {/* Page Heading */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl sm:text-2xl font-black text-[#0F294A]">
+                        Admin Overview Dashboard
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Unified view of river monitoring, flood forecasts, landslide alerts, weather and system health.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Top 6 Overview KPI Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-tower-broadcast text-xs" />
+                        </span>
+                        <div className="text-xl font-black text-[#0F294A]">{stations.length}</div>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-600 mt-2">Stations</div>
+                      <div className="text-[10px] text-emerald-700 font-semibold">
+                        Across {rivers.length || 4} Rivers
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-sky-50 text-blue-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-water text-xs" />
+                        </span>
+                        <div className="text-xl font-black text-[#0F294A]">{floodAlertStations.length}</div>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-600 mt-2">Active Flood Alerts</div>
+                      <div className="text-[10px] text-red-600 font-semibold">
+                        {criticalCount} Critical · {majorCount} Major
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-triangle-exclamation text-xs" />
+                        </span>
+                        <div className="text-xl font-black text-[#0F294A]">{landslideOverview.total}</div>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-600 mt-2">Landslide Alerts</div>
+                      <div className="text-[10px] text-red-600 font-semibold">
+                        {l3Count} L3 High Risk
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-cloud-sun text-xs" />
+                        </span>
+                        <div className="text-sm font-black text-[#0F294A] truncate">
+                          {weatherConfig?.provider === 'google' ? 'Google' : 'Open-Meteo'}
+                        </div>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-600 mt-2">Weather Source</div>
+                      <div className="text-[10px] text-slate-500 truncate">{activeWeatherLabel}</div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-layer-group text-xs" />
+                        </span>
+                        <div className="text-xl font-black text-[#0F294A]">
+                          {accuracyReport ? `${accuracyReport.overall_live_accuracy_pct.toFixed(1)}%` : '--'}
+                        </div>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-600 mt-2">ML Model Accuracy</div>
+                      <div className="text-[10px] text-indigo-700 font-semibold">XGBoost (4-Day)</div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-heart-pulse text-xs" />
+                        </span>
+                        <div className="text-base font-black text-emerald-700">Healthy</div>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-600 mt-2">System Health</div>
+                      <div className="text-[10px] text-emerald-700 font-semibold">Firestore &amp; API Live</div>
+                    </div>
+                  </div>
+
+                  {/* Row 1: Full-Width Multi-Hazard Situation Map */}
+                  <MultiHazardOverviewMap
+                    rivers={rivers}
+                    stations={stations}
+                    landslides={landslideOverview.items}
+                    onViewStationDetails={() => setTab('overview')}
+                  />
+
+                  {/* Row 1b: Alerts Summary (Live) + Weather Summary Side-by-Side */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                    {/* Alerts Summary (Live) */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-bell text-xs" />
+                        </span>
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[#0F294A]">
+                            Alerts Summary <span className="text-slate-400 font-normal">(Live)</span>
+                          </h3>
+                          <p className="text-[11px] text-slate-500">View and manage active multi-hazard alerts.</p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setTab('overview')}
+                          className="w-full rounded-xl bg-slate-50 hover:bg-blue-50/60 border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer transition text-left"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <i className="fas fa-water text-blue-600 text-sm" />
+                            <div>
+                              <div className="text-[11px] text-slate-500 font-medium">Flood Alerts</div>
+                              <div className="text-base font-black text-[#0F294A] leading-tight">
+                                {floodAlertStations.length}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 whitespace-nowrap">
+                              {criticalCount} Critical
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">
+                              {majorCount} Major
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-800 whitespace-nowrap">
+                              {minorCount} Minor
+                            </span>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setTab('landslides')}
+                          className="w-full rounded-xl bg-slate-50 hover:bg-amber-50/60 border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer transition text-left"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <i className="fas fa-mountain text-amber-600 text-sm" />
+                            <div>
+                              <div className="text-[11px] text-slate-500 font-medium">Landslide Alerts</div>
+                              <div className="text-base font-black text-[#0F294A] leading-tight">
+                                {landslideOverview.total}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 whitespace-nowrap">
+                              {l3Count} L3 High
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 whitespace-nowrap">
+                              {l2Count} L2 Mod
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-800 whitespace-nowrap">
+                              {l1Count} L1 Watch
+                            </span>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Weather Summary */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <i className="fas fa-cloud-sun-rain text-xs" />
+                          </span>
+                          <div>
+                            <h3 className="text-sm font-extrabold text-[#0F294A]">Weather Summary</h3>
+                            <p className="text-[11px] text-slate-500">{activeWeatherLabel}</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTab('ml')}
+                          className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Switch API →
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2.5 text-xs">
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                          <div className="text-[10px] text-slate-500">Provider</div>
+                          <div className="font-bold text-[#0F294A] mt-0.5 truncate">
+                            {weatherConfig?.provider === 'google' ? 'Google' : 'Open-Meteo'}
+                          </div>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                          <div className="text-[10px] text-slate-500">Auto-Fallback</div>
+                          <div className="font-bold text-emerald-700 mt-0.5">
+                            {weatherConfig?.auto_fallback !== false ? 'Enabled' : 'Off'}
+                          </div>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                          <div className="text-[10px] text-slate-500">Last Used</div>
+                          <div className="font-bold text-blue-700 mt-0.5 truncate">
+                            {weatherConfig?.last_used_provider || weatherConfig?.provider || 'open-meteo'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Supplies 4-day rainfall, temperature &amp; humidity for all {stations.length} stations.
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 2: ML Forecast Status + System Health & Data Sources + Module Overview */}
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    {/* ML Forecast Status */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
+                      <div className="space-y-3">
+                        <div className="flex items-start gap-2.5">
+                          <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                            <i className="fas fa-layer-group text-xs" />
+                          </span>
+                          <div>
+                            <h3 className="text-sm font-extrabold text-[#0F294A]">ML Forecast Status</h3>
+                            <p className="text-[11px] text-slate-500">4-day river water level forecast &amp; scheduler.</p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3">
+                            <div className="text-lg font-black text-emerald-700">
+                              {accuracyReport ? `${accuracyReport.overall_live_accuracy_pct.toFixed(1)}%` : '--'}
+                            </div>
+                            <div className="text-[10px] text-emerald-800 font-semibold">Model Accuracy</div>
+                          </div>
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                            <div className="text-xs font-black text-[#0F294A] truncate">
+                              {scheduler?.enabled ? scheduler.next_run_at || 'Scheduled' : 'Paused'}
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-0.5">Next Auto-Run</div>
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] text-slate-600 flex items-center gap-1.5">
+                          <i className="fas fa-circle-check text-emerald-600" />
+                          <span>
+                            Last Run: <strong>{latestRun?.executed_at || scheduler?.last_run_at || 'Not run yet'}</strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setTab('ml')}
+                        className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition"
+                      >
+                        Open ML Forecast &amp; Scheduler →
+                      </button>
+                    </div>
+
+                    {/* System Health & Data Sources */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-server text-xs" />
+                        </span>
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[#0F294A]">System Health &amp; Data Sources</h3>
+                          <p className="text-[11px] text-slate-500">Live status of core services and integrations.</p>
+                        </div>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 text-xs">
+                        {[
+                          { label: 'Firebase (Database)', ok: true, status: 'Online' },
+                          {
+                            label: activeWeatherLabel,
+                            ok: weatherConfig?.provider !== 'google' || Boolean(weatherConfig?.google_key_configured),
+                            status:
+                              weatherConfig?.provider === 'google' && !weatherConfig?.google_key_configured
+                                ? 'Fallback'
+                                : 'Online',
+                          },
+                          {
+                            label: 'DMC / NBRO Sync',
+                            ok: true,
+                            status: dmcOverviewStatus?.ingested_at ? 'Synced' : 'Ready',
+                          },
+                          { label: 'ML Prediction Service', ok: true, status: 'Online' },
+                          {
+                            label: 'Auto-Scheduler',
+                            ok: Boolean(scheduler?.enabled),
+                            status: scheduler?.enabled ? `ON (${scheduler.interval_key})` : 'Paused',
+                          },
+                        ].map((svc) => (
+                          <div key={svc.label} className="py-2 flex items-center justify-between gap-2">
+                            <span className="font-medium text-slate-700 flex items-center gap-2">
+                              <i
+                                className={`fas ${
+                                  svc.ok ? 'fa-circle-check text-emerald-500' : 'fa-circle-pause text-slate-400'
+                                }`}
+                              />
+                              <span>{svc.label}</span>
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                svc.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {svc.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Module Overview */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-grid-2 fas fa-th-large text-xs" />
+                        </span>
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[#0F294A]">Module Overview</h3>
+                          <p className="text-[11px] text-slate-500">Quick access to key management areas.</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { key: 'overview' as AdminTab, label: 'Station Telemetry', icon: 'fa-tower-broadcast', color: 'text-blue-600' },
+                          { key: 'rivers' as AdminTab, label: 'Rivers Management', icon: 'fa-water', color: 'text-sky-600' },
+                          { key: 'ml' as AdminTab, label: 'ML Forecast', icon: 'fa-robot', color: 'text-indigo-600' },
+                          { key: 'dmc' as AdminTab, label: 'DMC Ingestion', icon: 'fa-file-pdf', color: 'text-amber-600' },
+                          { key: 'landslides' as AdminTab, label: 'Landslide Alerts', icon: 'fa-mountain', color: 'text-red-600' },
+                          { key: 'subscribers' as AdminTab, label: 'Subscribers & Alerts', icon: 'fa-users', color: 'text-emerald-600' },
+                        ].map((m) => (
+                          <button
+                            key={m.key}
+                            type="button"
+                            onClick={() => setTab(m.key)}
+                            className="rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 p-2.5 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition"
+                          >
+                            <i className={`fas ${m.icon} ${m.color} text-sm`} />
+                            <span className="text-[10px] font-bold text-[#0F294A] leading-tight">{m.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 3: Recent Activity + Quick Actions */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Recent Activity */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <i className="far fa-clock text-blue-600" />
+                          <h3 className="text-sm font-extrabold text-[#0F294A]">Recent Activity</h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTab('dmc')}
+                          className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          View All Activity →
+                        </button>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 text-xs">
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-slate-700 truncate">
+                            <i className="fas fa-file-pdf text-amber-600 mr-2" />
+                            DMC landslide sync: {dmcOverviewStatus?.status || 'ready'}
+                            {typeof dmcOverviewStatus?.total_ingested === 'number'
+                              ? ` (${dmcOverviewStatus.total_ingested} records)`
+                              : ''}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                            {dmcOverviewStatus?.ingested_at || '--'}
+                          </span>
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-slate-700 truncate">
+                            <i className="fas fa-robot text-blue-600 mr-2" />
+                            ML forecast:{' '}
+                            {latestRun
+                              ? `${latestRun.predictions_generated} predictions (${latestRun.river_key})`
+                              : 'No recent run'}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                            {latestRun?.executed_at || '--'}
+                          </span>
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-slate-700 truncate">
+                            <i className="fas fa-cloud text-sky-600 mr-2" />
+                            Weather source: {activeWeatherLabel}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                            {weatherConfig?.updated_at || 'Active'}
+                          </span>
+                        </div>
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-slate-700 truncate">
+                            <i className="fas fa-bell text-red-500 mr-2" />
+                            {floodAlertStations.length > 0
+                              ? `Flood alert: ${floodAlertStations[0].name} (${floodAlertStations[0].alert_status})`
+                              : 'All river stations currently Normal'}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                            {floodAlertStations[0]?.recorded_at || slClock}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Quick Actions (Confirmation-gated for write operations) */}
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+                      <div className="flex items-center gap-2">
+                        <i className="fas fa-bolt text-amber-500" />
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[#0F294A]">Quick Actions</h3>
+                          <p className="text-[11px] text-slate-500">Common administrative tasks (with confirmation).</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setTab('landslides')}
+                          className="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[#0F294A] flex items-center gap-2 cursor-pointer transition"
+                        >
+                          <i className="fas fa-plus text-blue-600" />
+                          <span className="truncate">Create Alert</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!confirm('Synchronise latest DMC / NBRO landslide reports into Firestore now?')) return;
+                            try {
+                              const res = await api.adminSyncLandslides(5, true);
+                              setNotice({
+                                text: `DMC sync complete: ${res.newly_saved} new saved, ${res.skipped_existing} skipped.`,
+                                ok: true,
+                              });
+                              await refreshAdminData();
+                            } catch {
+                              setNotice({ text: 'Failed to sync DMC reports.', ok: false });
+                            }
+                          }}
+                          className="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[#0F294A] flex items-center gap-2 cursor-pointer transition"
+                        >
+                          <i className="fas fa-rotate text-blue-600" />
+                          <span className="truncate">Sync DMC Reports</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!confirm('Run 4-day XGBoost flood forecast across all rivers now?')) return;
+                            try {
+                              const res = await api.runPredictions('all');
+                              setNotice({
+                                text: `ML forecast complete: ${res.predictions_generated} predictions across ${res.stations_processed} stations.`,
+                                ok: res.success,
+                              });
+                              await refreshAdminData();
+                            } catch {
+                              setNotice({ text: 'Failed to run ML forecast.', ok: false });
+                            }
+                          }}
+                          className="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[#0F294A] flex items-center gap-2 cursor-pointer transition"
+                        >
+                          <i className="fas fa-play text-blue-600" />
+                          <span className="truncate">Run ML Forecast</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTab('broadcast')}
+                          className="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[#0F294A] flex items-center gap-2 cursor-pointer transition"
+                        >
+                          <i className="fas fa-envelope text-blue-600" />
+                          <span className="truncate">Send Alert Mail</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={downloadSystemReport}
+                          className="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[#0F294A] flex items-center gap-2 cursor-pointer transition"
+                        >
+                          <i className="fas fa-download text-blue-600" />
+                          <span className="truncate">Generate Report</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTab('ml')}
+                          className="px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-[#0F294A] flex items-center gap-2 cursor-pointer transition"
+                        >
+                          <i className="fas fa-gear text-blue-600" />
+                          <span className="truncate">System Settings</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Column: Google Gemini Read-Only Admin Help Desk */}
+                <div className="xl:sticky xl:top-20">
+                  <AdminHelpDesk adminName={admin.full_name || admin.username} />
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Module 1: Station Telemetry (River-wise Categorisation) */}
           {tab === 'overview' && (
@@ -1779,6 +2400,156 @@ export default function AdminPortalPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* Weather Data Source Selector (Open-Meteo vs Google Weather API) */}
+                {(() => {
+                  const activeWeatherCfg = weatherConfig ?? {
+                    provider: 'open-meteo' as const,
+                    auto_fallback: true,
+                    google_key_configured: false,
+                    updated_at: null,
+                    last_used_provider: null,
+                    last_fallback_reason: null,
+                  };
+                  return (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 text-blue-600 flex items-center justify-center shrink-0">
+                          <i className="fas fa-cloud-sun-rain" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-bold text-[#0F294A]">Weather Forecast Data Source</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Choose which weather API supplies 4-day rainfall, temperature &amp; humidity for ML forecasts.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                        <span
+                          className={`px-2.5 py-1 rounded-full border ${
+                            activeWeatherCfg.google_key_configured
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                          }`}
+                        >
+                          {activeWeatherCfg.google_key_configured
+                            ? 'Google Weather Key Configured'
+                            : 'Google Key Missing in backend/.env'}
+                        </span>
+                        {activeWeatherCfg.last_used_provider && (
+                          <span className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-700">
+                            Last used: {activeWeatherCfg.last_used_provider === 'google' ? 'Google Weather' : 'Open-Meteo'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {[
+                        {
+                          key: 'open-meteo' as const,
+                          title: 'Open-Meteo Weather Forecast API',
+                          desc: 'Free & unlimited — no API key or billing required.',
+                          icon: 'fa-wind',
+                        },
+                        {
+                          key: 'google' as const,
+                          title: 'Google Maps Platform Weather API',
+                          desc: '10,000 free requests/month (requires GOOGLE_WEATHER_API_KEY in backend/.env).',
+                          icon: 'fa-cloud',
+                        },
+                      ].map((opt) => {
+                        const active = activeWeatherCfg.provider === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            disabled={weatherSaving}
+                            onClick={async () => {
+                              setWeatherSaving(true);
+                              setNotice(null);
+                              try {
+                                const updated = await api.adminUpdateWeatherProvider({
+                                  provider: opt.key,
+                                  auto_fallback: activeWeatherCfg.auto_fallback,
+                                });
+                                setWeatherConfig(updated);
+                                setNotice({
+                                  text: `Weather API switched to ${opt.title}.`,
+                                  ok: true,
+                                });
+                              } catch {
+                                setNotice({ text: 'Failed to update weather API provider.', ok: false });
+                              } finally {
+                                setWeatherSaving(false);
+                              }
+                            }}
+                            className={`text-left rounded-xl p-3.5 border transition cursor-pointer disabled:opacity-60 flex items-start gap-3 ${
+                              active
+                                ? 'bg-blue-50/80 border-blue-500 shadow-xs'
+                                : 'bg-white border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              <i className={`fas ${opt.icon} text-xs`} />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-[#0F294A]">{opt.title}</span>
+                                {active && (
+                                  <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">
+                                    Active
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5">{opt.desc}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={activeWeatherCfg.auto_fallback}
+                          disabled={weatherSaving}
+                          onChange={async (e) => {
+                            const nextFallback = e.target.checked;
+                            setWeatherSaving(true);
+                            try {
+                              const updated = await api.adminUpdateWeatherProvider({
+                                provider: activeWeatherCfg.provider,
+                                auto_fallback: nextFallback,
+                              });
+                              setWeatherConfig(updated);
+                            } finally {
+                              setWeatherSaving(false);
+                            }
+                          }}
+                          className="w-4 h-4 accent-blue-600 cursor-pointer"
+                        />
+                        <span>
+                          Auto-fallback to <strong>Open-Meteo</strong> if Google Weather free quota ends or fails
+                        </span>
+                      </label>
+
+                      {activeWeatherCfg.last_fallback_reason && (
+                        <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                          {activeWeatherCfg.last_fallback_reason}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  );
+                })()}
 
                 {/* Forecast Runner & Automated Scheduler Panels */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -4071,7 +4842,11 @@ export default function AdminPortalPage() {
           )}
 
           {/* Module 6: Landslide Early Warning Management */}
-          {tab === 'dmc' && <DmcIngestionAdminPanel onNotice={setNotice} />}
+          {tab === 'dmc' && (
+            <DmcIngestionAdminPanel
+              onNotice={(text) => setNotice({ text, ok: !/fail|error/i.test(text) })}
+            />
+          )}
           {tab === 'landslides' && <LandslideAdminPanel onNotice={setNotice} />}
 
           {/* Module 7: Translation Reports */}

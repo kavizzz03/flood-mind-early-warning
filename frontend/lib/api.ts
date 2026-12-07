@@ -13,6 +13,7 @@ import type {
   StationInfo,
   StationPredictionNode,
   TranslationFeedbackItem,
+  WeatherProviderConfig,
   Zone,
   ZoneData,
 } from './types';
@@ -93,6 +94,9 @@ export const api = {
     include_landslide_sync?: boolean;
   }) =>
     send<MLSchedulerStatus>('POST', 'admin/ml-scheduler', payload),
+  adminGetWeatherProvider: () => get<WeatherProviderConfig>('admin/weather-provider'),
+  adminUpdateWeatherProvider: (payload: { provider: 'open-meteo' | 'google'; auto_fallback: boolean }) =>
+    send<WeatherProviderConfig>('POST', 'admin/weather-provider', payload),
   adminSubscribers: () => get<Profile[]>('admin/subscribers'),
   adminAddSubscriber: (payload: Record<string, string>) =>
     send<{ success: boolean; message: string }>('POST', 'admin/subscribers', payload),

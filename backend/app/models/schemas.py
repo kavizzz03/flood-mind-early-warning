@@ -1,6 +1,6 @@
 """Pydantic response and request models aligned with frontend/lib/types.ts."""
 
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
 
@@ -258,6 +258,20 @@ class AdminStatsOut(BaseModel):
     critical_alerts: int
     total_predictions: int
     total_logs: int
+
+
+class WeatherProviderConfigIn(BaseModel):
+    provider: Literal["open-meteo", "google"] = "open-meteo"
+    auto_fallback: bool = True
+
+
+class WeatherProviderConfigOut(BaseModel):
+    provider: Literal["open-meteo", "google"] = "open-meteo"
+    auto_fallback: bool = True
+    google_key_configured: bool = False
+    updated_at: Optional[str] = None
+    last_used_provider: Optional[str] = None
+    last_fallback_reason: Optional[str] = None
 
 
 class AdminSubscriberIn(BaseModel):

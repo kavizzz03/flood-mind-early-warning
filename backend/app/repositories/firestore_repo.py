@@ -40,6 +40,14 @@ _ML_SCHEDULER_STATE: Dict[str, Any] = {
     "history": [],
 }
 
+_WEATHER_PROVIDER_STATE: Dict[str, Any] = {
+    "provider": "open-meteo",
+    "auto_fallback": True,
+    "updated_at": None,
+    "last_used_provider": None,
+    "last_fallback_reason": None,
+}
+
 
 def _station_model_slug(station_name: str) -> str:
     """Resolve any DB or CSV station name to its canonical ML model filename slug."""
@@ -174,7 +182,9 @@ class FirestoreRepository:
                 docs = self._load_local_landslides()
             _COLLECTION_CACHE[name] = (now_ts, docs)
             return docs
-        except ResourceExhausted:
+        except Exception:
+            if cached:
+                return cached[1]
             if name == "landslide_reports":
                 fallback = self._load_local_landslides()
             else:
@@ -684,19 +694,7 @@ class FirestoreRepository:
             hum_forecast = [82, 82, 82, 82]
             try:
                 lat, lon = float(st["latitude"]), float(st["longitude"])
-                url = (
-                    f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-                    "&daily=rain_sum,temperature_2m_max,relative_humidity_2m_max&timezone=Asia%2FColombo&forecast_days=4"
-                )
-                with urllib.request.urlopen(url, timeout=6) as resp:
-                    meteo = json.loads(resp.read().decode())
-                    daily = meteo.get("daily", {})
-                    if daily.get("rain_sum"):
-                        rain_forecast = [float(x or 0.0) for x in daily["rain_sum"][:4]]
-                    if daily.get("temperature_2m_max"):
-                        temp_forecast = [float(x or 28.0) for x in daily["temperature_2m_max"][:4]]
-                    if daily.get("relative_humidity_2m_max"):
-                        hum_forecast = [int(x or 80) for x in daily["relative_humidity_2m_max"][:4]]
+                rain_forecast, temp_forecast, hum_forecast = self._fetch_station_weather_forecast(lat, lon)
             except Exception:
                 pass
 
@@ -1087,10 +1085,10 @@ class FirestoreRepository:
 
     def get_admin(self, username: str) -> Optional[Dict[str, Any]]:
         try:
-            doc = self.db.collection("admins").document(username).get(retry=None, timeout=5.0)
+            doc = self.db.collection("admins").document(username).get(retry=None, timeout=15.0)
             if doc.exists:
                 return doc.to_dict()
-        except ResourceExhausted:
+        except Exception:
             pass
         return next((a for a in self._get_collection("admins") if str(a.get("username")) == username), None)
 
@@ -1172,6 +1170,150 @@ class FirestoreRepository:
         })
         state["history"] = hist[:15]
         self._save_scheduler_state(state)
+
+    def _load_weather_provider_state(self) -> Dict[str, Any]:
+        global _WEATHER_PROVIDER_STATE
+        try:
+            doc = self.db.collection("system_settings").document("weather_provider").get(retry=None, timeout=5.0)
+            if doc.exists:
+                data = doc.to_dict() or {}
+                merged = dict(_WEATHER_PROVIDER_STATE)
+                merged.update(data)
+                _WEATHER_PROVIDER_STATE = merged
+        except Exception:
+            pass
+        return dict(_WEATHER_PROVIDER_STATE)
+
+    def _save_weather_provider_state(self, state: Dict[str, Any]) -> None:
+        global _WEATHER_PROVIDER_STATE
+        _WEATHER_PROVIDER_STATE = dict(state)
+        try:
+            self.db.collection("system_settings").document("weather_provider").set(_WEATHER_PROVIDER_STATE)
+        except Exception:
+            pass
+
+    def get_weather_provider_config(self) -> Dict[str, Any]:
+        state = self._load_weather_provider_state()
+        provider = str(state.get("provider") or "open-meteo").lower()
+        if provider not in ("open-meteo", "google"):
+            provider = "open-meteo"
+        settings = get_settings()
+        return {
+            "provider": provider,
+            "auto_fallback": bool(state.get("auto_fallback", True)),
+            "google_key_configured": bool(settings.google_weather_api_key.strip()),
+            "updated_at": state.get("updated_at"),
+            "last_used_provider": state.get("last_used_provider"),
+            "last_fallback_reason": state.get("last_fallback_reason"),
+        }
+
+    def update_weather_provider_config(self, provider: str, auto_fallback: bool = True) -> Dict[str, Any]:
+        p = (provider or "open-meteo").strip().lower()
+        if p not in ("open-meteo", "google"):
+            raise ValueError("Unsupported weather provider. Use 'open-meteo' or 'google'.")
+        state = self._load_weather_provider_state()
+        state["provider"] = p
+        state["auto_fallback"] = bool(auto_fallback)
+        state["updated_at"] = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
+        self._save_weather_provider_state(state)
+        return self.get_weather_provider_config()
+
+    @staticmethod
+    def _fetch_open_meteo_forecast(lat: float, lon: float) -> Tuple[List[float], List[float], List[int]]:
+        url = (
+            f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+            "&daily=rain_sum,temperature_2m_max,relative_humidity_2m_max&timezone=Asia%2FColombo&forecast_days=4"
+        )
+        with urllib.request.urlopen(url, timeout=6) as resp:
+            meteo = json.loads(resp.read().decode())
+        daily = meteo.get("daily", {})
+        rain = [float(x or 0.0) for x in (daily.get("rain_sum") or [])[:4]]
+        temp = [float(x or 28.0) for x in (daily.get("temperature_2m_max") or [])[:4]]
+        hum = [int(x or 80) for x in (daily.get("relative_humidity_2m_max") or [])[:4]]
+        while len(rain) < 4:
+            rain.append(0.0)
+        while len(temp) < 4:
+            temp.append(28.0)
+        while len(hum) < 4:
+            hum.append(80)
+        return rain, temp, hum
+
+    @staticmethod
+    def _fetch_google_weather_forecast(
+        lat: float, lon: float, api_key: str
+    ) -> Tuple[List[float], List[float], List[int]]:
+        url = (
+            f"https://weather.googleapis.com/v1/forecast/days:lookup"
+            f"?key={api_key}&location.latitude={lat}&location.longitude={lon}&days=4&unitsSystem=METRIC"
+        )
+        with urllib.request.urlopen(url, timeout=6) as resp:
+            payload = json.loads(resp.read().decode())
+        days = payload.get("forecastDays") or []
+        if not days:
+            raise ValueError("Google Weather API returned no forecastDays")
+        rain: List[float] = []
+        temp: List[float] = []
+        hum: List[int] = []
+        for day in days[:4]:
+            daytime = day.get("daytimeForecast") or {}
+            nighttime = day.get("nighttimeForecast") or {}
+            qpf_day = ((daytime.get("precipitation") or {}).get("qpf") or {}).get("quantity")
+            qpf_night = ((nighttime.get("precipitation") or {}).get("qpf") or {}).get("quantity")
+            qpf_top = ((day.get("precipitation") or {}).get("qpf") or {}).get("quantity")
+            if qpf_top is not None:
+                rain_mm = float(qpf_top or 0.0)
+            else:
+                rain_mm = float(qpf_day or 0.0) + float(qpf_night or 0.0)
+            max_t = (day.get("maxTemperature") or {}).get("degrees")
+            hum_val = daytime.get("relativeHumidity")
+            if hum_val is None:
+                hum_val = nighttime.get("relativeHumidity")
+            rain.append(rain_mm)
+            temp.append(float(max_t if max_t is not None else 28.0))
+            hum.append(int(hum_val if hum_val is not None else 80))
+        while len(rain) < 4:
+            rain.append(0.0)
+        while len(temp) < 4:
+            temp.append(28.0)
+        while len(hum) < 4:
+            hum.append(80)
+        return rain, temp, hum
+
+    def _fetch_station_weather_forecast(self, lat: float, lon: float) -> Tuple[List[float], List[float], List[int]]:
+        state = self._load_weather_provider_state()
+        provider = str(state.get("provider") or "open-meteo").lower()
+        auto_fallback = bool(state.get("auto_fallback", True))
+        api_key = get_settings().google_weather_api_key.strip()
+
+        if provider == "google":
+            if not api_key:
+                if auto_fallback:
+                    res = self._fetch_open_meteo_forecast(lat, lon)
+                    state["last_used_provider"] = "open-meteo"
+                    state["last_fallback_reason"] = "GOOGLE_WEATHER_API_KEY not configured in backend/.env"
+                    self._save_weather_provider_state(state)
+                    return res
+                raise RuntimeError("GOOGLE_WEATHER_API_KEY not configured")
+            try:
+                res = self._fetch_google_weather_forecast(lat, lon, api_key)
+                state["last_used_provider"] = "google"
+                state["last_fallback_reason"] = None
+                self._save_weather_provider_state(state)
+                return res
+            except Exception as exc:
+                if not auto_fallback:
+                    raise
+                res = self._fetch_open_meteo_forecast(lat, lon)
+                state["last_used_provider"] = "open-meteo"
+                state["last_fallback_reason"] = f"Google Weather API fallback: {str(exc)[:140]}"
+                self._save_weather_provider_state(state)
+                return res
+
+        res = self._fetch_open_meteo_forecast(lat, lon)
+        state["last_used_provider"] = "open-meteo"
+        state["last_fallback_reason"] = None
+        self._save_weather_provider_state(state)
+        return res
 
     def get_ml_scheduler_status(self) -> Dict[str, Any]:
         state = self._load_scheduler_state()

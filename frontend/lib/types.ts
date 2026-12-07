@@ -231,3 +231,12 @@ export interface TranslationFeedbackItem {
   reviewed_at?: string | null;
 }
 
+export interface WeatherProviderConfig {
+  provider: 'open-meteo' | 'google';
+  auto_fallback: boolean;
+  google_key_configured: boolean;
+  updated_at: string | null;
+  last_used_provider: string | null;
+  last_fallback_reason: string | null;
+}
+

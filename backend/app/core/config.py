@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     brevo_api_key: str = ""
     mail_webhook_url: str = ""
     mail_webhook_secret: str = ""
+    google_weather_api_key: str = ""
 
     app_host: str = "127.0.0.1"
     app_port: int = 8000
