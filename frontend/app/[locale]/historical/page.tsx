@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Bar, Line } from 'react-chartjs-2';
 import { useLocale, useTranslations } from 'next-intl';
 import '@/lib/chart';
@@ -39,13 +40,34 @@ function HistoricalContent() {
   const tZone = useTranslations('stationTargeting');
   const tRead = useTranslations('readings');
   const tThresh = useTranslations('thresholds');
+  const tTools = useTranslations('tools');
   const tErr = useTranslations('errors');
   const tCommon = useTranslations('common');
 
+  const rangeLabelMap: Record<(typeof RANGES)[number], string> = {
+    '6h': tTools('range6h'),
+    '24h': tTools('range24hShort'),
+    '2d': tTools('range2d'),
+    '4d': tTools('range4d'),
+    '7d': tTools('range7d'),
+    '2w': tTools('range2w'),
+    '1m': tTools('range1m'),
+    '6m': tTools('range6m'),
+    '1y': tTools('range1y'),
+  };
+
   const { rivers, selectedRiverId, activeRiver, setSelectedRiverId } = useRiver();
+  const searchParams = useSearchParams();
+  const initialMetricParam = searchParams.get('metric');
+  const initialMetric: MeasurementKey =
+    initialMetricParam === 'rainfall' ||
+    initialMetricParam === 'humidity' ||
+    initialMetricParam === 'temperature'
+      ? initialMetricParam
+      : 'water';
   const [range, setRange] = useState<(typeof RANGES)[number]>('24h');
   const [selectedStationId, setSelectedStationId] = useState<number | null>(null);
-  const [measurement, setMeasurement] = useState<MeasurementKey>('water');
+  const [measurement, setMeasurement] = useState<MeasurementKey>(initialMetric);
   const [comparePeriods, setComparePeriods] = useState(false);
   const [page, setPage] = useState(1);
 
@@ -140,7 +162,7 @@ function HistoricalContent() {
             statusClass = 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]';
           }
         } else {
-          status = 'Recorded';
+          status = tCommon('recorded');
           statusClass = 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]';
         }
         return {
@@ -151,7 +173,7 @@ function HistoricalContent() {
         };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
-  }, [activeStation, measurement, tRead]);
+  }, [activeStation, measurement, tRead, tCommon]);
 
   // Summary KPIs
   const summary = useMemo(() => {
@@ -274,7 +296,7 @@ function HistoricalContent() {
                       : 'text-[#475569] hover:text-[#0B2340]'
                   }`}
                 >
-                  {r.toUpperCase()}
+                  {rangeLabelMap[r]}
                 </button>
               ))}
             </div>
@@ -285,7 +307,7 @@ function HistoricalContent() {
               {/* Station Selector */}
               <div className="flex-1 min-w-[200px] sm:max-w-xs">
                 <select
-                  aria-label="Select monitoring station"
+                  aria-label={tCharts('selectStationAria')}
                   value={activeStation?.station_metadata.id ?? ''}
                   onChange={(e) => {
                     setSelectedStationId(Number(e.target.value));
@@ -334,7 +356,7 @@ function HistoricalContent() {
                 }`}
               >
                 <i className="fas fa-scale-balanced text-[11px]" aria-hidden="true" />
-                <span>Compare periods</span>
+                <span>{tCharts('comparePeriods')}</span>
               </button>
             </div>
           )}
@@ -348,7 +370,7 @@ function HistoricalContent() {
 
         {loading && !error && (
           <div className="rounded-2xl bg-white border border-[#E2E8F0] p-12 text-center text-[#64748B] text-xs animate-pulse">
-            {tCharts('loadingHistorical', { range: range.toUpperCase(), river: activeRiver.name })}
+            {tCharts('loadingHistorical', { range: rangeLabelMap[range], river: activeRiver.name })}
           </div>
         )}
 
@@ -363,23 +385,23 @@ function HistoricalContent() {
             {/* B. Historical Summary KPIs */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <MetricStatCard
-                label={`Highest ${activeLabel}`}
+                label={tCharts('highestMetric', { metric: activeLabel })}
                 value={summary ? formatDecimal(summary.highest, locale, decimals) : '--'}
                 unit={activeUnit}
                 icon="fa-arrow-up"
                 iconTone="orange"
-                subtitle={`${range.toUpperCase()} window`}
+                subtitle={tCharts('rangeWindow', { range: rangeLabelMap[range] })}
               />
               <MetricStatCard
-                label={`Lowest ${activeLabel}`}
+                label={tCharts('lowestMetric', { metric: activeLabel })}
                 value={summary ? formatDecimal(summary.lowest, locale, decimals) : '--'}
                 unit={activeUnit}
                 icon="fa-arrow-down"
                 iconTone="teal"
-                subtitle={`${range.toUpperCase()} window`}
+                subtitle={tCharts('rangeWindow', { range: rangeLabelMap[range] })}
               />
               <MetricStatCard
-                label={`Average ${activeLabel}`}
+                label={tCharts('averageMetric', { metric: activeLabel })}
                 value={summary ? formatDecimal(summary.average, locale, decimals) : '--'}
                 unit={activeUnit}
                 icon="fa-wave-square"
@@ -387,11 +409,11 @@ function HistoricalContent() {
                 subtitle={stationTitle}
               />
               <MetricStatCard
-                label="Valid Readings"
+                label={tCharts('validReadings')}
                 value={summary ? summary.count.toLocaleString() : '0'}
                 icon="fa-database"
                 iconTone="slate"
-                subtitle="Measured records only"
+                subtitle={tCharts('measuredRecordsOnly')}
               />
             </section>
 
@@ -400,36 +422,36 @@ function HistoricalContent() {
               <section className="rounded-2xl bg-white border border-[#CBE3EA] p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                 <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                    Earlier Half Average
+                    {tCharts('earlierHalfAvg')}
                   </div>
                   <div className="text-xl font-extrabold text-[#0B2340] mt-1 tabular-nums">
                     {formatDecimal(comparison.earlierAvg, locale, decimals)} {activeUnit}
                   </div>
                   <div className="text-[11px] text-[#64748B] mt-0.5">
-                    Peak: {formatDecimal(comparison.earlierPeak, locale, decimals)} {activeUnit}
+                    {tCharts('peakValue', { value: formatDecimal(comparison.earlierPeak, locale, decimals), unit: activeUnit })}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                    Recent Half Average
+                    {tCharts('recentHalfAvg')}
                   </div>
                   <div className="text-xl font-extrabold text-[#087985] mt-1 tabular-nums">
                     {formatDecimal(comparison.recentAvg, locale, decimals)} {activeUnit}
                   </div>
                   <div className="text-[11px] text-[#64748B] mt-0.5">
-                    Peak: {formatDecimal(comparison.recentPeak, locale, decimals)} {activeUnit}
+                    {tCharts('peakValue', { value: formatDecimal(comparison.recentPeak, locale, decimals), unit: activeUnit })}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#F0F9FA] border border-[#CBE3EA] p-3.5 flex flex-col justify-center">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#087985]">
-                    Period Change
+                    {tCharts('periodChange')}
                   </div>
                   <div className="text-xl font-extrabold text-[#0B2340] mt-1 tabular-nums">
                     {comparison.diff >= 0 ? '+' : '−'}
                     {formatDecimal(Math.abs(comparison.diff), locale, decimals)} {activeUnit}
                   </div>
                   <div className="text-[11px] text-[#475569] mt-0.5">
-                    Recent half vs earlier half of {range.toUpperCase()}
+                    {tCharts('recentVsEarlier', { range: rangeLabelMap[range] })}
                   </div>
                 </div>
               </section>
@@ -440,7 +462,7 @@ function HistoricalContent() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-[#0B2340]">
-                    {activeLabel} History — {stationTitle}
+                    {tCharts('metricHistoryTitle', { metric: activeLabel, station: stationTitle })}
                   </h3>
                   {measurement === 'water' && (
                     <p className="text-[11px] text-[#64748B] mt-0.5">
@@ -453,13 +475,13 @@ function HistoricalContent() {
                   )}
                 </div>
                 <span className="text-[11px] font-medium text-[#64748B]">
-                  Measured data · {range.toUpperCase()}
+                  {tCharts('measuredDataRange', { range: rangeLabelMap[range] })}
                 </span>
               </div>
 
               {validRows.length === 0 ? (
                 <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-10 text-center text-xs text-[#64748B]">
-                  {tCharts('noTelemetryRange', { range: range.toUpperCase() })}
+                  {tCharts('noTelemetryRange', { range: rangeLabelMap[range] })}
                 </div>
               ) : (
                 <div className="h-[300px] sm:h-[340px] bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] p-3">
@@ -571,9 +593,9 @@ function HistoricalContent() {
             <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-[#0B2340]">Historical Records</h3>
+                  <h3 className="text-sm font-bold text-[#0B2340]">{tCharts('historicalRecordsTitle')}</h3>
                   <p className="text-[11px] text-[#64748B]">
-                    Showing {pageRows.length} of {newestFirst.length} measured readings
+                    {tCharts('showingReadings', { shown: pageRows.length, total: newestFirst.length })}
                   </p>
                 </div>
                 <button
@@ -583,7 +605,7 @@ function HistoricalContent() {
                   className="inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-xl bg-[#087985] hover:bg-[#06626C] disabled:opacity-40 text-white text-xs font-semibold transition cursor-pointer"
                 >
                   <i className="fas fa-download text-[11px]" aria-hidden="true" />
-                  <span>Export CSV</span>
+                  <span>{tCharts('exportCsv')}</span>
                 </button>
               </div>
 
@@ -625,7 +647,7 @@ function HistoricalContent() {
                   {totalPages > 1 && (
                     <div className="flex items-center justify-between pt-2 border-t border-[#F1F5F9] text-xs">
                       <span className="text-[#64748B]">
-                        Page {safePage} of {totalPages}
+                        {tCommon('pageOf', { page: safePage, total: totalPages })}
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -634,7 +656,7 @@ function HistoricalContent() {
                           disabled={safePage <= 1}
                           className="px-3 min-h-[34px] rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F7F8F5] disabled:opacity-40 font-semibold text-[#0B2340] cursor-pointer"
                         >
-                          Previous
+                          {tCommon('previous')}
                         </button>
                         <button
                           type="button"
@@ -642,7 +664,7 @@ function HistoricalContent() {
                           disabled={safePage >= totalPages}
                           className="px-3 min-h-[34px] rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F7F8F5] disabled:opacity-40 font-semibold text-[#0B2340] cursor-pointer"
                         >
-                          Next
+                          {tCommon('next')}
                         </button>
                       </div>
                     </div>

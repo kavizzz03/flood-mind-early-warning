@@ -217,6 +217,54 @@ export const LOCAL_AUTHORITY_NAMES_I18N: Record<string, LocalizedName> = {
     si: 'රත්නපුර ප්‍රාදේශීය සභාව',
     ta: 'இரத்தினபுரி பிரதேச சபை',
   },
+  'colombo mc': { en: 'Colombo Municipal Council', si: 'කොළඹ මහ නගර සභාව', ta: 'கொழும்பு மாநகர சபை' },
+  'akuressa pradeshiya sabha': { en: 'Akuressa Pradeshiya Sabha', si: 'අකුරැස්ස ප්‍රාදේශීය සභාව', ta: 'அக்குரஸ்ஸ பிரதேச சபை' },
+  'athuraliya pradeshiya sabha': { en: 'Athuraliya Pradeshiya Sabha', si: 'අතුරලිය ප්‍රාදේශීය සභාව', ta: 'அத்துரலிய பிரதேச சபை' },
+  'badulla municipal council': { en: 'Badulla Municipal Council', si: 'බදුල්ල මහ නගර සභාව', ta: 'பதுளை மாநகர சபை' },
+  'dimbulagala pradeshiya sabha': { en: 'Dimbulagala Pradeshiya Sabha', si: 'දිඹුලාගල ප්‍රාදේශීය සභාව', ta: 'திம்புலாகல பிரதேச சபை' },
+  'gampola urban council': { en: 'Gampola Urban Council', si: 'ගම්පොළ නගර සභාව', ta: 'கம்பளை நகர சபை' },
+  'ganga ihala korale pradeshiya sabha': { en: 'Ganga Ihala Korale Pradeshiya Sabha', si: 'ගඟ ඉහළ කෝරළේ ප්‍රාදේශීය සභාව', ta: 'கங்கா இஹள கோரளை பிரதேச சபை' },
+  'gangawata korale pradeshiya sabha': { en: 'Gangawata Korale Pradeshiya Sabha', si: 'ගඟවට කෝරළේ ප්‍රාදේශීය සභාව', ta: 'கங்கவட கோரளை பிரதேச சபை' },
+  'hakmana pradeshiya sabha': { en: 'Hakmana Pradeshiya Sabha', si: 'හක්මන ප්‍රාදේශීය සභාව', ta: 'ஹக்மன பிரதேச சபை' },
+  'hali-ela pradeshiya sabha': { en: 'Hali-Ela Pradeshiya Sabha', si: 'හාලිඇල ප්‍රාදේශීය සභාව', ta: 'ஹாலி-எல பிரதேச சபை' },
+  'harispattuwa pradeshiya sabha': { en: 'Harispattuwa Pradeshiya Sabha', si: 'හාරිස්පත්තුව ප්‍රාදේශීය සභාව', ta: 'ஹாரிஸ்பத்துவ பிரதேச சபை' },
+  'hatton-dickoya urban council': { en: 'Hatton-Dickoya Urban Council', si: 'හැටන්-දික්ඔය නගර සභාව', ta: 'ஹட்டன்-டிக்கோயா நகர சபை' },
+  'kadugannawa urban council': { en: 'Kadugannawa Urban Council', si: 'කඩුගන්නාව නගර සභාව', ta: 'கடுகண்ணாவ நகர சபை' },
+  'kamburupitiya pradeshiya sabha': { en: 'Kamburupitiya Pradeshiya Sabha', si: 'කඹුරුපිටිය ප්‍රාදේශීය සභාව', ta: 'கம்புறுபிட்டிய பிரதேச சபை' },
+  'kandaketiya pradeshiya sabha': { en: 'Kandaketiya Pradeshiya Sabha', si: 'කන්දකැටිය ප්‍රාදේශීය සභාව', ta: 'கந்தகெட்டிய பிரதேச சபை' },
+  'kandy municipal council': { en: 'Kandy Municipal Council', si: 'මහනුවර මහ නගර සභාව', ta: 'கண்டி மாநகர சபை' },
+  'kinniya pradeshiya sabha': { en: 'Kinniya Pradeshiya Sabha', si: 'කින්නියා ප්‍රාදේශීය සභාව', ta: 'கிண்ணியா பிரதேச சபை' },
+  'kinniya urban council': { en: 'Kinniya Urban Council', si: 'කින්නියා නගර සභාව', ta: 'கிண்ணியா நகர சபை' },
+  'koralai pattu north pradeshiya sabha': { en: 'Koralai Pattu North Pradeshiya Sabha', si: 'කෝරළේපත්තු උතුර ප්‍රාදේශීය සභාව', ta: 'கோரளைப்பற்று வடக்கு பிரதேச சபை' },
+  'kotapola pradeshiya sabha': { en: 'Kotapola Pradeshiya Sabha', si: 'කොටපොළ ප්‍රාදේශීය සභාව', ta: 'கொட்டபொல பிரதேச சபை' },
+  'kundasale pradeshiya sabha': { en: 'Kundasale Pradeshiya Sabha', si: 'කුණ්ඩසාලේ ප්‍රාදේශීය සභාව', ta: 'குண்டசாலை பிரதேச சபை' },
+  'lankapura pradeshiya sabha': { en: 'Lankapura Pradeshiya Sabha', si: 'ලංකාපුර ප්‍රාදේශීය සභාව', ta: 'லங்காபுர பிரதேச சபை' },
+  'mahiyanganaya pradeshiya sabha': { en: 'Mahiyanganaya Pradeshiya Sabha', si: 'මහියංගණය ප්‍රාදේශීය සභාව', ta: 'மஹியங்கனை பிரதேச சபை' },
+  'malimbada pradeshiya sabha': { en: 'Malimbada Pradeshiya Sabha', si: 'මාලිම්බඩ ප්‍රාදේශීය සභාව', ta: 'மாலிம்பட பிரதேச சபை' },
+  'matara municipal council': { en: 'Matara Municipal Council', si: 'මාතර මහ නගර සභාව', ta: 'மாத்தறை மாநகர சபை' },
+  'matara pradeshiya sabha': { en: 'Matara Pradeshiya Sabha', si: 'මාතර ප්‍රාදේශීය සභාව', ta: 'மாத்தறை பிரதேச சபை' },
+  'meegahakivula pradeshiya sabha': { en: 'Meegahakivula Pradeshiya Sabha', si: 'මීගහකිවුල ප්‍රාදේශීය සභාව', ta: 'மீகஹகிவுல பிரதேச சபை' },
+  'minipe pradeshiya sabha': { en: 'Minipe Pradeshiya Sabha', si: 'මිනිපේ ප්‍රාදේශීය සභාව', ta: 'மினிபே பிரதேச சபை' },
+  'mulatiyana pradeshiya sabha': { en: 'Mulatiyana Pradeshiya Sabha', si: 'මුලටියන ප්‍රාදේශීය සභාව', ta: 'முலட்டியன பிரதேச சபை' },
+  'muttur pradeshiya sabha': { en: 'Muttur Pradeshiya Sabha', si: 'මූතූර් ප්‍රාදේශීය සභාව', ta: 'மூதூர் பிரதேச சபை' },
+  'nawalapitiya urban council': { en: 'Nawalapitiya Urban Council', si: 'නාවලපිටිය නගර සභාව', ta: 'நாவலப்பிட்டி நகர சபை' },
+  'neluwa pradeshiya sabha': { en: 'Neluwa Pradeshiya Sabha', si: 'නෙළුව ප්‍රාදේශීය සභාව', ta: 'நெலுவ பிரதேச சபை' },
+  'pasbage korale pradeshiya sabha': { en: 'Pasbage Korale Pradeshiya Sabha', si: 'පස්බාගේ කෝරළේ ප්‍රාදේශීය සභාව', ta: 'பஸ்பாகே கோரளை பிரதேச சபை' },
+  'pasgoda pradeshiya sabha': { en: 'Pasgoda Pradeshiya Sabha', si: 'පස්ගොඩ ප්‍රාදේශීය සභාව', ta: 'பஸ்கொட பிரதேச சபை' },
+  'pathadumbara pradeshiya sabha': { en: 'Pathadumbara Pradeshiya Sabha', si: 'පාතදුම්බර ප්‍රාදේශීය සභාව', ta: 'பாததும்பர பிரதேச சபை' },
+  'pitabeddara pradeshiya sabha': { en: 'Pitabeddara Pradeshiya Sabha', si: 'පිටබැද්දර ප්‍රාදේශීය සභාව', ta: 'பிட்டபெத்தர பிரதேச சபை' },
+  'polonnaruwa municipal council': { en: 'Polonnaruwa Municipal Council', si: 'පොළොන්නරුව මහ නගර සභාව', ta: 'பொலன்னறுவை மாநகர சபை' },
+  'rideemaliyadda pradeshiya sabha': { en: 'Rideemaliyadda Pradeshiya Sabha', si: 'රිදීමාලියද්ද ප්‍රාදේශීය සභාව', ta: 'ரிதீமாலியத்த பிரதேச சபை' },
+  'seruvila pradeshiya sabha': { en: 'Seruvila Pradeshiya Sabha', si: 'සේරුවිල ප්‍රාදේශීය සභාව', ta: 'சேருவில பிரதேச சபை' },
+  'soranathota pradeshiya sabha': { en: 'Soranathota Pradeshiya Sabha', si: 'සොරණාතොට ප්‍රාදේශීය සභාව', ta: 'சொரணாதொட்ட பிரதேச சபை' },
+  'thamankaduwa pradeshiya sabha': { en: 'Thamankaduwa Pradeshiya Sabha', si: 'තමන්කඩුව ප්‍රාදේශීය සභාව', ta: 'தமன்கடுவ பிரதேச சபை' },
+  'thihagoda pradeshiya sabha': { en: 'Thihagoda Pradeshiya Sabha', si: 'තිහගොඩ ප්‍රාදේශීය සභාව', ta: 'திஹகொட பிரதேச சபை' },
+  'udapalatha pradeshiya sabha': { en: 'Udapalatha Pradeshiya Sabha', si: 'උඩපළාත ප්‍රාදේශීය සභාව', ta: 'உடபளாத்த பிரதேச சபை' },
+  'weligama urban council': { en: 'Weligama Urban Council', si: 'වැලිගම නගර සභාව', ta: 'வெலிகம நகர சபை' },
+  'welikanda pradeshiya sabha': { en: 'Welikanda Pradeshiya Sabha', si: 'වැලිකන්ද ප්‍රාදේශීය සභාව', ta: 'வெலிக்கந்த பிரதேச சபை' },
+  'welipitiya pradeshiya sabha': { en: 'Welipitiya Pradeshiya Sabha', si: 'වැලිපිටිය ප්‍රාදේශීය සභාව', ta: 'வெலிபிட்டிய பிரதேச சபை' },
+  'wilgamuwa pradeshiya sabha': { en: 'Wilgamuwa Pradeshiya Sabha', si: 'විල්ගමුව ප්‍රාදේශීය සභාව', ta: 'வில்கமுவ பிரதேச சபை' },
+  'yatinuwara pradeshiya sabha': { en: 'Yatinuwara Pradeshiya Sabha', si: 'යටිනුවර ප්‍රාදේශීය සභාව', ta: 'யட்டிநுவர பிரதேச சபை' },
 };
 
 export const GN_ZONE_NAMES_I18N: Record<string, LocalizedName> = {
@@ -423,10 +471,336 @@ export const GN_ZONE_NAMES_I18N: Record<string, LocalizedName> = {
   'wettumakada': { en: 'Wettumakada', si: 'වෙට්ටුමකඩ', ta: 'வெட்டுமகட' },
   'yalagala': { en: 'Yalagala', si: 'යාලගල', ta: 'யாலகல' },
   'yatiyana': { en: 'Yatiyana', si: 'යටියන', ta: 'யட்டியன' },
+  'abhayapura': { en: 'Abhayapura', si: 'අභයපුර', ta: 'அபயபுர' },
+  'akuressa town': { en: 'Akuressa Town', si: 'අකුරැස්ස නගරය', ta: 'அக்குரஸ்ஸ நகரம்' },
+  'akurugoda': { en: 'Akurugoda', si: 'අකුරුගොඩ', ta: 'அக்குருகொட' },
+  'alapaladeniya': { en: 'Alapaladeniya', si: 'අලපලාදෙණිය', ta: 'அலபலதெனிய' },
+  'alapaladeniya (malimbada)': { en: 'Alapaladeniya (Malimbada)', si: 'අලපලාදෙණිය (මාලිම්බඩ)', ta: 'அலபலதெனிய (மாலிம்பட)' },
+  'allai': { en: 'Allai', si: 'අල්ලෙයි', ta: 'அல்லை' },
+  'alugolla': { en: 'Alugolla', si: 'අලුගොල්ල', ta: 'அலுகொல்ல' },
+  'aralaganwila': { en: 'Aralaganwila', si: 'අරලගංවිල', ta: 'அரலகங்வில' },
+  'arawatta': { en: 'Arawatta', si: 'ආරාවත්ත', ta: 'ஆராவத்தை' },
+  'athuraliya': { en: 'Athuraliya', si: 'අතුරලිය', ta: 'அத்துரலிய' },
+  'badulla town': { en: 'Badulla Town', si: 'බදුල්ල නගරය', ta: 'பதுளை நகரம்' },
+  'badulupitiya': { en: 'Badulupitiya', si: 'බදුලුපිටිය', ta: 'பதுலுபிட்டிய' },
+  'balagolla': { en: 'Balagolla', si: 'බලගොල්ල', ta: 'பலகொல்ல' },
+  'balakawala': { en: 'Balakawala', si: 'බලකාවල', ta: 'பலகாவல' },
+  'bamunugama': { en: 'Bamunugama', si: 'බමුණුගම', ta: 'பமுனுகம' },
+  'bandattara': { en: 'Bandattara', si: 'බණ්ඩත්තර', ta: 'பண்டத்தர' },
+  'bangama': { en: 'Bangama', si: 'බංගම', ta: 'பங்கம' },
+  'bataduwa': { en: 'Bataduwa', si: 'බටදුව', ta: 'படதுவ' },
+  'bawwagama': { en: 'Bawwagama', si: 'බව්වාගම', ta: 'பவ்வாகம' },
+  'bendiwewa': { en: 'Bendiwewa', si: 'බැඳිවැව', ta: 'பெந்திவெவ' },
+  'bengamuwa': { en: 'Bengamuwa', si: 'බෙංගමුව', ta: 'பெங்கமுவ' },
+  'beralapanathara': { en: 'Beralapanathara', si: 'බෙරලපනාතර', ta: 'பெரலபனாத்தர' },
+  'bogahamaditta': { en: 'Bogahamaditta', si: 'බෝගහමඩිත්ත', ta: 'போகஹமடித்த' },
+  'bogaswewa': { en: 'Bogaswewa', si: 'බෝගස්වැව', ta: 'போகஸ்வெவ' },
+  'bothalapitiya': { en: 'Bothalapitiya', si: 'බෝතලාපිටිය', ta: 'போதலாபிட்டிய' },
+  'bowalawatta': { en: 'Bowalawatta', si: 'බෝවලවත්ත', ta: 'போவலவத்தை' },
+  'buwelikada': { en: 'Buwelikada', si: 'බූවැලිකඩ', ta: 'பூவெலிகட' },
+  'dalukana': { en: 'Dalukana', si: 'දළුකාන', ta: 'தலுக்கான' },
+  'dambana': { en: 'Dambana', si: 'දඹාන', ta: 'தம்பானை' },
+  'damminna': { en: 'Damminna', si: 'දම්මින්න', ta: 'தம்மின்ன' },
+  'dampahala': { en: 'Dampahala', si: 'දම්පහළ', ta: 'தம்பஹல' },
+  'dampella': { en: 'Dampella', si: 'දම්පැල්ල', ta: 'தம்பெல்ல' },
+  'danture': { en: 'Danture', si: 'දන්තුරේ', ta: 'தந்துரே' },
+  'dehigaspe': { en: 'Dehigaspe', si: 'දෙහිගස්පේ', ta: 'தெஹிகஸ்பே' },
+  'dehiwatta': { en: 'Dehiwatta', si: 'දෙහිවත්ත', ta: 'தெஹிவத்தை' },
+  'deiyandara': { en: 'Deiyandara', si: 'දෙයියන්දර', ta: 'தெய்யந்தர' },
+  'dekinda': { en: 'Dekinda', si: 'දෙකින්ද', ta: 'தெகிந்த' },
+  'denipitiya': { en: 'Denipitiya', si: 'දෙනිපිටිය', ta: 'தெனிபிட்டிய' },
+  'deniyaya': { en: 'Deniyaya', si: 'දෙනියාය', ta: 'தெனியாய' },
+  'derangala': { en: 'Derangala', si: 'දෑරංගල', ta: 'தெரங்கல' },
+  'devinuwara coastal backwater': { en: 'Devinuwara Coastal Backwater', si: 'දෙවිනුවර වෙරළබඩ ජලාශ්‍රිත ප්‍රදේශය', ta: 'தேவநுவர கரையோரப் பகுதி' },
+  'dickoya': { en: 'Dickoya', si: 'දික්ඔය', ta: 'டிக்கோயா' },
+  'diyalape': { en: 'Diyalape', si: 'දියලපේ', ta: 'தியலபே' },
+  'doragala': { en: 'Doragala', si: 'දොරගල', ta: 'தொரகல' },
+  'eliyakanda': { en: 'Eliyakanda', si: 'එළියකන්ද', ta: 'எலியகந்த' },
+  'ellewewa': { en: 'Ellewewa', si: 'ඇල්ලේවැව', ta: 'எல்லேவெவ' },
+  'eriyagama': { en: 'Eriyagama', si: 'ඊරියගම', ta: 'ஈரியகம' },
+  'fort (kotuwegoda)': { en: 'Fort (Kotuwegoda)', si: 'කොටුව (කොටුවේගොඩ)', ta: 'கோட்டை (கொட்டுவேகொட)' },
+  'galabadahena': { en: 'Galabadahena', si: 'ගලබඩහේන', ta: 'கலபடஹேன' },
+  'galaboda': { en: 'Galaboda', si: 'ගලබොඩ', ta: 'கலபொட' },
+  'gallella': { en: 'Gallella', si: 'ගල්ලැල්ල', ta: 'கல்லெல்ல' },
+  'gampaha (badulla)': { en: 'Gampaha (Badulla)', si: 'ගම්පහ (බදුල්ල)', ta: 'கம்பஹா (பதுளை)' },
+  'gampola town': { en: 'Gampola Town', si: 'ගම්පොළ නගරය', ta: 'கம்பளை நகரம்' },
+  'gangodagama': { en: 'Gangodagama', si: 'ගංගොඩගම', ta: 'கங்கொடம' },
+  'gannoruwa': { en: 'Gannoruwa', si: 'ගන්නෝරුව', ta: 'கன்னோருவ' },
+  'gelioya': { en: 'Gelioya', si: 'ගෙලිඔය', ta: 'கெலிஓயா' },
+  'getambe': { en: 'Getambe', si: 'ගැටඹේ', ta: 'கெட்டம்பே' },
+  'ginigathhena': { en: 'Ginigathhena', si: 'ගිනිගත්හේන', ta: 'கினிகத்தேனை' },
+  'ginnaliya': { en: 'Ginnaliya', si: 'ගින්නලිය', ta: 'கின்னலிய' },
+  'girandurukotte': { en: 'Girandurukotte', si: 'ගිරාඳුරුකෝට්ටේ', ta: 'கிராந்துருகோட்டை' },
+  'godagama': { en: 'Godagama', si: 'ගොඩගම', ta: 'கொடகம' },
+  'godagama (ps)': { en: 'Godagama (PS)', si: 'ගොඩගම (ප්‍රා.ස.)', ta: 'கொடகம (பி.ச.)' },
+  'godapitiya': { en: 'Godapitiya', si: 'ගොඩපිටිය', ta: 'கொடபிட்டிய' },
+  'gohagoda': { en: 'Gohagoda', si: 'ගොහාගොඩ', ta: 'கொஹாகொட' },
+  'gorakawela': { en: 'Gorakawela', si: 'ගොරකවෙල', ta: 'கொரகவெல' },
+  'hakmana': { en: 'Hakmana', si: 'හක්මන', ta: 'ஹக்மன' },
+  'hali-ela': { en: 'Hali-Ela', si: 'හාලිඇල', ta: 'ஹாலி-எல' },
+  'hallala': { en: 'Hallala', si: 'හල්ලල', ta: 'ஹல்லல' },
+  'halloluwa': { en: 'Halloluwa', si: 'හල්ඔළුව', ta: 'ஹல்லொலுவ' },
+  'handaganawa': { en: 'Handaganawa', si: 'හඳගනාව', ta: 'ஹந்தகனாவ' },
+  'handungamuwa': { en: 'Handungamuwa', si: 'හඳුන්ගමුව', ta: 'ஹந்துன்கமுவ' },
+  'harangala': { en: 'Harangala', si: 'හාරංගල', ta: 'ஹாரங்கல' },
+  'hasalaka': { en: 'Hasalaka', si: 'හසලක', ta: 'ஹசலக்க' },
+  'hatton': { en: 'Hatton', si: 'හැටන්', ta: 'ஹட்டன்' },
+  'hattotuwagama': { en: 'Hattotuwagama', si: 'හත්තොටුවගම', ta: 'ஹத்தொட்டுவகம' },
+  'henegama': { en: 'Henegama', si: 'හේනේගම', ta: 'ஹேனேகம' },
+  'hettipola': { en: 'Hettipola', si: 'හෙට්ටිපොළ', ta: 'ஹெட்டிபொல' },
+  'hindagala': { en: 'Hindagala', si: 'හිඳගල', ta: 'ஹிந்தகல' },
+  'hindagoda': { en: 'Hindagoda', si: 'හිඳගොඩ', ta: 'ஹிந்தகொட' },
+  'hiniduma (upper boundary)': { en: 'Hiniduma (Upper Boundary)', si: 'හිනිදුම (ඉහළ මායිම)', ta: 'ஹினிதும (மேல் எல்லை)' },
+  'hiththetiya central': { en: 'Hiththetiya Central', si: 'හිත්තැටිය මධ්‍යම', ta: 'ஹித்தெட்டிய மத்திய' },
+  'hiththetiya east': { en: 'Hiththetiya East', si: 'හිත්තැටිය නැගෙනහිර', ta: 'ஹித்தெட்டிய கிழக்கு' },
+  'hiththetiya west': { en: 'Hiththetiya West', si: 'හිත්තැටිය බටහිර', ta: 'ஹித்தெட்டிய மேற்கு' },
+  'hobariyawa': { en: 'Hobariyawa', si: 'හොබරියාව', ta: 'ஹொபரியாவ' },
+  'horagoda': { en: 'Horagoda', si: 'හොරගොඩ', ta: 'ஹொரகொட' },
+  'ihala athuraliya': { en: 'Ihala Athuraliya', si: 'ඉහළ අතුරලිය', ta: 'இஹள அத்துரலிய' },
+  'ihala maliduwa': { en: 'Ihala Maliduwa', si: 'ඉහළ මාලිදුව', ta: 'இஹள மாலிதுவ' },
+  'illawatura': { en: 'Illawatura', si: 'ඉල්ලවතුර', ta: 'இல்லவத்துர' },
+  'jamburegoda': { en: 'Jamburegoda', si: 'ජඹුරේගොඩ', ta: 'ஜம்புரேகொட' },
+  'kadugannawa town': { en: 'Kadugannawa Town', si: 'කඩුගන්නාව නගරය', ta: 'கடுகண்ணாவ நகரம்' },
+  'kadukanna': { en: 'Kadukanna', si: 'කඩුකන්න', ta: 'கடுக்கன்ன' },
+  'kaduruwela': { en: 'Kaduruwela', si: 'කදුරුවෙල', ta: 'கதுருவெல' },
+  'kahatapitiya': { en: 'Kahatapitiya', si: 'කහටපිටිය', ta: 'கஹடபிட்டிய' },
+  'kailagoda': { en: 'Kailagoda', si: 'කෛලගොඩ', ta: 'கைலகொட' },
+  'kalahagala': { en: 'Kalahagala', si: 'කලහගල', ta: 'கலஹகல' },
+  'kalubovitiyana': { en: 'Kalubovitiyana', si: 'කළුබෝවිටියන', ta: 'கலுபோவிட்டியன' },
+  'kalugahakandura': { en: 'Kalugahakandura', si: 'කළුගහකඳුර', ta: 'கலுகஹகந்துர' },
+  'kamburupitiya': { en: 'Kamburupitiya', si: 'කඹුරුපිටිය', ta: 'கம்புறுபிட்டிய' },
+  'kananke': { en: 'Kananke', si: 'කනංකේ', ta: 'கனன்கே' },
+  'kandakadu': { en: 'Kandakadu', si: 'කන්දකාඩු', ta: 'கந்தக்காடு' },
+  'kandaketiya': { en: 'Kandaketiya', si: 'කන්දකැටිය', ta: 'கந்தகெட்டிய' },
+  'kanupelella': { en: 'Kanupelella', si: 'කණුපැලැල්ල', ta: 'கனுபெலெல்ல' },
+  'kapuduwa': { en: 'Kapuduwa', si: 'කපුදුව', ta: 'கபுதுவ' },
+  'karametiya': { en: 'Karametiya', si: 'කරමැටිය', ta: 'கரமெட்டிய' },
+  'karaputugala': { en: 'Karaputugala', si: 'කරපුටුගල', ta: 'கரபுட்டுகல' },
+  'kathiraveli': { en: 'Kathiraveli', si: 'කතිරවේලි', ta: 'கதிரவெளி' },
+  'katugastota': { en: 'Katugastota', si: 'කටුගස්තොට', ta: 'கட்டுகஸ்தோட்டை' },
+  'kebiliyapola': { en: 'Kebiliyapola', si: 'කැබිලියපොළ', ta: 'கெபிலியபொல' },
+  'kendagolla': { en: 'Kendagolla', si: 'කැන්දගොල්ල', ta: 'கெந்தகொல்ல' },
+  'keselpotha': { en: 'Keselpotha', si: 'කෙසෙල්පොත', ta: 'கெசல்பொத்த' },
+  'ketawatta': { en: 'Ketawatta', si: 'කැටවත්ත', ta: 'கெட்டவத்தை' },
+  'ketiyape': { en: 'Ketiyape', si: 'කැටියාපේ', ta: 'கெட்டியாபே' },
+  'killiveddy': { en: 'Killiveddy', si: 'කිලිවෙඩ්ඩි', ta: 'கிளிவெட்டி' },
+  'kinniya': { en: 'Kinniya', si: 'කින්නියා', ta: 'கிண்ணியா' },
+  'kiribathkumbura': { en: 'Kiribathkumbura', si: 'කිරිබත්කුඹුර', ta: 'கிரிபத்கும்புர' },
+  'kiyanduwa': { en: 'Kiyanduwa', si: 'කියඳුව', ta: 'கியந்துவ' },
+  'kohowila': { en: 'Kohowila', si: 'කොහොවිල', ta: 'கொஹோவில' },
+  'kolawenigama': { en: 'Kolawenigama', si: 'කොළවෙනිගම', ta: 'கொலவெனிகம' },
+  'kolongoda': { en: 'Kolongoda', si: 'කොලොන්ගොඩ', ta: 'கொலொன்கொட' },
+  'kongala': { en: 'Kongala', si: 'කෝංගල', ta: 'கொங்கல' },
+  'kosmodara': { en: 'Kosmodara', si: 'කොස්මෝදර', ta: 'கொஸ்மோதர' },
+  'kotapola': { en: 'Kotapola', si: 'කොටපොළ', ta: 'கொட்டபொல' },
+  'kudagalahena': { en: 'Kudagalahena', si: 'කුඩාගලහේන', ta: 'குடாகலஹேன' },
+  'kundasale': { en: 'Kundasale', si: 'කුණ්ඩසාලේ', ta: 'குண்டசாலை' },
+  'kurinchakerny': { en: 'Kurinchakerny', si: 'කුරින්චාකර්නි', ta: 'குறிஞ்சாக்கேணி' },
+  'kurukude': { en: 'Kurukude', si: 'කුරුකුඩේ', ta: 'குருகுடே' },
+  'kurunduwatta': { en: 'Kurunduwatta', si: 'කුරුඳුවත්ත', ta: 'குருந்துவத்தை' },
+  'lenama': { en: 'Lenama', si: 'ලෙනම', ta: 'லெனம' },
+  'lewella': { en: 'Lewella', si: 'ලේවැල්ල', ta: 'லேவெல்ல' },
+  'loggal oya junction': { en: 'Loggal Oya Junction', si: 'ලොග්ගල් ඔය හන්දිය', ta: 'லொக்கல் ஓயா சந்தி' },
+  'madihe': { en: 'Madihe', si: 'මඩිහේ', ta: 'மடிஹே' },
+  'maguldamana': { en: 'Maguldamana', si: 'මඟුල්දමන', ta: 'மகுல்தமன' },
+  'mahiyanganaya town': { en: 'Mahiyanganaya Town', si: 'මහියංගණය නගරය', ta: 'மஹியங்கனை நகரம்' },
+  'makandura': { en: 'Makandura', si: 'මාකඳුර', ta: 'மாகந்துர' },
+  'maliduwa': { en: 'Maliduwa', si: 'මාලිදුව', ta: 'மாலிதுவ' },
+  'malimbada north': { en: 'Malimbada North', si: 'මාලිම්බඩ උතුර', ta: 'மாலிம்பட வடக்கு' },
+  'malimbada south': { en: 'Malimbada South', si: 'මාලිම්බඩ දකුණ', ta: 'மாலிம்பட தெற்கு' },
+  'maliyadda': { en: 'Maliyadda', si: 'මලියද්ද', ta: 'மலியத்த' },
+  'manampitiya': { en: 'Manampitiya', si: 'මනම්පිටිය', ta: 'மணம்பிட்டி' },
+  'mapakadawewa': { en: 'Mapakadawewa', si: 'මාපාකඩවැව', ta: 'மாபாகடவெவ' },
+  'mapalana': { en: 'Mapalana', si: 'මාපලාන', ta: 'மாபலான' },
+  'maraka': { en: 'Maraka', si: 'මාරක', ta: 'மாரக்க' },
+  'maramba': { en: 'Maramba', si: 'මාරඹ', ta: 'மாரம்ப' },
+  'mariyawatta': { en: 'Mariyawatta', si: 'මරියවත්ත', ta: 'மரியவத்தை' },
+  'maskeliya': { en: 'Maskeliya', si: 'මස්කෙළිය', ta: 'மஸ்கெலியா' },
+  'mawilmada': { en: 'Mawilmada', si: 'මාවිල්මඩ', ta: 'மாவில்மட' },
+  'mederipitiya': { en: 'Mederipitiya', si: 'මැදේරිපිටිය', ta: 'மெதேரிபிட்டிய' },
+  'meegahakivula': { en: 'Meegahakivula', si: 'මීගහකිවුල', ta: 'மீகஹகிவுல' },
+  'meepitiya': { en: 'Meepitiya', si: 'මීපිටිය', ta: 'மீபிட்டிய' },
+  'midellawala': { en: 'Midellawala', si: 'මිදෙල්ලවල', ta: 'மிதெல்லவல' },
+  'minipe': { en: 'Minipe', si: 'මිනිපේ', ta: 'மினிபே' },
+  'molokgamuwa': { en: 'Molokgamuwa', si: 'මොළොක්ගමුව', ta: 'மொலொக்கமுவ' },
+  'morawaka': { en: 'Morawaka', si: 'මොරවක', ta: 'மொரவக்க' },
+  'morayaya': { en: 'Morayaya', si: 'මොරයාය', ta: 'மொரயாய' },
+  'mulatiyana': { en: 'Mulatiyana', si: 'මුලටියන', ta: 'முலட்டியன' },
+  'mulgampola': { en: 'Mulgampola', si: 'මුල්ගම්පොළ', ta: 'முல்கம்பொல' },
+  'muthiyangana': { en: 'Muthiyangana', si: 'මුතියංගණය', ta: 'முத்தியங்கனை' },
+  'muttur': { en: 'Muttur', si: 'මූතූර්', ta: 'மூதூர்' },
+  'mutugala': { en: 'Mutugala', si: 'මුතුගල', ta: 'முத்துகல' },
+  'nadugala': { en: 'Nadugala', si: 'නාදුගල', ta: 'நாதுகல' },
+  'nadutheevu': { en: 'Nadutheevu', si: 'නඩුතීව්', ta: 'நடுத்தீவு' },
+  'nagadeepa': { en: 'Nagadeepa', si: 'නාගදීප', ta: 'நாகதீப' },
+  'naimbala': { en: 'Naimbala', si: 'නායිම්බල', ta: 'நாயிம்பல' },
+  'narandeniya': { en: 'Narandeniya', si: 'නාරන්දෙණිය', ta: 'நாரந்தெனிய' },
+  'nawalapitiya town': { en: 'Nawalapitiya Town', si: 'නාවලපිටිය නගරය', ta: 'நாவலப்பிட்டி நகரம்' },
+  'neelapola': { en: 'Neelapola', si: 'නීලපොළ', ta: 'நீலபொல' },
+  'neluwa (headwaters)': { en: 'Neluwa (Headwaters)', si: 'නෙළුව (ඉහළ ද්‍රෝණිය)', ta: 'நெலுவ (மேல் நீர்ப்பிடிப்பு)' },
+  'nillamba': { en: 'Nillamba', si: 'නිල්ලඹ', ta: 'நில்லம்ப' },
+  'norton bridge': { en: 'Norton Bridge', si: 'නෝටන් බ්‍රිජ්', ta: 'நோட்டன் பிரிட்ஜ்' },
+  'nugagolla': { en: 'Nugagolla', si: 'නුගගොල්ල', ta: 'நுககொல்ல' },
+  'nupe': { en: 'Nupe', si: 'නූපේ', ta: 'நூபே' },
+  'nuwaragala': { en: 'Nuwaragala', si: 'නුවරගල', ta: 'நுவரகல' },
+  'onegama': { en: 'Onegama', si: 'ඔනේගම', ta: 'ஒனேகம' },
+  'ovitigamuwa': { en: 'Ovitigamuwa', si: 'ඕවිටිගමුව', ta: 'ஓவிட்டிகமுவ' },
+  'padiyathalawa road corridor': { en: 'Padiyathalawa Road Corridor', si: 'පදියතලාව මාර්ග කලාපය', ta: 'பதியத்தலாவ வீதிப் பகுதி' },
+  'pahala athuraliya': { en: 'Pahala Athuraliya', si: 'පහළ අතුරලිය', ta: 'பஹள அத்துரலிய' },
+  'pahala maliduwa': { en: 'Pahala Maliduwa', si: 'පහළ මාලිදුව', ta: 'பஹள மாலிதுவ' },
+  'palathoppur': { en: 'Palathoppur', si: 'පාලතෝප්පූර්', ta: 'பாலத்தோப்பூர்' },
+  'palatuwa': { en: 'Palatuwa', si: 'පාලටුව', ta: 'பாலட்டுவ' },
+  'pallawela': { en: 'Pallawela', si: 'පල්ලවෙල', ta: 'பல்லவெல' },
+  'pallegama': { en: 'Pallegama', si: 'පල්ලේගම', ta: 'பல்லேகம' },
+  'pallewatta': { en: 'Pallewatta', si: 'පල්ලේවත්ත', ta: 'பல்லேவத்தை' },
+  'panadugama': { en: 'Panadugama', si: 'පනාදුගම', ta: 'பனாதுகம' },
+  'panakaduwa': { en: 'Panakaduwa', si: 'පනාකඩුව', ta: 'பனாகடுவ' },
+  'panichchankerny': { en: 'Panichchankerny', si: 'පනිච්චංකර්නි', ta: 'பனிச்சங்கேணி' },
+  'parakrama samudra spill zone': { en: 'Parakrama Samudra Spill Zone', si: 'පරාක්‍රම සමුද්‍රය වාන් කලාපය', ta: 'பராக்கிரம சமுத்திர வான் பகுதி' },
+  'pasgoda': { en: 'Pasgoda', si: 'පස්ගොඩ', ta: 'பஸ்கொட' },
+  'peradeniya': { en: 'Peradeniya', si: 'පේරාදෙණිය', ta: 'பேராதனை' },
+  'perakanatta': { en: 'Perakanatta', si: 'පෙරකනත්ත', ta: 'பெரகனத்த' },
+  'periyathumunai': { en: 'Periyathumunai', si: 'පෙරියතුමුණෙයි', ta: 'பெரியதுமுனை' },
+  'piladuwa': { en: 'Piladuwa', si: 'පිළදුව', ta: 'பிலதுவ' },
+  'piladuwa (ps)': { en: 'Piladuwa (PS)', si: 'පිළදුව (ප්‍රා.ස.)', ta: 'பிலதுவ (பி.ச.)' },
+  'pilimathalawa': { en: 'Pilimathalawa', si: 'පිළිමතලාව', ta: 'பிலிமத்தலாவ' },
+  'pitabeddara': { en: 'Pitabeddara', si: 'පිටබැද්දර', ta: 'பிட்டபெத்தர' },
+  'polgolla': { en: 'Polgolla', si: 'පොල්ගොල්ල', ta: 'பொல்கொல்ல' },
+  'polonnaruwa town': { en: 'Polonnaruwa Town', si: 'පොළොන්නරුව නගරය', ta: 'பொலன்னறுவை நகரம்' },
+  'poramba': { en: 'Poramba', si: 'පෝරඹ', ta: 'போரம்ப' },
+  'pudur': { en: 'Pudur', si: 'පුදූර්', ta: 'புதூர்' },
+  'ransegoda': { en: 'Ransegoda', si: 'රන්සෑගොඩ', ta: 'ரன்சேகொட' },
+  'rideemaliyadda': { en: 'Rideemaliyadda', si: 'රිදීමාලියද්ද', ta: 'ரிதீமாலியத்த' },
+  'rotumba': { en: 'Rotumba', si: 'රොටුඹ', ta: 'ரொட்டும்ப' },
+  'rozella': { en: 'Rozella', si: 'රොසැල්ල', ta: 'ரொசல்ல' },
+  'sapugoda': { en: 'Sapugoda', si: 'සපුගොඩ', ta: 'சபுகொட' },
+  'sevanapitiya': { en: 'Sevanapitiya', si: 'සෙවණපිටිය', ta: 'செவனபிட்டிய' },
+  'sewagama': { en: 'Sewagama', si: 'සේවාගම', ta: 'சேவாகம' },
+  'sinhapitiya': { en: 'Sinhapitiya', si: 'සිංහපිටිය', ta: 'சிங்கபிட்டிய' },
+  'sirimalwatta': { en: 'Sirimalwatta', si: 'සිරිමල්වත්ත', ta: 'சிறிமல்வத்தை' },
+  'siripura': { en: 'Siripura', si: 'සිරිපුර', ta: 'சிறிபுர' },
+  'siyambalagastenna': { en: 'Siyambalagastenna', si: 'සියඹලාගස්තැන්න', ta: 'சியம்பலாகஸ்தென்ன' },
+  'siyambalagoda': { en: 'Siyambalagoda', si: 'සියඹලාගොඩ', ta: 'சியம்பலாகொட' },
+  'somapura': { en: 'Somapura', si: 'සෝමපුර', ta: 'சோமபுர' },
+  'somawathiya': { en: 'Somawathiya', si: 'සෝමාවතිය', ta: 'சோமாவதிய' },
+  'sorabora': { en: 'Sorabora', si: 'සොරබොර', ta: 'சொரபொர' },
+  'soysakelle': { en: 'Soysakelle', si: 'සොයිසාකැලේ', ta: 'சொய்சாகெலே' },
+  'sungavila': { en: 'Sungavila', si: 'සුංගාවිල', ta: 'சுங்காவில' },
+  'tennekumbura': { en: 'Tennekumbura', si: 'තැන්නේකුඹුර', ta: 'தென்னேகும்புர' },
+  'thaldena': { en: 'Thaldena', si: 'තල්දෙන', ta: 'தல்தென' },
+  'thalgahagoda': { en: 'Thalgahagoda', si: 'තල්ගහගොඩ', ta: 'தல்கஹகொட' },
+  'thibbotuwawa': { en: 'Thibbotuwawa', si: 'තිබ්බොටුවාව', ta: 'திப்பொட்டுவாவ' },
+  'thihagoda': { en: 'Thihagoda', si: 'තිහගොඩ', ta: 'திஹகொட' },
+  'thoppur': { en: 'Thoppur', si: 'තෝප්පූර්', ta: 'தோப்பூர்' },
+  'trikonamadu': { en: 'Trikonamadu', si: 'ත්‍රිකෝණමඩු', ta: 'திரிகோணமடு' },
+  'tudawa': { en: 'Tudawa', si: 'තුඩාව', ta: 'துடாவ' },
+  'udatenna': { en: 'Udatenna', si: 'උඩතැන්න', ta: 'உடதென்ன' },
+  'uduwara': { en: 'Uduwara', si: 'උඩුවර', ta: 'உடுவர' },
+  'uguressapitiya': { en: 'Uguressapitiya', si: 'උගුරැස්සපිටිය', ta: 'உகுரெஸ்ஸபிட்டிய' },
+  'ulapane': { en: 'Ulapane', si: 'උලපනේ', ta: 'உலப்பனை' },
+  'ullala': { en: 'Ullala', si: 'උල්ලල', ta: 'உல்லல' },
+  'upparu': { en: 'Upparu', si: 'උප්පාරු', ta: 'உப்பாறு' },
+  'urawa': { en: 'Urawa', si: 'ඌරාව', ta: 'ஊராவ' },
+  'urumutta': { en: 'Urumutta', si: 'උරුමුත්ත', ta: 'உருமுத்த' },
+  'vakarai': { en: 'Vakarai', si: 'වාකරේ', ta: 'வாகரை' },
+  'verugal': { en: 'Verugal', si: 'වේරුගල්', ta: 'வெருகல்' },
+  'viharahena': { en: 'Viharahena', si: 'විහාරහේන', ta: 'விஹாரஹேன' },
+  'wallahagoda': { en: 'Wallahagoda', si: 'වල්ලහගොඩ', ta: 'வல்லஹகொட' },
+  'walpola': { en: 'Walpola', si: 'වල්පොළ', ta: 'வல்பொல' },
+  'waralla': { en: 'Waralla', si: 'වරල්ල', ta: 'வரல்ல' },
+  'watapuluwa': { en: 'Watapuluwa', si: 'වටපුළුව', ta: 'வடபுலுவ' },
+  'watawala': { en: 'Watawala', si: 'වටවල', ta: 'வடவல' },
+  'welegoda': { en: 'Welegoda', si: 'වෙලේගොඩ', ta: 'வெலேகொட' },
+  'weligama (polwatta link)': { en: 'Weligama (Polwatta Link)', si: 'වැලිගම (පොල්වත්ත සම්බන්ධය)', ta: 'வெலிகம (பொல்வத்தை இணைப்பு)' },
+  'weligampola': { en: 'Weligampola', si: 'වැලිගම්පොළ', ta: 'வெலிகம்பொல' },
+  'welikanda': { en: 'Welikanda', si: 'වැලිකන්ද', ta: 'வெலிக்கந்த' },
+  'welipitiya': { en: 'Welipitiya', si: 'වැලිපිටිය', ta: 'வெலிபிட்டிய' },
+  'weragampita': { en: 'Weragampita', si: 'වේරගම්පිට', ta: 'வேரகம்பிட்ட' },
+  'weragampita (ps)': { en: 'Weragampita (PS)', si: 'වේරගම්පිට (ප්‍රා.ස.)', ta: 'வேரகம்பிட்ட (பி.ச.)' },
+  'weraganthota': { en: 'Weraganthota', si: 'වේරගන්තොට', ta: 'வேரகந்தொட்ட' },
+  'weragantota west': { en: 'Weragantota West', si: 'වේරගන්තොට බටහිර', ta: 'வேரகந்தொட்ட மேற்கு' },
+  'wilgamuwa': { en: 'Wilgamuwa', si: 'විල්ගමුව', ta: 'வில்கமுவ' },
+  'wilpita': { en: 'Wilpita', si: 'විල්පිට', ta: 'வில்பிட்ட' },
+  'akurana': { en: 'Akurana', si: 'අකුරණ', ta: 'அக்குறணை' },
+  'alawwa': { en: 'Alawwa', si: 'අලව්ව', ta: 'அலவ்வ' },
+  'ambagamuwa': { en: 'Ambagamuwa', si: 'අඹගමුව', ta: 'அம்பகமுவ' },
+  'ambagamuwa korale': { en: 'Ambagamuwa Korale', si: 'අඹගමුව කෝරළේ', ta: 'அம்பகமுவ கோரளை' },
+  'aranayaka': { en: 'Aranayaka', si: 'අරණායක', ta: 'அரநாயக்க' },
+  'aranayake': { en: 'Aranayake', si: 'අරණායක', ta: 'அரநாயக்க' },
+  'badulla': { en: 'Badulla', si: 'බදුල්ල', ta: 'பதுளை' },
+  'bandarawela': { en: 'Bandarawela', si: 'බණ්ඩාරවෙල', ta: 'பண்டாரவளை' },
+  'bulathkohupitiya': { en: 'Bulathkohupitiya', si: 'බුලත්කොහුපිටිය', ta: 'புலத்கொஹுபிட்டிய' },
+  'dehiowita': { en: 'Dehiowita', si: 'දෙහිඕවිට', ta: 'தெஹியோவிட்ட' },
+  'deraniyagala': { en: 'Deraniyagala', si: 'දැරණියගල', ta: 'தெரணியகலை' },
+  'doluwa': { en: 'Doluwa', si: 'දොළුව', ta: 'தொலுவ' },
+  'ella': { en: 'Ella', si: 'ඇල්ල', ta: 'எல்ல' },
+  'galigamuwa': { en: 'Galigamuwa', si: 'ගලිගමුව', ta: 'கலிகமுவ' },
+  'ganga ihala korale': { en: 'Ganga Ihala Korale', si: 'ගඟ ඉහළ කෝරළේ', ta: 'கங்கா இஹள கோரளை' },
+  'gangawata korale': { en: 'Gangawata Korale', si: 'ගඟවට කෝරළේ', ta: 'கங்கவட கோரளை' },
+  'haldummulla': { en: 'Haldummulla', si: 'හල්දුම්මුල්ල', ta: 'ஹல்துமுல்லை' },
+  'hanguranketha': { en: 'Hanguranketha', si: 'හඟුරන්කෙත', ta: 'ஹங்குரன்கெத்த' },
+  'harispattuwa': { en: 'Harispattuwa', si: 'හාරිස්පත්තුව', ta: 'ஹாரிஸ்பத்துவ' },
+  'hatharaliyadda': { en: 'Hatharaliyadda', si: 'හතරලියද්ද', ta: 'ஹத்தரலியத்த' },
+  'ibbagamuwa': { en: 'Ibbagamuwa', si: 'ඉබ්බාගමුව', ta: 'இப்பாகமுவ' },
+  'kegalle': { en: 'Kegalle', si: 'කෑගල්ල', ta: 'கேகாலை' },
+  'kothmale west': { en: 'Kothmale West', si: 'කොත්මලේ බටහිර', ta: 'கொத்மலை மேற்கு' },
+  'kothmale west divisional secretariat': { en: 'Kothmale West Divisional Secretariat', si: 'කොත්මලේ බටහිර ප්‍රාදේශීය ලේකම් කොට්ඨාසය', ta: 'கொத்மலை மேற்கு பிரதேச செயலகம்' },
+  'kotmale': { en: 'Kotmale', si: 'කොත්මලේ', ta: 'கொத்மலை' },
+  'kotmale east': { en: 'Kotmale East', si: 'කොත්මලේ නැගෙනහිර', ta: 'கொத்மலை கிழக்கு' },
+  'kurunegala': { en: 'Kurunegala', si: 'කුරුණෑගල', ta: 'குருநாகல்' },
+  'laggala pallegama': { en: 'Laggala Pallegama', si: 'ලග්ගල පල්ලේගම', ta: 'லக்கல பல்லேகம' },
+  'laggala-pallegama': { en: 'Laggala-Pallegama', si: 'ලග්ගල-පල්ලේගම', ta: 'லக்கல-பல்லேகம' },
+  'lunugala': { en: 'Lunugala', si: 'ලුණුගල', ta: 'லுணுகலை' },
+  'mallawapitiya': { en: 'Mallawapitiya', si: 'මල්ලවපිටිය', ta: 'மல்லவபிட்டிய' },
+  'maspotha': { en: 'Maspotha', si: 'මස්පොත', ta: 'மஸ்பொத்த' },
+  'mathurata': { en: 'Mathurata', si: 'මතුරට', ta: 'மதுரட்டை' },
+  'mawanella': { en: 'Mawanella', si: 'මාවනැල්ල', ta: 'மாவனல்லை' },
+  'mawathagama': { en: 'Mawathagama', si: 'මාවතගම', ta: 'மாவத்தகம' },
+  'medadumbara': { en: 'Medadumbara', si: 'මැදදුම්බර', ta: 'மெததும்பர' },
+  'meegahakiwula': { en: 'Meegahakiwula', si: 'මීගහකිවුල', ta: 'மீகஹகிவுல' },
+  'narammala': { en: 'Narammala', si: 'නාරම්මල', ta: 'நாரம்மல' },
+  'nildandahinna': { en: 'Nildandahinna', si: 'නිල්දණ්ඩාහින්න', ta: 'நில்தண்டாஹின்ன' },
+  'norwood': { en: 'Norwood', si: 'නෝර්වුඩ්', ta: 'நோர்வூட்' },
+  'nuwara eliya': { en: 'Nuwara Eliya', si: 'නුවරඑළිය', ta: 'நுவரெலியா' },
+  'palindanuwara': { en: 'Palindanuwara', si: 'පාලින්දනුවර', ta: 'பாலிந்தநுவர' },
+  'pannala': { en: 'Pannala', si: 'පන්නල', ta: 'பன்னல' },
+  'panvila': { en: 'Panvila', si: 'පන්විල', ta: 'பன்வில' },
+  'pasbage korale': { en: 'Pasbage Korale', si: 'පස්බාගේ කෝරළේ', ta: 'பஸ்பாகே கோரளை' },
+  'passara': { en: 'Passara', si: 'පස්සර', ta: 'பசறை' },
+  'pathadumbara': { en: 'Pathadumbara', si: 'පාතදුම්බර', ta: 'பாததும்பர' },
+  'polgahawela': { en: 'Polgahawela', si: 'පොල්ගහවෙල', ta: 'பொல்கஹவெல' },
+  'polpithigama': { en: 'Polpithigama', si: 'පොල්පිතිගම', ta: 'பொல்பித்திகம' },
+  'rambukkana': { en: 'Rambukkana', si: 'රඹුක්කන', ta: 'ரம்புக்கனை' },
+  'rattota': { en: 'Rattota', si: 'රත්තොට', ta: 'ரத்தோட்டை' },
+  'rideegama': { en: 'Rideegama', si: 'රිදීගම', ta: 'ரிதீகம' },
+  'ruwanwella': { en: 'Ruwanwella', si: 'රුවන්වැල්ල', ta: 'ருவன்வெல்ல' },
+  'thalawakele': { en: 'Thalawakele', si: 'තලවාකැලේ', ta: 'தலவாக்கலை' },
+  'thumpane': { en: 'Thumpane', si: 'තුම්පනේ', ta: 'தும்பனை' },
+  'udadumbara': { en: 'Udadumbara', si: 'උඩදුම්බර', ta: 'உடதும்பர' },
+  'udapalatha': { en: 'Udapalatha', si: 'උඩපළාත', ta: 'உடபளாத்த' },
+  'ududumbara': { en: 'Ududumbara', si: 'උඩුදුම්බර', ta: 'உடுதும்பர' },
+  'udunuwara': { en: 'Udunuwara', si: 'උඩුනුවර', ta: 'உடுநுவர' },
+  'ukuwela': { en: 'Ukuwela', si: 'උකුවෙල', ta: 'உக்குவெல' },
+  'uva paranagama': { en: 'Uva Paranagama', si: 'ඌව පරණගම', ta: 'ஊவா பரணகம' },
+  'walapane': { en: 'Walapane', si: 'වලපනේ', ta: 'வலப்பனை' },
+  'weerambugedara': { en: 'Weerambugedara', si: 'වීරඹුගෙදර', ta: 'வீரம்புகெதர' },
+  'yatinuwara': { en: 'Yatinuwara', si: 'යටිනුවර', ta: 'யட்டிநுவர' },
+  'yatiyanthota': { en: 'Yatiyanthota', si: 'යටියන්තොට', ta: 'யட்டியாந்தோட்டை' },
+  'yatiyantota': { en: 'Yatiyantota', si: 'යටියන්තොට', ta: 'யட்டியாந்தோட்டை' },
+  'haputale': { en: 'Haputale', si: 'හපුතලේ', ta: 'ஹப்புத்தளை' },
+  'welimada': { en: 'Welimada', si: 'වැලිමඩ', ta: 'வெலிமடை' },
+  'matale': { en: 'Matale', si: 'මාතලේ', ta: 'மாத்தளை' },
+  'yakkalamulla': { en: 'Yakkalamulla', si: 'යක්කලමුල්ල', ta: 'யக்கலமுல்ல' },
+  'nagalagam street': { en: 'Nagalagam Street', si: 'නාගලගම් වීදිය', ta: 'நாகலகம் வீதி' },
 };
 
 export function getLocalizedDistrictName(name: string, locale: string): string {
-  const key = name.trim().toLowerCase();
+  const key = name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+district$/i, '')
+    .replace(/-/g, ' ')
+    .replace(/\s+/g, ' ');
   const entry = DISTRICT_NAMES_I18N[key];
   return entry ? pickLocalizedName(entry, locale) : name;
 }
@@ -442,17 +816,21 @@ export function getLocalizedLocalAuthorityName(name: string, locale: string): st
   const key = trimmed.toLowerCase();
   const entry = LOCAL_AUTHORITY_NAMES_I18N[key];
   if (entry) return pickLocalizedName(entry, locale);
-  if (locale === 'si') {
-    return trimmed
-      .replace(/\bMunicipal Council\b/i, 'මහ නගර සභාව')
-      .replace(/\bUrban Council\b/i, 'නගර සභාව')
-      .replace(/\bPradeshiya Sabha\b/i, 'ප්‍රාදේශීය සභාව');
-  }
-  if (locale === 'ta') {
-    return trimmed
-      .replace(/\bMunicipal Council\b/i, 'மாநகர சபை')
-      .replace(/\bUrban Council\b/i, 'நகர சபை')
-      .replace(/\bPradeshiya Sabha\b/i, 'பிரதேச சபை');
+  if (locale === 'en') return name;
+
+  const suffixes: Array<{ re: RegExp; si: string; ta: string }> = [
+    { re: /\s+(?:Municipal Council|MC)$/i, si: 'මහ නගර සභාව', ta: 'மாநகர சபை' },
+    { re: /\s+(?:Urban Council|UC)$/i, si: 'නගර සභාව', ta: 'நகர சபை' },
+    { re: /\s+(?:Pradeshiya Sabha|PS)$/i, si: 'ප්‍රාදේශීය සභාව', ta: 'பிரதேச சபை' },
+  ];
+  for (const s of suffixes) {
+    if (s.re.test(trimmed)) {
+      const base = trimmed.replace(s.re, '').trim();
+      const baseKey = base.toLowerCase();
+      const baseMatch = GN_ZONE_NAMES_I18N[baseKey] || DISTRICT_NAMES_I18N[baseKey];
+      const localizedBase = baseMatch ? pickLocalizedName(baseMatch, locale) : base;
+      return `${localizedBase} ${locale === 'si' ? s.si : s.ta}`;
+    }
   }
   return name;
 }
@@ -460,8 +838,45 @@ export function getLocalizedLocalAuthorityName(name: string, locale: string): st
 export function getLocalizedGnZoneName(name: string, locale: string): string {
   const trimmed = name.trim();
   const key = trimmed.toLowerCase();
-  const entry = GN_ZONE_NAMES_I18N[key];
+  const entry = GN_ZONE_NAMES_I18N[key] || DISTRICT_NAMES_I18N[key];
   if (entry) return pickLocalizedName(entry, locale);
+
+  const adminSuffixes: Array<{ re: RegExp; si: string; ta: string }> = [
+    { re: /\s+Divisional Secretariat$/i, si: ' ප්‍රාදේශීය ලේකම් කොට්ඨාසය', ta: ' பிரதேச செயலகம்' },
+    { re: /\s+DSD$/i, si: ' ප්‍රා.ලේ. කොට්ඨාසය', ta: ' பி.செ. பிரிவு' },
+    { re: /\s+DS$/i, si: ' ප්‍රා.ලේ.', ta: ' பி.செ.' },
+    { re: /\s*\(PS\)$/i, si: ' (ප්‍රා.ස.)', ta: ' (பி.ச.)' },
+  ];
+  for (const s of adminSuffixes) {
+    if (s.re.test(trimmed)) {
+      const base = trimmed.replace(s.re, '').trim();
+      const baseKey = base.toLowerCase();
+      const baseEntry = GN_ZONE_NAMES_I18N[baseKey] || DISTRICT_NAMES_I18N[baseKey];
+      if (baseEntry && (locale === 'si' || locale === 'ta')) {
+        return `${pickLocalizedName(baseEntry, locale)}${locale === 'si' ? s.si : s.ta}`;
+      }
+    }
+  }
+
+  const dirMatch = trimmed.match(/^(.+?)\s+(North|South|East|West|Central|Town)$/i);
+  if (dirMatch && (locale === 'si' || locale === 'ta')) {
+    const baseKey = dirMatch[1].trim().toLowerCase();
+    const baseEntry = GN_ZONE_NAMES_I18N[baseKey] || DISTRICT_NAMES_I18N[baseKey];
+    if (baseEntry) {
+      const dirKey = dirMatch[2].toLowerCase();
+      const dirMap: Record<string, { si: string; ta: string }> = {
+        north: { si: 'උතුර', ta: 'வடக்கு' },
+        south: { si: 'දකුණ', ta: 'தெற்கு' },
+        east: { si: 'නැගෙනහිර', ta: 'கிழக்கு' },
+        west: { si: 'බටහිර', ta: 'மேற்கு' },
+        central: { si: 'මධ්‍යම', ta: 'மத்திய' },
+        town: { si: 'නගරය', ta: 'நகரம்' },
+      };
+      const suffix = dirMap[dirKey]?.[locale];
+      if (suffix) return `${pickLocalizedName(baseEntry, locale)} ${suffix}`;
+    }
+  }
+
   if (locale === 'si') {
     return trimmed
       .replace(/\bNorth\b/gi, 'උතුර')
@@ -470,6 +885,7 @@ export function getLocalizedGnZoneName(name: string, locale: string): string {
       .replace(/\bWest\b/gi, 'බටහිර')
       .replace(/\bCentral\b/gi, 'මධ්‍යම')
       .replace(/\bTown\b/gi, 'නගරය')
+      .replace(/\bDivisional Secretariat\b/gi, 'ප්‍රාදේශීය ලේකම් කොට්ඨාසය')
       .replace(/\bGN\b/g, 'ග්‍රා.නි.');
   }
   if (locale === 'ta') {
@@ -480,6 +896,7 @@ export function getLocalizedGnZoneName(name: string, locale: string): string {
       .replace(/\bWest\b/gi, 'மேற்கு')
       .replace(/\bCentral\b/gi, 'மத்திய')
       .replace(/\bTown\b/gi, 'நகரம்')
+      .replace(/\bDivisional Secretariat\b/gi, 'பிரதேச செயலகம்')
       .replace(/\bGN\b/g, 'கி.சே.');
   }
   return name;

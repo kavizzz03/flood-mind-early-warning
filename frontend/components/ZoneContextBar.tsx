@@ -72,13 +72,13 @@ export default function ZoneContextBar({
     .join(' · ');
 
   return (
-    <section className="bg-[#F7F8F5] border-b border-[#E2E8F0]">
-      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-2.5 sm:py-3">
+    <section className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 pt-2.5">
+      <div className="bg-white/90 backdrop-blur-xs border border-[#DCE9EE] rounded-2xl shadow-[0_2px_8px_rgba(11,35,64,0.04)] px-3.5 sm:px-4 py-2.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 lg:gap-4">
           {/* Left: Selected River + Active Zone / Station */}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0 flex-1">
             {/* River Switcher Pill */}
-            <label className="inline-flex items-center gap-1.5 bg-white border border-[#CBD5E1] hover:border-[#087985] rounded-full px-3 min-h-[38px] py-1 text-xs font-bold text-[#0B2340] shadow-[0_1px_2px_rgba(11,35,64,0.05)] transition cursor-pointer shrink-0">
+            <label className="inline-flex items-center gap-1.5 bg-[#F4FAFC] border border-[#CBE3EA] hover:border-[#087985] hover:bg-[#EAF6F9] rounded-full px-3 min-h-[36px] py-1 text-xs font-bold text-[#0B2340] transition cursor-pointer shrink-0">
               <i className="fas fa-water text-xs text-[#087985]" aria-hidden="true" />
               <select
                 aria-label={tRiver('selectBasinAria')}
@@ -94,17 +94,17 @@ export default function ZoneContextBar({
               </select>
             </label>
 
-            <span className="text-[#94A3B8] hidden sm:inline shrink-0" aria-hidden="true">/</span>
+            <span className="text-[#CBD5E1] hidden sm:inline shrink-0" aria-hidden="true">/</span>
 
             {/* Active Zone / Station Heading */}
             <div className="flex items-center gap-2 min-w-0">
               {hasZoneSupport && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#087985]/10 text-[10px] font-bold uppercase tracking-wider text-[#087985] shrink-0">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E6F4F7] border border-[#CBE3EA] text-[10px] font-bold uppercase tracking-wider text-[#054E56] shrink-0">
                   <i className="fas fa-location-dot text-[9px]" aria-hidden="true" />
                   <span>{t('myZone')}</span>
                 </span>
               )}
-              <h1 className="text-base sm:text-[17px] font-extrabold tracking-tight text-[#0B2340] truncate min-w-0">
+              <h1 className="text-sm sm:text-[16px] font-extrabold tracking-tight text-[#0B2340] truncate min-w-0">
                 {primaryHeading}
               </h1>
             </div>
@@ -120,7 +120,7 @@ export default function ZoneContextBar({
             )}
 
             {localizedStation && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#E2E8F0] text-[#087985] text-[11px] font-semibold truncate max-w-[240px] shrink-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] text-[#087985] text-[11px] font-semibold truncate max-w-full sm:max-w-[240px] shrink-0">
                 <i className="fas fa-tower-broadcast text-[10px] shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   {assignedStationId
@@ -132,14 +132,18 @@ export default function ZoneContextBar({
           </div>
 
           {/* Right: Live status + Change Zone button */}
-          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 sm:gap-3 shrink-0">
-            <div className="flex items-center gap-2 text-xs text-[#475569] whitespace-nowrap shrink-0" role="status" aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 shrink-0">
+            <div
+              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] font-medium text-[#475569] whitespace-nowrap shrink-0"
+              role="status"
+              aria-live="polite"
+            >
               <span
                 className={`w-2 h-2 rounded-full inline-block shrink-0 ${refreshFailed
-                    ? 'bg-amber-500'
-                    : isRefreshing
-                      ? 'bg-[#18B6D2] animate-ping'
-                      : 'bg-emerald-600 animate-pulse'
+                  ? 'bg-amber-500'
+                  : isRefreshing
+                    ? 'bg-[#18B6D2] animate-ping'
+                    : 'bg-emerald-600 animate-pulse'
                   }`}
                 aria-hidden="true"
               />
@@ -159,9 +163,9 @@ export default function ZoneContextBar({
                 type="button"
                 onClick={() => onToggleZonePicker(!zonePickerOpen)}
                 aria-expanded={zonePickerOpen}
-                className={`inline-flex items-center gap-1.5 px-3.5 min-h-[38px] py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap shrink-0 ${zonePickerOpen
-                    ? 'bg-white text-[#087985] border-[#087985] shadow-xs hover:bg-[#F0F9FA]'
-                    : 'bg-[#087985] text-white border-[#087985] shadow-xs hover:bg-[#06626C]'
+                className={`inline-flex items-center gap-1.5 px-3.5 min-h-[36px] py-1 rounded-full text-xs font-semibold border transition active:scale-[0.97] cursor-pointer whitespace-nowrap shrink-0 ${zonePickerOpen
+                  ? 'bg-white text-[#087985] border-[#087985] shadow-xs hover:bg-[#F0F9FA]'
+                  : 'bg-[#087985] text-white border-[#087985] shadow-xs hover:bg-[#054E56]'
                   }`}
               >
                 <i className={`fas ${zonePickerOpen ? 'fa-check' : 'fa-sliders'} text-[11px]`} aria-hidden="true" />
@@ -173,8 +177,8 @@ export default function ZoneContextBar({
 
         {/* Collapsible Zone Selector Drawer */}
         {hasZoneSupport && onZoneChange && zonePickerOpen && (
-          <div className="mt-3 pt-3 border-t border-[#E2E8F0]">
-            <div className="bg-white border border-[#CBD5E1] rounded-2xl p-4 shadow-sm space-y-3">
+          <div className="fm-dropdown-in mt-3 pt-3 border-t border-[#E2E8F0]">
+            <div className="bg-[#F8FAFC] border border-[#DCE9EE] rounded-xl p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-start gap-2.5">
                   <span className="w-8 h-8 rounded-xl bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] flex items-center justify-center shrink-0 mt-0.5">

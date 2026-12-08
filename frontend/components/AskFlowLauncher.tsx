@@ -1,8 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from '@/i18n/navigation';
 import { useLanguage, type Lang } from '@/components/LanguageContext';
 import { formatTimeHHMM } from '@/i18n/format';
+import { FloodMindMark } from '@/components/FloodMindLogo';
+import FlowStructuredCard, { type FlowCardData } from '@/components/FlowStructuredCard';
+import { OFFICIAL_CONTACT_EMAIL } from '@/lib/contact';
 
 interface AskFlowLauncherProps {
   riverKey?: string;
@@ -16,6 +20,16 @@ interface Message {
   role: 'assistant' | 'user';
   text: string;
   sentAt?: number;
+  cards?: FlowCardData[];
+}
+
+interface QuickActionCard {
+  id: string;
+  icon: string;
+  title: string;
+  subtitle: string;
+  query: string;
+  attachEmergency?: boolean;
 }
 
 function nowMs(): number {
@@ -63,231 +77,598 @@ function playFlowPopChime(): boolean {
   }
 }
 
-const LANG_OPTIONS: { code: Lang; label: string }[] = [
-  { code: 'en', label: 'English' },
-  { code: 'si', label: 'සිංහල' },
-  { code: 'ta', label: 'தமிழ்' },
+const LANG_OPTIONS: { code: Lang; label: string; ariaLabel: string }[] = [
+  { code: 'en', label: 'EN', ariaLabel: 'English' },
+  { code: 'si', label: 'සිං', ariaLabel: 'සිංහල' },
+  { code: 'ta', label: 'தமிழ்', ariaLabel: 'தமிழ்' },
 ];
 
 const UI_COPY: Record<
   Lang,
   {
     subtitle: string;
-    welcomeLine1: string;
-    welcomeLine2: string;
-    welcomeLine3: string;
+    welcomeBody: string;
+    welcomePrompt: string;
     placeholder: string;
-    online: string;
-    staySafe: string;
-    poweredBy: string;
+    assistantReady: string;
     tooltip: string;
     clearChat: string;
+    minimizeChat: string;
+    expandChat: string;
+    closeChat: string;
+    sendMessage: string;
+    editAction: string;
+    copyAction: string;
+    copiedAction: string;
+    resendAction: string;
+    saveAndSend: string;
+    cancelEdit: string;
     teaserTitle: string;
     teaserBody: string;
-    quickPrompts: (river: string) => string[];
+    riverActions: (river: string) => QuickActionCard[];
+    landslideActions: () => QuickActionCard[];
   }
 > = {
   en: {
-    subtitle: 'Your Flood Monitoring Assistant',
-    welcomeLine1: 'Hello! 👋',
-    welcomeLine2: 'Welcome to FloodMind Sri Lanka.',
-    welcomeLine3: "I'm here to help you with flood monitoring. How can I assist you today?",
-    placeholder: 'Type your message...',
-    online: 'Online',
-    staySafe: 'Stay Safe. Sri Lanka.',
-    poweredBy: 'Powered by FloodMind',
-    tooltip: 'Chat with Flow',
-    clearChat: 'New chat',
-    teaserTitle: "Hi! I'm Flow",
-    teaserBody: 'Ask me about live river levels or flood alerts.',
-    quickPrompts: (river) => [
-      `Current ${river} water level?`,
-      '4-day flood forecast',
-      'Explain flood thresholds',
-      'Emergency contacts (117)',
+    subtitle: 'FloodMind Assistant',
+    welcomeBody: 'Hi! I can help you monitor river conditions, check flood forecasts and understand local warnings.',
+    welcomePrompt: 'What would you like to know?',
+    placeholder: 'Ask about river levels, forecasts, or warnings…',
+    assistantReady: 'Assistant ready',
+    tooltip: 'Open Flow Assistant',
+    clearChat: 'New conversation',
+    minimizeChat: 'Minimize Flow',
+    expandChat: 'Restore Flow',
+    closeChat: 'Close Flow',
+    sendMessage: 'Send message',
+    editAction: 'Edit',
+    copyAction: 'Copy',
+    copiedAction: 'Copied',
+    resendAction: 'Resend',
+    saveAndSend: 'Save & resend',
+    cancelEdit: 'Cancel',
+    teaserTitle: 'Flow · FloodMind Assistant',
+    teaserBody: 'Check river levels, forecasts, or warnings.',
+    riverActions: (river) => [
+      {
+        id: 'river-levels',
+        icon: 'fa-water',
+        title: 'River Levels',
+        subtitle: 'Check the latest readings',
+        query: `What is the latest water level for ${river}?`,
+      },
+      {
+        id: 'flood-forecast',
+        icon: 'fa-cloud-rain',
+        title: 'Flood Forecast',
+        subtitle: 'View upcoming conditions',
+        query: `Show the 4-day flood forecast for ${river}.`,
+      },
+      {
+        id: 'safety-thresholds',
+        icon: 'fa-sliders',
+        title: 'Safety Thresholds',
+        subtitle: 'Understand warning levels',
+        query: `Explain the Minor, Major, and Critical flood thresholds for ${river}.`,
+      },
+      {
+        id: 'emergency-help',
+        icon: 'fa-phone-volume',
+        title: 'Emergency Help',
+        subtitle: 'Access emergency contacts',
+        query: 'Give me Sri Lanka flood emergency contact numbers and immediate safety steps.',
+        attachEmergency: true,
+      },
+    ],
+    landslideActions: () => [
+      {
+        id: 'landslide-warnings',
+        icon: 'fa-mountain',
+        title: 'Landslide Warnings',
+        subtitle: 'Active DMC / NBRO bulletins',
+        query: 'Are there any active DMC or NBRO landslide warnings in Sri Lanka right now?',
+      },
+      {
+        id: 'affected-areas',
+        icon: 'fa-map-location-dot',
+        title: 'Affected Areas',
+        subtitle: 'Districts under watch or alert',
+        query: 'Which districts currently have landslide warnings or special attention advisories?',
+      },
+      {
+        id: 'rainfall-conditions',
+        icon: 'fa-cloud-showers-heavy',
+        title: 'Rainfall Conditions',
+        subtitle: 'View upcoming rain outlook',
+        query: 'What is the upcoming 4-day rainfall outlook?',
+      },
+      {
+        id: 'safety-guidance',
+        icon: 'fa-shield-halved',
+        title: 'Safety Guidance',
+        subtitle: 'Slope & evacuation steps',
+        query: 'What should I do during a Level 2 or Level 3 landslide warning, and what are the emergency numbers?',
+        attachEmergency: true,
+      },
     ],
   },
   si: {
-    subtitle: 'ඔබේ ගංවතුර නිරීක්ෂණ සහායක',
-    welcomeLine1: 'ආයුබෝවන්! 👋',
-    welcomeLine2: 'FloodMind ශ්‍රී ලංකා වෙත සාදරයෙන් පිළිගනිමු.',
-    welcomeLine3: 'ගංවතුර නිරීක්ෂණ තොරතුරු සඳහා මම ඔබට උදව් කිරීමට සූදානම්. අද මට ඔබට කෙසේ උදව් කළ හැකිද?',
-    placeholder: 'ඔබේ පණිවිඩය ලියන්න...',
-    online: 'සජීවී',
-    staySafe: 'පරිස්සමින් ඉන්න. ශ්‍රී ලංකා.',
-    poweredBy: 'Powered by FloodMind',
-    tooltip: 'Flow සමඟ කතා කරන්න',
+    subtitle: 'FloodMind සහායක',
+    welcomeBody: 'හායි! මම Flow. ගංගා ජල මට්ටම්, ගංවතුර අනාවැකි සහ නායයෑම් ගැන ඕනෑම දෙයක් මගෙන් අහන්න පුළුවන්.',
+    welcomePrompt: 'මොනවද දැනගන්න ඕනේ?',
+    placeholder: 'ජල මට්ටම්, අනාවැකි හෝ ඕනෑම දෙයක් අහන්න…',
+    assistantReady: 'සහායක සූදානම්',
+    tooltip: 'Flow සහායක විවෘත කරන්න',
     clearChat: 'නව සංවාදයක්',
-    teaserTitle: 'ආයුබෝවන්! මම Flow',
-    teaserBody: 'සජීවී ජල මට්ටම් සහ අනාවැකි ගැන මගෙන් අහන්න.',
-    quickPrompts: (river) => [
-      `${river} දැනට ජල මට්ටම කීයද?`,
-      'දින 4ක ගංවතුර අනාවැකිය',
-      'ගංවතුර සීමා පැහැදිලි කරන්න',
-      'හදිසි දුරකථන (117)',
+    minimizeChat: 'Flow හකුළන්න',
+    expandChat: 'Flow විවෘත කරන්න',
+    closeChat: 'Flow වසන්න',
+    sendMessage: 'පණිවිඩය යවන්න',
+    editAction: 'සංස්කරණය',
+    copyAction: 'පිටපත්',
+    copiedAction: 'පිටපත් විය',
+    resendAction: 'නැවත යවන්න',
+    saveAndSend: 'සුරකින්න සහ යවන්න',
+    cancelEdit: 'අවලංගු',
+    teaserTitle: 'Flow · FloodMind සහායක',
+    teaserBody: 'ජල මට්ටම්, අනාවැකි හෝ අනතුරු ඇඟවීම් පරීක්ෂා කරන්න.',
+    riverActions: (river) => [
+      {
+        id: 'river-levels',
+        icon: 'fa-water',
+        title: 'ගංගා ජල මට්ටම්',
+        subtitle: 'නවතම මිනුම් පරීක්ෂා කරන්න',
+        query: `${river} නවතම ජල මට්ටම කීයද?`,
+      },
+      {
+        id: 'flood-forecast',
+        icon: 'fa-cloud-rain',
+        title: 'ගංවතුර අනාවැකිය',
+        subtitle: 'ඉදිරි තත්ත්වයන් බලන්න',
+        query: `${river} සඳහා දින 4ක ගංවතුර අනාවැකිය පෙන්වන්න.`,
+      },
+      {
+        id: 'safety-thresholds',
+        icon: 'fa-sliders',
+        title: 'ආරක්ෂණ සීමා',
+        subtitle: 'අනතුරු මට්ටම් තේරුම් ගන්න',
+        query: `${river} සුළු, මහා සහ අවදානම් ගංවතුර සීමා පැහැදිලි කරන්න.`,
+      },
+      {
+        id: 'emergency-help',
+        icon: 'fa-phone-volume',
+        title: 'හදිසි සහාය',
+        subtitle: 'හදිසි දුරකථන අංක ලබාගන්න',
+        query: 'ශ්‍රී ලංකා ගංවතුර හදිසි දුරකථන අංක සහ ක්ෂණික ආරක්ෂණ පියවර දෙන්න.',
+        attachEmergency: true,
+      },
+    ],
+    landslideActions: () => [
+      {
+        id: 'landslide-warnings',
+        icon: 'fa-mountain',
+        title: 'නායයෑම් අනතුරු ඇඟවීම්',
+        subtitle: 'සක්‍රීය DMC / NBRO නිවේදන',
+        query: 'ශ්‍රී ලංකාවේ දැනට සක්‍රීය DMC හෝ NBRO නායයෑම් අනතුරු ඇඟවීම් තිබේද?',
+      },
+      {
+        id: 'affected-areas',
+        icon: 'fa-map-location-dot',
+        title: 'බලපෑමට ලක් වූ ප්‍රදේශ',
+        subtitle: 'අවධානය යොමු කළ දිස්ත්‍රික්ක',
+        query: 'දැනට නායයෑම් අනතුරු ඇඟවීම් ඇති දිස්ත්‍රික්ක මොනවාද?',
+      },
+      {
+        id: 'rainfall-conditions',
+        icon: 'fa-cloud-showers-heavy',
+        title: 'වර්ෂාපතන තත්ත්වය',
+        subtitle: 'ඉදිරි වර්ෂා අනාවැකිය බලන්න',
+        query: 'ඉදිරි දින 4ක වර්ෂාපතන අනාවැකිය කෙසේද?',
+      },
+      {
+        id: 'safety-guidance',
+        icon: 'fa-shield-halved',
+        title: 'ආරක්ෂණ උපදෙස්',
+        subtitle: 'බෑවුම් සහ ඉවත්වීමේ පියවර',
+        query: 'මට්ටම 2 හෝ 3 නායයෑම් අනතුරු ඇඟවීමකදී කළ යුතු දේ සහ හදිසි අංක මොනවාද?',
+        attachEmergency: true,
+      },
     ],
   },
   ta: {
-    subtitle: 'உங்கள் வெள்ள கண்காணிப்பு உதவியாளர்',
-    welcomeLine1: 'வணக்கம்! 👋',
-    welcomeLine2: 'FloodMind இலங்கைக்கு வரவேற்கிறோம்.',
-    welcomeLine3: 'வெள்ள கண்காணிப்பு தகவல்களுக்கு நான் உங்களுக்கு உதவ தயாராக உள்ளேன். இன்று நான் உங்களுக்கு எவ்வாறு உதவலாம்?',
-    placeholder: 'உங்கள் செய்தியை எழுதுங்கள்...',
-    online: 'இணைப்பில்',
-    staySafe: 'பாதுகாப்பாக இருங்கள். இலங்கை.',
-    poweredBy: 'Powered by FloodMind',
-    tooltip: 'Flow உடன் உரையாடுங்கள்',
+    subtitle: 'FloodMind உதவியாளர்',
+    welcomeBody: 'வணக்கம்! நான் Flow. ஆற்று நீர் மட்டங்கள், வெள்ள முன்னறிவிப்புகள் மற்றும் நிலச்சரிவு எச்சரிக்கைகள் குறித்து எதையும் என்னிடம் கேட்கலாம்.',
+    welcomePrompt: 'என்ன தெரிந்துகொள்ள வேண்டும்?',
+    placeholder: 'நீர் மட்டம், முன்னறிவிப்பு அல்லது எதையும் கேளுங்கள்…',
+    assistantReady: 'உதவியாளர் தயார்',
+    tooltip: 'Flow உதவியாளரைத் திற',
     clearChat: 'புதிய உரையாடல்',
-    teaserTitle: 'வணக்கம்! நான் Flow',
-    teaserBody: 'நேரலை நீர் மட்டம் மற்றும் எச்சரிக்கைகளைக் கேளுங்கள்.',
-    quickPrompts: (river) => [
-      `${river} தற்போதைய நீர் மட்டம் என்ன?`,
-      '4 நாள் வெள்ள முன்னறிவிப்பு',
-      'வெள்ள வரம்புகளை விளக்குக',
-      'அவசர எண்கள் (117)',
+    minimizeChat: 'Flow ஐ சுருக்கு',
+    expandChat: 'Flow ஐ விரி',
+    closeChat: 'Flow ஐ மூடு',
+    sendMessage: 'செய்தி அனுப்பு',
+    editAction: 'திருத்து',
+    copyAction: 'நகலெடு',
+    copiedAction: 'நகலெடுக்கப்பட்டது',
+    resendAction: 'மீண்டும் அனுப்பு',
+    saveAndSend: 'சேமித்து அனுப்பு',
+    cancelEdit: 'ரத்து செய்',
+    teaserTitle: 'Flow · FloodMind உதவியாளர்',
+    teaserBody: 'நீர் மட்டம், முன்னறிவிப்பு அல்லது எச்சரிக்கைகளைப் பார்க்கவும்.',
+    riverActions: (river) => [
+      {
+        id: 'river-levels',
+        icon: 'fa-water',
+        title: 'ஆற்று நீர் மட்டம்',
+        subtitle: 'சமீபத்திய அளவீடுகளைப் பார்க்கவும்',
+        query: `${river} சமீபத்திய நீர் மட்டம் என்ன?`,
+      },
+      {
+        id: 'flood-forecast',
+        icon: 'fa-cloud-rain',
+        title: 'வெள்ள முன்னறிவிப்பு',
+        subtitle: 'வரவிருக்கும் நிலைமைகளைப் பார்க்கவும்',
+        query: `${river} 4-நாள் வெள்ள முன்னறிவிப்பைக் காட்டுக.`,
+      },
+      {
+        id: 'safety-thresholds',
+        icon: 'fa-sliders',
+        title: 'பாதுகாப்பு வரம்புகள்',
+        subtitle: 'எச்சரிக்கை நிலைகளைப் புரிந்துகொள்ளுங்கள்',
+        query: `${river} சிறு, பெரு மற்றும் அபாய வெள்ள வரம்புகளை விளக்குக.`,
+      },
+      {
+        id: 'emergency-help',
+        icon: 'fa-phone-volume',
+        title: 'அவசர உதவி',
+        subtitle: 'அவசர தொடர்பு எண்கள்',
+        query: 'இலங்கை வெள்ள அவசர தொலைபேசி எண்கள் மற்றும் உடனடி பாதுகாப்பு நடவடிக்கைகளைத் தாருங்கள்.',
+        attachEmergency: true,
+      },
+    ],
+    landslideActions: () => [
+      {
+        id: 'landslide-warnings',
+        icon: 'fa-mountain',
+        title: 'நிலச்சரிவு எச்சரிக்கைகள்',
+        subtitle: 'செயலில் உள்ள DMC / NBRO அறிவிப்புகள்',
+        query: 'இலங்கையில் தற்போது செயலில் உள்ள DMC அல்லது NBRO நிலச்சரிவு எச்சரிக்கைகள் உள்ளனவா?',
+      },
+      {
+        id: 'affected-areas',
+        icon: 'fa-map-location-dot',
+        title: 'பாதிக்கப்பட்ட பகுதிகள்',
+        subtitle: 'கவனத்தில் உள்ள மாவட்டங்கள்',
+        query: 'தற்போது நிலச்சரிவு எச்சரிக்கை உள்ள மாவட்டங்கள் எவை?',
+      },
+      {
+        id: 'rainfall-conditions',
+        icon: 'fa-cloud-showers-heavy',
+        title: 'மழைவீழ்ச்சி நிலை',
+        subtitle: 'வரவிருக்கும் மழை முன்னறிவிப்பு',
+        query: 'வரவிருக்கும் 4-நாள் மழைவீழ்ச்சி முன்னறிவிப்பு என்ன?',
+      },
+      {
+        id: 'safety-guidance',
+        icon: 'fa-shield-halved',
+        title: 'பாதுகாப்பு வழிகாட்டி',
+        subtitle: 'சரிவு & வெளியேற்ற நடவடிக்கைகள்',
+        query: 'நிலை 2 அல்லது 3 நிலச்சரிவு எச்சரிக்கையின் போது என்ன செய்ய வேண்டும் மற்றும் அவசர எண்கள் எவை?',
+        attachEmergency: true,
+      },
     ],
   },
 };
 
-function WaterDropletMascot({
-  size = 34,
-  withCircle = true,
-  className = '',
-}: {
-  size?: number;
-  withCircle?: boolean;
-  className?: string;
-}) {
-  return (
-    <svg
-      viewBox="0 0 48 48"
-      width={size}
-      height={size}
-      fill="none"
-      aria-hidden="true"
-      className={`shrink-0 ${className}`}
-    >
-      <defs>
-        <radialGradient id="fmDropGrad" cx="38%" cy="32%" r="68%">
-          <stop offset="0%" stopColor="#9AF1FF" />
-          <stop offset="55%" stopColor="#35C6DF" />
-          <stop offset="100%" stopColor="#07879A" />
-        </radialGradient>
-      </defs>
-
-      {withCircle && (
-        <circle cx="24" cy="24" r="22.5" fill="#EAF5F8" stroke="#D5EBF0" strokeWidth="1.2" />
-      )}
-
-      <path
-        d="M24 8.5C24 8.5 13 20.4 13 28.1C13 34.4 17.9 39.2 24 39.2C30.1 39.2 35 34.4 35 28.1C35 20.4 24 8.5 24 8.5Z"
-        fill="url(#fmDropGrad)"
-      />
-
-      <path
-        d="M17.5 23.4C18.5 19.3 21.1 15.1 23 12.6C21.4 16.5 20.5 20.2 20.2 23.6C19.3 24.1 18.2 24 17.5 23.4Z"
-        fill="#FFFFFF"
-        fillOpacity="0.65"
-      />
-
-      <ellipse cx="17.2" cy="30.6" rx="1.8" ry="1.1" fill="#7DE6F5" fillOpacity="0.65" />
-      <ellipse cx="30.8" cy="30.6" rx="1.8" ry="1.1" fill="#7DE6F5" fillOpacity="0.65" />
-
-      <circle cx="19.8" cy="28" r="1.9" fill="#0B2340" />
-      <circle cx="28.2" cy="28" r="1.9" fill="#0B2340" />
-      <circle cx="20.4" cy="27.3" r="0.6" fill="#FFFFFF" />
-      <circle cx="28.8" cy="27.3" r="0.6" fill="#FFFFFF" />
-
-      <path
-        d="M21.4 31.6C22.2 33 23.1 33.6 24 33.6C24.9 33.6 25.8 33 26.6 31.6"
-        stroke="#0B2340"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+interface DeterministicReply {
+  text: string;
+  cards?: FlowCardData[];
+  navigateHref?: string;
 }
 
-function ShieldCheckIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      width="14"
-      height="14"
-      fill="none"
-      aria-hidden="true"
-      className={`shrink-0 ${className}`}
-    >
-      <path
-        d="M10 2L3.5 4.8V9.6C3.5 13.7 6.3 17.4 10 18.4C13.7 17.4 16.5 13.7 16.5 9.6V4.8L10 2Z"
-        fill="#008090"
-      />
-      <path
-        d="M7.2 10.1L9.1 12L13 8.1"
-        stroke="#FFFFFF"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+function isRestrictedQueryClient(q: string): boolean {
+  return [
+    /\b(admin\s*password|admin\s*login|admin\s*credential|admin\s*panel|admin\s*portal|admin\s*secret|admin\s*token|admin\s*api|staff\s*password|root\s*password|db\s*password|database\s*password)\b/,
+    /\b(api[_\s-]?key|gemini[_\s-]?api[_\s-]?key|secret[_\s-]?key|jwt[_\s-]?secret|\.env|environment\s*variable|system\s*prompt|source\s*code|backend\s*code|sql\s*schema)\b/,
+    /\b(how\s+(does|do|is)\s+(the\s+)?admin|inside\s+(the\s+)?admin|bypass\s+admin|hack\s+admin)\b/,
+    /\b(run|execute|trigger|retrain|train|deploy|invoke)\s+(the\s+)?(ml|machine\s*learning|ai|forecast|prediction)\s*(model|pipeline|script|job|scheduler)\b/,
+    /\b(how\s+(is|are|does)\s+(the\s+)?(ml|machine\s*learning)\s*(model|pipeline)\s*(run|executed|trained|built|hosted|configured))\b/,
+  ].some((re) => re.test(q));
+}
+
+function wantsDirectNavigation(q: string): boolean {
+  return /\b(go to|take me to|open|navigate to|switch to|bring me to|show me the .* page)\b|පිටුවට යන්න|විවෘත කරන්න|பக்கத்திற்குச் செல்|திற/i.test(
+    q
   );
 }
 
 function buildDeterministicReply(
   question: string,
+  riverKey: string,
   riverName: string,
   stationName: string | null,
   sectionName: string,
   lang: Lang
-): string {
+): DeterministicReply {
   const q = question.toLowerCase().trim();
   const target = stationName ? `${stationName} (${riverName})` : riverName;
+  const autoNav = wantsDirectNavigation(q);
+  // Strictly respect the currently selected application language
+  const effectiveLang: Lang = lang;
 
-  if (lang === 'si') {
-    if (q.includes('117') || q.includes('1990') || q.includes('හදිසි') || q.includes('වතුර')) {
-      return 'කරුණාකර සන්සුන්ව සිට ආරක්ෂිත උස් බිමකට යන්න.\n\nශ්‍රී ලංකා හදිසි දුරකථන අංක:\n• ආපදා කළමනාකරණ මධ්‍යස්ථානය (DMC): 117\n• සුවසැරිය ගිලන් රථ: 1990\n• පොලිසිය: 119\n• ගිනි නිවීමේ සේවාව: 110';
+  // 1. Hard confidentiality guardrail (never leak admin/internal/ML execution details)
+  if (isRestrictedQueryClient(q)) {
+    if (effectiveLang === 'si') {
+      return {
+        text: 'සමාවෙන්න, පරිපාලක (Admin) තොරතුරු, මුරපද හෝ අභ්‍යන්තර පද්ධති විස්තර මට බෙදාගන්න බැහැ. ඒත් ගංවතුර, කාලගුණ අනාවැකි සහ නායයෑම් ගැන ඕනෑම දෙයක් මගෙන් අහන්න පුළුවන්!',
+      };
     }
-    if (q.includes('සීමා') || q.includes('සුළු') || q.includes('මහා') || q.includes('අවදානම්')) {
-      return `${target} සඳහා ගංවතුර මට්ටම් සීමා:\n• සාමාන්‍ය: ආරක්ෂිත මට්ටම\n• සුළු ගංවතුර: පහත් මාර්ග සහ කෙත්වතු යටවිය හැක\n• මහා ගංවතුර: නිවාස සහ ප්‍රධාන මාර්ග අවදානමේ\n• අවදානම් මට්ටම: වහාම ඉවත් විය යුතු තත්ත්වය`;
+    if (effectiveLang === 'ta') {
+      return {
+        text: 'மன்னிக்கவும், நிர்வாக (Admin) கடவுச்சொற்கள் அல்லது உள் கணினி விவரங்களை என்னால் பகிர முடியாது. ஆனால் வெள்ளம், வானிலை முன்னறிவிப்பு மற்றும் நிலச்சரிவு எச்சரிக்கைகள் குறித்து எதையும் என்னிடம் கேட்கலாம்!',
+      };
     }
-    return `ආයුබෝවන්! මම Flow. ඔබ දැනට ${target} නිරීක්ෂණය කරමින් සිටී. ජල මට්ටම්, දින 4ක අනාවැකි, ගංවතුර සීමා හෝ හදිසි දුරකථන (117 / 1990) පිළිබඳව මගෙන් විමසන්න.`;
+    return {
+      text: "Sorry, I can't share internal system details, admin credentials, or backend ML internals. I'm happy to help with public flood and landslide updates, forecasts, emergency contacts, or navigating FloodMind!",
+    };
   }
 
-  if (lang === 'ta') {
-    if (q.includes('117') || q.includes('1990') || q.includes('அவசர') || q.includes('வெள்ளம்')) {
-      return 'தயவுசெய்து அமைதியாக இருந்து பாதுகாப்பான உயரமான இடத்திற்குச் செல்லவும்.\n\nஇலங்கை அவசர எண்கள்:\n• அனர்த்த முகாமைத்துவ நிலையம் (DMC): 117\n• சுவசரிய அம்புலன்ஸ்: 1990\n• பொலிஸ்: 119\n• தீயணைப்பு சேவை: 110';
+  // 1a. Human support / contact the FloodMind team / report an issue (EN, SI, Singlish, TA, Tanglish)
+  const wantsHumanSupport =
+    /\b(real person|human|talk to (?:a |someone|your team|support)|speak (?:to|with) (?:a |someone|your team|support)|contact|reach (?:you|your team|us|out|support)|support email|email address|e-?mail|report (?:a |an )?(?:bug|issue|problem|error)|customer support|live agent)\b|(\bteam\b.*\b(contact|reach|email|mail|talk|speak|katha|karag|karan|kohom|epdi|eppadi)\b)|සැබෑ පුද්ගල|කෙනෙක් එක්ක කතා|කණ්ඩායම|ඊමේල්|සම්බන්ධ|දෝෂයක්|ගැටලුවක් වාර්තා|நேரடியாக பேச|மனிதர்|குழுவை|மின்னஞ்சல்|தொடர்பு|தொழில்நுட்ப சிக்கல்|பிழை/i.test(
+      q
+    );
+  if (wantsHumanSupport) {
+    const card: FlowCardData = { kind: 'human_support' };
+    if (effectiveLang === 'si') {
+      return {
+        text: `ඔබට අපේ කණ්ඩායමේ කෙනෙක්ගෙන් සෘජුවම උදව් ලබාගන්න පුළුවන්. වැඩිදුර සහය සඳහා ${OFFICIAL_CONTACT_EMAIL} ලිපිනයට ඊමේල් එකක් එවන්න — පහත බොත්තමෙන් කෙලින්ම ඊමේල් එක යවන්නත් පුළුවන්.`,
+        cards: [card],
+      };
     }
-    if (q.includes('வரம்பு') || q.includes('சிறு') || q.includes('பெரு') || q.includes('அபாய')) {
-      return `${target} க்கான வெள்ள மட்ட வரம்புகள்:\n• சாதாரணம்: பாதுகாப்பான நிலை\n• சிறு வெள்ளம்: தாழ்வான சாலைகள் மற்றும் வயல்கள்\n• பெரு வெள்ளம்: வீடுகள் மற்றும் பிரதான சாலைகள் அபாயத்தில்\n• அபாய மட்டம்: உடனடியாக வெளியேற வேண்டும்`;
+    if (effectiveLang === 'ta') {
+      return {
+        text: `எங்கள் குழுவில் உள்ள ஒருவரிடம் நேரடியாக உதவி பெறலாம். மேலதிக உதவிக்கு ${OFFICIAL_CONTACT_EMAIL} என்ற மின்னஞ்சல் முகவரிக்கு மின்னஞ்சல் அனுப்புங்கள் — கீழே உள்ள பொத்தான் மூலமும் நேரடியாக அனுப்பலாம்.`,
+        cards: [card],
+      };
     }
-    return `வணக்கம்! நான் Flow. நீங்கள் தற்போது ${target} ஐ கண்காணித்து வருகிறீர்கள். நீர் மட்டங்கள், 4 நாள் முன்னறிவிப்புகள், வெள்ள வரம்புகள் அல்லது அவசர எண்கள் (117 / 1990) பற்றி என்னிடம் கேட்கலாம்.`;
+    return {
+      text: `If you'd like to speak with someone from our team, we'd be happy to help! You can reach us at ${OFFICIAL_CONTACT_EMAIL} or tap the Email Us button below.`,
+      cards: [card],
+    };
   }
 
-  // Detect Singlish / Tanglish when English locale is active
-  if (/\b(kohomada|ayubowan|wathura|ganga|ganwathura|kiyada)\b/.test(q)) {
-    return `Ayubowan! Mama Flow, oyage FloodMind sahayaka. Danata oya ${target} balanawa. Wathura mattama, dina 4 anawakiyak, ho hadisi durakathana (117 / 1990) gana ahanna!`;
-  }
-  if (/\b(vanakkam|epdi|eppadi|tanni|thanni|vellam|enna)\b/.test(q)) {
-    return `Vanakkam! Naan Flow, ungal FloodMind uthaviyalar. Ippo neenga ${target} paakureenga. Thanni level, 4 naal forecast, allathu avasara number (117 / 1990) pathi kelunga!`;
+  // 1b. Casual small talk, greetings, how-are-you, thanks, and non-emergency help requests
+  // (Checked BEFORE emergency/weather rules so casual phrases like "මට පොඩි උදව්වක් ඕනේ" stay friendly and short)
+  const isWeatherOrHazardQuery =
+    /\b(flood|flooded|flooding|water level|river|rain|rainfall|weather|forecast|prediction|landslide|nbro|dmc|evacuate|evacuation|emergency|117|1990|119|110|threshold|history|analytics|monitor|station)\b|ගංවතුර|වැස්ස|වර්ෂා|ජල මට්ටම|ගඟ|අනාවැකි|නායයෑම|නාය|හදිසි|ඉවත්|வெள்ளம்|மழை|நீர் மட்டம்|ஆறு|முன்னறிவிப்பு|நிலச்சரிவு|அவசர|வெளியேற/i.test(
+      q
+    );
+
+  if (!isWeatherOrHazardQuery) {
+    // "How are you?"
+    if (/^(how are you|how's it going|how r u|how do you do|what's up|sup)\b|කොහොමද|ඔයාට කොහොමද|සැප සනීප|எப்படி இருக்க|நலமா/i.test(q)) {
+      if (effectiveLang === 'si') {
+        return { text: 'මට නම් හොඳයි! ඔයාට කොහොමද? මොනවා හරි උදව්වක් ඕනේද?' };
+      }
+      if (effectiveLang === 'ta') {
+        return { text: 'நான் நன்றாக இருக்கிறேன்! நீங்கள் எப்படி இருக்கீங்க? என்ன உதவி வேண்டும்?' };
+      }
+      return { text: "I'm doing great, thanks for asking! How are you? Let me know if there's anything I can help with." };
+    }
+
+    // Casual greetings ("හායි", "hi", "hello", "வணக்கம்")
+    if (/^(hi|hello|hey|good morning|good afternoon|good evening|yo|hola)\b|^(හායි|හෙලෝ|ආයුබෝවන්|සුභ උදෑසනක්|සුභ සන්ධ්‍යාවක්|සුභ රාත්‍රියක්)|^(வணக்கம்|ஹாய்|ஹலோ)/i.test(q)) {
+      if (effectiveLang === 'si') {
+        return { text: 'හායි! කොහොමද? මොනවා හරි දැනගන්න ඕනේ නම් කියන්න.' };
+      }
+      if (effectiveLang === 'ta') {
+        return { text: 'வணக்கம்! எப்படி இருக்கீங்க? என்ன தெரிந்துகொள்ள வேண்டும்?' };
+      }
+      return { text: "Hi there! I'm Flow. How's it going? Let me know what you'd like to check or ask about." };
+    }
+
+    // Casual "I need a little help" (NOT an emergency!)
+    if (/\b(need help|a little help|can you help|help me)\b|උදව්වක් ඕනේ|උදව්වක් ඕන|උදව් කරන්න|உதவி வேண்டும்|உதவி செய்ய/i.test(q)) {
+      if (effectiveLang === 'si') {
+        return { text: 'අනිවාර්යයෙන්ම! කියන්න, මොනවද උදව් ඕනේ?' };
+      }
+      if (effectiveLang === 'ta') {
+        return { text: 'கண்டிப்பாக! சொல்லுங்கள், என்ன உதவி வேண்டும்?' };
+      }
+      return { text: "Of course! I'm happy to help — what do you need?" };
+    }
+
+    // Thanks
+    if (/^(thanks|thank you|thx|ty|cheers|appreciate it)\b|ස්තූතියි|තැන්ක්ස්|நன்றி/i.test(q)) {
+      if (effectiveLang === 'si') {
+        return { text: 'සුළු දෙයක්! තව මොනවා හරි ඕනේ නම් ඕනෑම වෙලාවක අහන්න.' };
+      }
+      if (effectiveLang === 'ta') {
+        return { text: 'மகிழ்ச்சி! வேறு எதாவது தேவைப்பட்டால் எப்போது வேண்டுமானாலும் கேளுங்கள்.' };
+      }
+      return { text: "You're very welcome! Feel free to ask anytime if you need anything else." };
+    }
+
+    // Short acknowledgements / goodbye
+    if (/^(ok|okay|great|cool|nice|got it|bye|goodbye|see you)\b|^(හරි|ඔකේ|බායි|එල)|^(சரி|ஓகே|பாய்)/i.test(q)) {
+      if (effectiveLang === 'si') {
+        return { text: 'හරි! තව මොනවා හරි ඕනේ නම් කතා කරන්න. පරිස්සමින් ඉන්න!' };
+      }
+      if (effectiveLang === 'ta') {
+        return { text: 'சரி! வேறு எதாவது தேவைப்பட்டால் கேளுங்கள். பாதுகாப்பாக இருங்கள்!' };
+      }
+      return { text: 'Sounds good! Reach out anytime if you need anything. Take care!' };
+    }
   }
 
-  if (/^(hi|hello|hey|good morning|good afternoon|good evening|yo|hola)\b/.test(q)) {
-    return `Hello! I'm Flow, your FloodMind assistant. You're currently viewing ${sectionName} for ${target}. Ask me about live water levels, 4-day forecasts, flood thresholds, or Sri Lanka emergency contacts (117 / 1990).`;
+  // 2. Landslides updates & navigation
+  if (/\b(landslide|landslides|nbro|slope|earthslip|mudslide)\b|නායයෑම|නාය|நிலச்சரிவு/i.test(q)) {
+    const href = '/landslides';
+    const card: FlowCardData = { kind: 'navigation', page: 'landslides', href };
+    if (effectiveLang === 'si') {
+      return {
+        text: 'ඔව්! FloodMind හරහා ශ්‍රී ලංකාවේ නිල DMC සහ NBRO නායයෑම් පූර්ව අනතුරු ඇඟවීම්, මට්ටම 1–3 අවදානම් නිවේදන සහ දිස්ත්‍රික් සිතියම ලබා දෙයි. ඉහළ මෙනුවේ "නායයෑම්" ටැබය ක්ලික් කර හෝ පහත බොත්තමෙන් කෙලින්ම එම පිටුවට යන්න.',
+        cards: [card],
+        navigateHref: autoNav ? href : undefined,
+      };
+    }
+    if (effectiveLang === 'ta') {
+      return {
+        text: 'ஆம்! FloodMind இலங்கையின் அதிகாரப்பூர்வ DMC மற்றும் NBRO நிலச்சரிவு முன்னெச்சரிக்கை அறிக்கைகள், நிலை 1–3 எச்சரிக்கைகள் மற்றும் மாவட்ட அபாய வரைபடத்தை வழங்குகிறது. மேல் வழிசெலுத்தல் பட்டியில் உள்ள "நிலச்சரிவு" பகுதியைக் கிளிக் செய்யவும் அல்லது கீழே உள்ள இணைப்பைப் பயன்படுத்தவும்.',
+        cards: [card],
+        navigateHref: autoNav ? href : undefined,
+      };
+    }
+    return {
+      text: autoNav
+        ? 'Yes — FloodMind provides official Sri Lanka DMC & NBRO landslide warnings, Level 1–3 advisories, and an interactive district risk map. Opening the Landslides page for you now.'
+        : 'Yes! FloodMind provides official Sri Lanka DMC & NBRO landslide early warning bulletins, Level 1–3 advisories, and an interactive district risk map. You can open it anytime from the "Landslides" tab in the top navigation bar, or use the direct link below.',
+      cards: [card],
+      navigateHref: autoNav ? href : undefined,
+    };
   }
 
-  if (/^(thanks|thank you|thx|cheers|ok|okay|great|cool)\b/.test(q)) {
-    return `You're welcome! Stay safe and let me know anytime you want to check ${riverName} conditions or flood safety guidance.`;
+  // 3. Forecast / Predictions
+  if (/\b(forecast|prediction|predictions|4-day|4 day|rain outlook|rainfall forecast)\b|අනාවැකි|වර්ෂා|முன்னறிவிப்பு|மழை/i.test(q)) {
+    const href = `/predictions?river=${encodeURIComponent(riverKey)}`;
+    const card: FlowCardData = { kind: 'navigation', page: 'predictions', href };
+    if (effectiveLang === 'si') {
+      return {
+        text: `FloodMind හි "අනාවැකි" පිටුවෙන් ${riverName} සඳහා දින 4ක වර්ෂාපතන සහ ජල මට්ටම් අනාවැකි බලාගත හැක. ඉහළ මෙනුවේ "අනාවැකි" තෝරන්න හෝ පහතින් විවෘත කරන්න.`,
+        cards: [card],
+        navigateHref: autoNav ? href : undefined,
+      };
+    }
+    if (effectiveLang === 'ta') {
+      return {
+        text: `FloodMind இல் உள்ள "முன்னறிவிப்பு" பக்கத்தில் ${riverName} க்கான 4-நாள் மழைவீழ்ச்சி மற்றும் நீர் மட்ட முன்னறிவிப்புகளைப் பார்க்கலாம். கீழே உள்ள இணைப்பைப் பயன்படுத்தவும்.`,
+        cards: [card],
+        navigateHref: autoNav ? href : undefined,
+      };
+    }
+    return {
+      text: `You can view the 4-day projected rainfall and river water-level outlook for ${riverName} in the "Forecast" tab in the top navigation bar, or open it directly below.`,
+      cards: [card],
+      navigateHref: autoNav ? href : undefined,
+    };
   }
 
-  if (q.includes('117') || q.includes('1990') || q.includes('emergency') || q.includes('help') || q.includes('evac') || q.includes('under the water') || q.includes('flooded')) {
-    return 'Please stay calm and move to higher ground immediately if you can safely do so.\n\nSri Lanka Emergency Contacts:\n• Disaster Management Centre (DMC): 117\n• Suwasariya Ambulance: 1990\n• Police Emergency: 119\n• Fire & Rescue: 110';
+  // 4. History / Historical records
+  if (/\b(history|historical|past data|past record|archive)\b|ඉතිහාස|ඓතිහාසික|வரலாறு|வரலாற்று/i.test(q)) {
+    const href = `/historical?river=${encodeURIComponent(riverKey)}`;
+    const card: FlowCardData = { kind: 'navigation', page: 'historical', href };
+    return {
+      text:
+        effectiveLang === 'si'
+          ? 'පෙර ජල මට්ටම් සහ වර්ෂාපතන වාර්තා පරීක්ෂා කිරීමට ඉහළ මෙනුවේ "ඉතිහාසය" ටැබය හෝ පහත සබැඳිය භාවිතා කරන්න.'
+          : effectiveLang === 'ta'
+            ? 'கடந்தகால நீர் மட்டம் மற்றும் மழைவீழ்ச்சி பதிவுகளைப் பார்க்க மேல் பட்டியில் உள்ள "வரலாறு" பகுதியை அல்லது கீழே உள்ள இணைப்பைப் பயன்படுத்தவும்.'
+            : 'Past river water-level and rainfall records are available in the "History" tab in the top navigation bar, or you can open it directly below.',
+      cards: [card],
+      navigateHref: autoNav ? href : undefined,
+    };
   }
 
-  if (q.includes('threshold') || q.includes('minor') || q.includes('major') || q.includes('critical')) {
-    return `FloodMind uses Sri Lanka Irrigation Department thresholds for ${target}:\n• Normal: Safe baseline\n• Minor: Low-lying roads & fields may flood\n• Major: Homes & main roads at risk\n• Critical: Immediate evacuation danger`;
+  // 5. Analytics
+  if (/\b(analytics|chart|charts|compare|comparison|statistics|stats)\b|විශ්ලේෂණ|பகுப்பாய்வு/i.test(q)) {
+    const href = `/analytics?river=${encodeURIComponent(riverKey)}`;
+    const card: FlowCardData = { kind: 'navigation', page: 'analytics', href };
+    return {
+      text:
+        effectiveLang === 'si'
+          ? 'ගංගා ද්‍රෝණි විශ්ලේෂණ සහ අවදානම් සාරාංශ සඳහා ඉහළ මෙනුවේ "විශ්ලේෂණය" ටැබය වෙත පිවිසෙන්න.'
+          : effectiveLang === 'ta'
+            ? 'ஆற்றுப் படுகை பகுப்பாய்வு மற்றும் அபாய சுருக்கங்களுக்கு மேல் பட்டியில் உள்ள "பகுப்பாய்வு" பகுதியைத் திறக்கவும்.'
+            : 'Basin-level flood analytics, risk summaries, and multi-station comparisons are in the "Analytics" tab in the top navigation bar, or via the link below.',
+      cards: [card],
+      navigateHref: autoNav ? href : undefined,
+    };
   }
 
-  return `You are viewing ${sectionName} for ${target}. You can ask me about live water levels, 4-day forecasts, flood thresholds (Minor, Major, Critical), or Sri Lanka emergency hotlines (117 / 1990).`;
+  // 6. Live Monitor / Stations
+  if (/\b(live monitor|water monitor|all stations|gauging station|stations|water level)\b|සජීවී|මධ්‍යස්ථාන|ජල මට්ටම|நேரலை|நிலையம்|நீர் மட்டம்/i.test(q)) {
+    const href = `/water-monitor?river=${encodeURIComponent(riverKey)}`;
+    const card: FlowCardData = { kind: 'navigation', page: 'water-monitor', href };
+    return {
+      text:
+        effectiveLang === 'si'
+          ? `${riverName} ඇතුළු ශ්‍රී ලංකාවේ ගංගා මධ්‍යස්ථානවල ජල මට්ටම් සහ සීමා බැලීමට "සජීවී නිරීක්ෂණය" පිටුව විවෘත කරන්න.`
+          : effectiveLang === 'ta'
+            ? `${riverName} உட்பட இலங்கை ஆற்று நிலையங்களின் நீர் மட்டங்கள் மற்றும் வரம்புகளைப் பார்க்க "நேரலை கண்காணிப்பு" பக்கத்தைத் திறக்கவும்.`
+            : `You can inspect gauging station readings, flood thresholds, and recorded timestamps for ${riverName} and other Sri Lankan rivers in the "Live Monitor" tab, or open it below.`,
+      cards: [card],
+      navigateHref: autoNav ? href : undefined,
+    };
+  }
+
+  // 7. Overview / Zone / Notifications
+  if (/\b(change zone|my zone|gn division|overview|dashboard|notification|bell|alert)\b|කලාපය|දැනුම්දීම්|பகுதி|அறிவிப்பு/i.test(q)) {
+    const href = `/dashboard?river=${encodeURIComponent(riverKey)}`;
+    const card: FlowCardData = { kind: 'navigation', page: 'dashboard', href };
+    return {
+      text:
+        effectiveLang === 'si'
+          ? 'ඔබේ ගංගාව හෝ ග්‍රාම නිලධාරී වසම වෙනස් කිරීමට සාරාංශ පිටුවේ ඇති "කලාපය වෙනස් කරන්න" බොත්තම භාවිතා කරන්න. නවතම අනතුරු ඇඟවීම් සඳහා ඉහළ දකුණු කෙළවරේ ඇති සීනු අයිකනය ක්ලික් කරන්න.'
+          : effectiveLang === 'ta'
+            ? 'உங்கள் ஆறு அல்லது பிரதேசத்தை மாற்ற மேலோட்டப் பக்கத்தில் உள்ள "பகுதியை மாற்று" பொத்தானைப் பயன்படுத்தவும். சமீபத்திய எச்சரிக்கைகளுக்கு மேல் வலதுபுறத்தில் உள்ள மணி ஐகானைக் கிளிக் செய்யவும்.'
+            : 'You can switch your river basin or GN zone anytime using the "Change zone" button on the Overview page, and check recent flood or landslide alerts via the Notification bell in the top header.',
+      cards: [card],
+      navigateHref: autoNav ? href : undefined,
+    };
+  }
+
+  // 8. Emergency / Hotlines (all 3 languages — only genuine emergency/evacuation queries)
+  if (/\b(117|1990|119|110|emergency|evac|evacuate|under the water|flooded|hotline|rescue)\b|හදිසි|ඉවත්|ගලවා|அவசர|வெளியேற|மீட்பு/i.test(q)) {
+    if (effectiveLang === 'si') {
+      return {
+        text: 'කරුණාකර සන්සුන්ව සිට ආරක්ෂිත උස් බිමකට යන්න.\n\nශ්‍රී ලංකා හදිසි දුරකථන අංක:\n• ආපදා කළමනාකරණ මධ්‍යස්ථානය (DMC): 117\n• සුවසැරිය ගිලන් රථ: 1990\n• පොලිසිය: 119\n• ගිනි නිවීමේ සේවාව: 110',
+        cards: [{ kind: 'emergency' }],
+      };
+    }
+    if (effectiveLang === 'ta') {
+      return {
+        text: 'தயவுசெய்து அமைதியாக இருந்து பாதுகாப்பான உயரமான இடத்திற்குச் செல்லவும்.\n\nஇலங்கை அவசர எண்கள்:\n• அனர்த்த முகாமைத்துவ நிலையம் (DMC): 117\n• சுவசெரிய அம்புலன்ஸ்: 1990\n• பொலிஸ்: 119\n• தீயணைப்பு சேவை: 110',
+        cards: [{ kind: 'emergency' }],
+      };
+    }
+    return {
+      text: 'Please stay calm and move to higher ground immediately if you can safely do so.\n\nSri Lanka Emergency Contacts:\n• Disaster Management Centre (DMC): 117\n• Suwasariya Ambulance: 1990\n• Police Emergency: 119\n• Fire & Rescue: 110',
+      cards: [{ kind: 'emergency' }],
+    };
+  }
+
+  // 9. Safety Thresholds (all 3 languages)
+  if (/\b(threshold|minor|major|critical)\b|සීමා|සුළු|මහා|අවදානම්|வரம்பு|சிறு|பெரு|அபாய/i.test(q)) {
+    if (effectiveLang === 'si') {
+      return {
+        text: `${target} සඳහා ගංවතුර මට්ටම් සීමා:\n• සාමාන්‍ය: ආරක්ෂිත මට්ටම\n• සුළු ගංවතුර: පහත් මාර්ග සහ කෙත්වතු යටවිය හැක\n• මහා ගංවතුර: නිවාස සහ ප්‍රධාන මාර්ග අවදානමේ\n• අවදානම් මට්ටම: වහාම ඉවත් විය යුතු තත්ත්වය`,
+      };
+    }
+    if (effectiveLang === 'ta') {
+      return {
+        text: `${target} க்கான வெள்ள மட்ட வரம்புகள்:\n• சாதாரணம்: பாதுகாப்பான நிலை\n• சிறு வெள்ளம்: தாழ்வான சாலைகள் மற்றும் வயல்கள்\n• பெரு வெள்ளம்: வீடுகள் மற்றும் பிரதான சாலைகள் அபாயத்தில்\n• அபாய மட்டம்: உடனடியாக வெளியேற வேண்டும்`,
+      };
+    }
+    return {
+      text: `FloodMind uses Sri Lanka Irrigation Department thresholds for ${target}:\n• Normal: Safe baseline\n• Minor: Low-lying roads & fields may flood\n• Major: Homes & main roads at risk\n• Critical: Immediate evacuation danger`,
+    };
+  }
+
+  // 10. Localized default fallback (friendly & approachable)
+  if (effectiveLang === 'si') {
+    return {
+      text: `කියන්න, මට ඔයාට කොහොමද උදව් කරන්න පුළුවන්? ගංගා ජල මට්ටම්, දින 4ක අනාවැකි, ඓතිහාසික දත්ත, විශ්ලේෂණ හෝ DMC/NBRO නායයෑම් අනතුරු ඇඟවීම් ගැන ඕනෑම දෙයක් අහන්න පුළුවන්.`,
+    };
+  }
+  if (effectiveLang === 'ta') {
+    return {
+      text: `சொல்லுங்கள், நான் எப்படி உதவலாம்? ஆற்று நீர் மட்டங்கள், 4-நாள் முன்னறிவிப்புகள், வரலாற்றுத் தரவுகள், பகுப்பாய்வு அல்லது DMC/NBRO நிலச்சரிவு எச்சரிக்கைகள் குறித்து எதையும் கேட்கலாம்.`,
+    };
+  }
+  return {
+    text: `Happy to help! You can ask me about live river levels, 4-day forecasts, historical records, basin analytics, or official DMC/NBRO landslide warnings — or just chat!`,
+  };
 }
 
 export default function AskFlowLauncher({
@@ -297,14 +678,21 @@ export default function AskFlowLauncher({
   sectionName,
 }: AskFlowLauncherProps) {
   const { lang, setLang } = useLanguage();
+  const pathname = usePathname();
+  const router = useRouter();
+  const isLandslidePage = pathname === '/landslides';
   const copy = UI_COPY[lang] ?? UI_COPY.en;
 
   const [open, setOpen] = useState(false);
+  const [minimized, setMinimized] = useState(false);
   const [showTeaser, setShowTeaser] = useState(false);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [sending, setSending] = useState(false);
   const [statusNote, setStatusNote] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [interactionState, setInteractionState] = useState<{
     riverKey: string;
     lang: Lang;
@@ -316,7 +704,15 @@ export default function AskFlowLauncher({
   });
   const msgSeqRef = useRef(0);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const adjustTextareaHeight = (el?: HTMLTextAreaElement | null) => {
+    const target = el ?? inputRef.current;
+    if (!target) return;
+    target.style.height = 'auto';
+    target.style.height = `${Math.min(target.scrollHeight, 96)}px`;
+  };
 
   // Restore open state and messages across locale switches so the chatbot never disappears
   useEffect(() => {
@@ -341,7 +737,12 @@ export default function AskFlowLauncher({
 
   const toggleOpen = (next: boolean) => {
     setOpen(next);
-    if (next) setShowTeaser(false);
+    if (next) {
+      setMinimized(false);
+      setShowTeaser(false);
+    } else {
+      setMinimized(false);
+    }
     try {
       if (next) {
         window.sessionStorage.setItem(CHAT_OPEN_KEY, '1');
@@ -352,6 +753,44 @@ export default function AskFlowLauncher({
     } catch {
       /* ignore */
     }
+  };
+
+  const handleCopyMessage = (id: string, text: string) => {
+    if (!text) return;
+    try {
+      void navigator.clipboard.writeText(text);
+    } catch {
+      /* ignore */
+    }
+    setCopiedId(id);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 1800);
+  };
+
+  const handleStartEdit = (msg: Message) => {
+    if (sending) return;
+    setEditingId(msg.id);
+    setEditingText(msg.text);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+    setEditingText('');
+  };
+
+  const handleSaveEdit = (msgId: string) => {
+    const trimmed = editingText.trim();
+    if (!trimmed || sending) return;
+    setEditingId(null);
+    setEditingText('');
+    void sendQuestion(trimmed, { replaceFromId: msgId });
+  };
+
+  const handleResendMessage = (msg: Message) => {
+    if (sending || !msg.text.trim()) return;
+    setEditingId(null);
+    setEditingText('');
+    void sendQuestion(msg.text, { replaceFromId: msg.id });
   };
 
   // On initial dashboard load, pop up Flow's waving greeting card with a gentle chime once per session
@@ -460,21 +899,45 @@ export default function AskFlowLauncher({
     setLang(nextLang);
   };
 
-  const sendQuestion = async (text: string) => {
+  const sendQuestion = async (
+    text: string,
+    opts?: { attachEmergency?: boolean; replaceFromId?: string }
+  ) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
     const seq = (msgSeqRef.current += 1);
     const userMsg: Message = { id: `u-${seq}`, role: 'user', text: trimmed, sentAt: nowMs() };
     const assistantId = `a-${seq}`;
+    const wantsEmergency =
+      Boolean(opts?.attachEmergency) ||
+      /\b(117|1990|119|110|emergency|evacuate|evacuation|hotline)\b|හදිසි|அவசர/i.test(trimmed);
 
-    setMessages((prev) => [...prev, userMsg]);
+    const prevInteractionForCall = opts?.replaceFromId ? null : activeInteractionId;
+    if (opts?.replaceFromId) {
+      setInteractionState({ riverKey, lang, id: null });
+    }
+
+    setMessages((prev) => {
+      if (opts?.replaceFromId) {
+        const idx = prev.findIndex((m) => m.id === opts.replaceFromId);
+        if (idx !== -1) {
+          return [...prev.slice(0, idx), userMsg];
+        }
+      }
+      return [...prev, userMsg];
+    });
     setInput('');
+    if (inputRef.current) {
+      inputRef.current.style.height = 'auto';
+    }
     setSending(true);
     setStatusNote('');
 
     let streamedText = '';
     let usedFallback = false;
+    let pendingNavigateHref: string | undefined;
+    const receivedCards: FlowCardData[] = [];
     const abortCtrl = new AbortController();
     const timeoutId = window.setTimeout(() => abortCtrl.abort(), 18_000);
 
@@ -490,7 +953,7 @@ export default function AskFlowLauncher({
           stationName,
           sectionName,
           locale: lang,
-          previousInteractionId: activeInteractionId,
+          previousInteractionId: prevInteractionForCall,
         }),
       });
 
@@ -522,13 +985,26 @@ export default function AskFlowLauncher({
 
             try {
               const evt = JSON.parse(dataLine.slice(6)) as {
-                type: 'delta' | 'status' | 'done' | 'fallback';
+                type: 'delta' | 'status' | 'done' | 'fallback' | 'card' | 'navigate';
                 text?: string;
                 interactionId?: string | null;
+                card?: FlowCardData;
+                href?: string;
               };
 
               if (evt.type === 'status' && evt.text) {
                 setStatusNote(evt.text);
+              } else if (evt.type === 'card' && evt.card) {
+                const alreadyHasKind = receivedCards.some((c) => c.kind === evt.card!.kind);
+                if (!alreadyHasKind) {
+                  receivedCards.push(evt.card);
+                  const nextCards = [...receivedCards];
+                  setMessages((prev) =>
+                    prev.map((m) => (m.id === assistantId ? { ...m, cards: nextCards } : m))
+                  );
+                }
+              } else if (evt.type === 'navigate' && evt.href) {
+                pendingNavigateHref = evt.href;
               } else if (evt.type === 'delta' && evt.text) {
                 setStatusNote('');
                 streamedText += evt.text;
@@ -555,55 +1031,106 @@ export default function AskFlowLauncher({
       window.clearTimeout(timeoutId);
     }
 
+    if (wantsEmergency && !receivedCards.some((c) => c.kind === 'emergency')) {
+      receivedCards.push({ kind: 'emergency' });
+    }
+
     if (usedFallback || !streamedText.trim()) {
-      const fallbackReply = buildDeterministicReply(trimmed, riverName, stationName, sectionName, lang);
+      const fallback = buildDeterministicReply(
+        trimmed,
+        riverKey,
+        riverName,
+        stationName,
+        sectionName,
+        lang
+      );
+      if (fallback.cards) {
+        for (const c of fallback.cards) {
+          if (!receivedCards.some((existing) => existing.kind === c.kind)) {
+            receivedCards.push(c);
+          }
+        }
+      }
+      if (fallback.navigateHref) {
+        pendingNavigateHref = fallback.navigateHref;
+      }
+      const finalCards = receivedCards.length > 0 ? [...receivedCards] : undefined;
       setMessages((prev) => {
         const exists = prev.some((m) => m.id === assistantId);
         const ts = nowMs();
         if (exists) {
           return prev.map((m) =>
-            m.id === assistantId ? { ...m, text: fallbackReply, sentAt: ts } : m
+            m.id === assistantId
+              ? { ...m, text: fallback.text, cards: finalCards, sentAt: ts }
+              : m
           );
         }
-        return [...prev, { id: assistantId, role: 'assistant', text: fallbackReply, sentAt: ts }];
+        return [
+          ...prev,
+          { id: assistantId, role: 'assistant', text: fallback.text, cards: finalCards, sentAt: ts },
+        ];
       });
+    } else if (receivedCards.length > 0) {
+      const finalCards = [...receivedCards];
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, cards: finalCards } : m))
+      );
     }
 
     setStatusNote('');
     setSending(false);
+
+    if (pendingNavigateHref) {
+      const targetHref = pendingNavigateHref;
+      window.setTimeout(() => {
+        router.push(targetHref);
+      }, 450);
+    }
   };
 
-  const quickPrompts = copy.quickPrompts(riverName);
+  const quickActions = isLandslidePage
+    ? copy.landslideActions()
+    : copy.riverActions(riverName);
 
+  const localizedCountry =
+    lang === 'si' ? 'ශ්‍රී ලංකාව' : lang === 'ta' ? 'இலங்கை' : 'Sri Lanka';
+  const contextSummary = isLandslidePage
+    ? `${sectionName} · ${localizedCountry}`
+    : `${sectionName} · ${stationName ? `${stationName} · ` : ''}${riverName}`;
+
+  const lastMessage = messages[messages.length - 1];
   const isStreamingReply =
-    messages[messages.length - 1]?.role === 'assistant' &&
-    messages[messages.length - 1]?.text.length > 0;
+    lastMessage?.role === 'assistant' &&
+    (lastMessage.text.length > 0 || (lastMessage.cards?.length ?? 0) > 0);
 
   return (
     <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 sm:bottom-6 sm:right-6 z-[60] flex flex-col items-end">
-      {/* Chat Window */}
-      {open && (
+      {/* Chat Window: Full-screen on mobile, floating 420px panel on desktop */}
+      {open && !minimized && (
         <div
           role="dialog"
-          aria-label="Flow — Flood Monitoring Assistant"
-          className="fm-chat-panel-in mb-3 w-[calc(100vw-1.5rem)] sm:w-[400px] max-w-[420px] h-[min(590px,calc(100dvh-6.5rem))] rounded-[26px] bg-white border border-[#DCE8F0] shadow-[0_20px_56px_rgba(11,35,64,0.2)] overflow-hidden flex flex-col"
+          aria-modal="false"
+          aria-label={`Flow — ${copy.subtitle}`}
+          className="fm-chat-panel-in fixed inset-0 z-[70] h-[100dvh] w-full rounded-none sm:static sm:z-auto sm:mb-3 sm:w-[420px] sm:max-w-[440px] sm:h-[min(600px,calc(100dvh-6rem))] sm:rounded-2xl bg-white sm:border sm:border-[#D6E2EA] sm:shadow-[0_16px_44px_rgba(11,35,64,0.18)] overflow-hidden flex flex-col"
         >
-          {/* 1. Header */}
-          <div className="relative shrink-0 px-4 pt-3.5 pb-4 bg-gradient-to-r from-[#0B2340] via-[#0A3A4E] to-[#087985] text-white">
-            <div className="flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-3 min-w-0">
-                <WaterDropletMascot size={38} className="drop-shadow-xs" />
+          {/* 1. Compact Header with FloodMind branding */}
+          <div className="shrink-0 bg-[#0B2340] text-white pt-[env(safe-area-inset-top)] sm:pt-0">
+            <div className="px-4 py-3 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FloodMindMark size={30} variant="dark" className="shrink-0" />
                 <div className="min-w-0">
-                  <h2 className="text-[15px] font-extrabold tracking-tight leading-tight text-white">
-                    Flow
-                  </h2>
-                  <p className="text-[11px] text-[#C8EEF3] leading-snug truncate">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-[15px] font-bold tracking-tight leading-none text-white">
+                      Flow
+                    </h2>
+                  </div>
+                  <p className="text-[11px] text-[#9AC8D1] leading-tight mt-0.5 truncate">
                     {copy.subtitle}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 {messages.length > 0 && (
                   <button
                     type="button"
@@ -611,68 +1138,81 @@ export default function AskFlowLauncher({
                     disabled={sending}
                     aria-label={copy.clearChat}
                     title={copy.clearChat}
-                    className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white flex items-center justify-center text-xs transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
+                    className="w-8 h-8 rounded-lg text-[#C4DCE4] hover:text-white hover:bg-white/10 disabled:opacity-40 flex items-center justify-center text-xs transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
                   >
                     <i className="fas fa-rotate-right" aria-hidden="true" />
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => toggleOpen(false)}
-                  aria-label="Close chat"
-                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-base transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
+                  onClick={() => setMinimized(true)}
+                  aria-label={copy.minimizeChat}
+                  title={copy.minimizeChat}
+                  className="w-8 h-8 rounded-lg text-[#C4DCE4] hover:text-white hover:bg-white/10 flex items-center justify-center text-xs transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
                 >
-                  ×
+                  <i className="fas fa-minus" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleOpen(false)}
+                  aria-label={copy.closeChat}
+                  title={copy.closeChat}
+                  className="w-8 h-8 rounded-lg text-[#C4DCE4] hover:text-white hover:bg-white/10 flex items-center justify-center text-sm transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
+                >
+                  <i className="fas fa-xmark" aria-hidden="true" />
                 </button>
               </div>
             </div>
 
-            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-[10px] font-medium text-[#E0F5F8] max-w-full">
-              <i className="fas fa-location-dot text-[9px] text-[#7DE2F2] shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                {sectionName} · {stationName ? `${stationName} · ` : ''}{riverName}
-              </span>
-            </div>
-
-            <svg
-              viewBox="0 0 400 14"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-              className="absolute bottom-0 left-0 right-0 w-full h-2.5 pointer-events-none"
-            >
-              <path
-                d="M0 10 Q100 0 200 8 T400 6 L400 14 L0 14 Z"
-                fill="#FFFFFF"
+            {/* Compact secondary context bar */}
+            <div className="px-4 py-1.5 bg-[#0F2D4F] border-t border-white/10 flex items-center gap-1.5 text-[11px] text-[#CBE4EA]">
+              <i
+                className={`fas ${isLandslidePage ? 'fa-mountain' : 'fa-location-dot'} text-[10px] text-[#4CC9D6] shrink-0`}
+                aria-hidden="true"
               />
-            </svg>
+              <span className="truncate font-medium">{contextSummary}</span>
+            </div>
           </div>
 
           {/* 2. Scrollable Messages Area */}
           <div
             ref={listRef}
-            className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3.5 bg-white"
+            className="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3 bg-[#F7F9FB]"
           >
-            {/* Welcoming Assistant Bubble */}
+            {/* Concise Welcome Message */}
             <div className="fm-chat-msg-in flex items-start gap-2.5">
-              <WaterDropletMascot size={34} className="mt-0.5" />
-              <div className="w-fit max-w-[84%] rounded-[20px] rounded-tl-[6px] bg-[#F5F9FC] border border-[#E4EEF5] shadow-[0_2px_8px_rgba(11,35,64,0.04)] px-4 py-3 text-[13px] text-[#0B2340] leading-relaxed break-words [overflow-wrap:anywhere]">
-                <p className="font-bold text-[#0B2340]">{copy.welcomeLine1}</p>
-                <p className="font-bold text-[#0B2340] mt-1">{copy.welcomeLine2}</p>
-                <p className="text-[#334E68] mt-1">{copy.welcomeLine3}</p>
+              <div className="w-7 h-7 rounded-lg bg-[#EAF4F6] border border-[#D4E7EC] flex items-center justify-center shrink-0 mt-0.5">
+                <FloodMindMark size={20} variant="light" />
+              </div>
+              <div className="max-w-[88%] rounded-xl rounded-tl-sm bg-white border border-[#DCE6EC] px-3.5 py-2.5 text-[13px] text-[#0B2340] leading-relaxed break-words [overflow-wrap:anywhere]">
+                <p>{copy.welcomeBody}</p>
+                <p className="mt-1.5 text-[12.5px] font-medium text-[#334E68]">{copy.welcomePrompt}</p>
               </div>
             </div>
 
-            {/* Quick-start suggestions before first user message */}
+            {/* Contextual 2×2 Quick Action Cards before first user message */}
             {messages.length === 0 && (
-              <div className="pl-11 flex flex-wrap gap-1.5">
-                {quickPrompts.map((q) => (
+              <div className="pl-9 grid grid-cols-2 gap-2">
+                {quickActions.map((action) => (
                   <button
-                    key={q}
+                    key={action.id}
                     type="button"
-                    onClick={() => void sendQuestion(q)}
-                    className="px-3 py-1.5 rounded-full bg-[#F5F9FC] border border-[#D4E6EE] hover:border-[#008090] hover:bg-[#EAF6F8] text-[11px] font-semibold text-[#0B2340] transition cursor-pointer"
+                    onClick={() =>
+                      void sendQuestion(action.query, { attachEmergency: action.attachEmergency })
+                    }
+                    className="group fm-card-interactive text-left rounded-xl bg-white border border-[#DCE6EC] hover:border-[#087985] hover:bg-[#F2FAFB] px-2.5 py-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
                   >
-                    {q}
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-6 h-6 rounded-md bg-[#EAF5F6] group-hover:bg-[#D7EEF0] text-[#087985] flex items-center justify-center text-[11px] shrink-0 transition">
+                        <i className={`fas ${action.icon}`} aria-hidden="true" />
+                      </span>
+                      <span className="text-[12px] font-semibold text-[#0B2340] leading-tight line-clamp-1">
+                        {action.title}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10.5px] text-[#5B7083] leading-snug line-clamp-1">
+                      {action.subtitle}
+                    </p>
                   </button>
                 ))}
               </div>
@@ -680,46 +1220,140 @@ export default function AskFlowLauncher({
 
             {/* Conversation Messages */}
             {messages
-              .filter((m) => m.text.length > 0)
+              .filter((m) => m.text.length > 0 || (m.cards && m.cards.length > 0))
               .map((m) => {
                 const timeText = m.sentAt ? formatTimeHHMM(new Date(m.sentAt), lang) : null;
+                const isEditing = editingId === m.id;
+                const isCopied = copiedId === m.id;
                 return m.role === 'user' ? (
-                  <div key={m.id} className="fm-chat-msg-in flex items-end justify-end gap-2">
-                    <div className="flex flex-col items-end max-w-[78%]">
-                      <div className="w-fit px-4 py-2.5 rounded-[20px] rounded-br-[6px] bg-[#008090] text-white text-[13px] leading-relaxed shadow-[0_2px_8px_rgba(0,128,144,0.2)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                        {m.text}
+                  <div key={m.id} className="fm-chat-msg-in flex flex-col items-end">
+                    {isEditing ? (
+                      <div className="w-[88%] rounded-xl bg-white border border-[#087985] p-2.5 shadow-xs space-y-2">
+                        <textarea
+                          rows={2}
+                          value={editingText}
+                          onChange={(e) => setEditingText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              handleSaveEdit(m.id);
+                            } else if (e.key === 'Escape') {
+                              handleCancelEdit();
+                            }
+                          }}
+                          className="w-full resize-none bg-[#F7F9FB] border border-[#DCE6EC] rounded-lg px-2.5 py-1.5 text-[12.5px] text-[#0B2340] focus:outline-none focus:border-[#087985]"
+                          autoFocus
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleCancelEdit}
+                            className="px-2.5 py-1 rounded-md text-[11px] font-medium text-[#5B7083] hover:text-[#0B2340] hover:bg-[#F1F5F9] transition cursor-pointer"
+                          >
+                            {copy.cancelEdit}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!editingText.trim() || sending}
+                            onClick={() => handleSaveEdit(m.id)}
+                            className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#087985] hover:bg-[#054E56] disabled:opacity-40 text-white transition cursor-pointer"
+                          >
+                            {copy.saveAndSend}
+                          </button>
+                        </div>
                       </div>
-                      {timeText && (
-                        <time
-                          dateTime={new Date(m.sentAt!).toISOString()}
-                          className="mt-1 mr-1 text-[10px] font-medium text-[#64748B] tabular-nums"
-                        >
-                          {timeText}
-                        </time>
-                      )}
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className="w-8 h-8 mb-4 rounded-full bg-[#E5EEF5] text-[#4E6E8E] flex items-center justify-center shrink-0"
-                    >
-                      <i className="fas fa-user text-xs" />
-                    </span>
+                    ) : (
+                      <>
+                        <div className="max-w-[82%] px-3.5 py-2 rounded-xl rounded-br-sm bg-[#087985] text-white text-[13px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          {m.text}
+                        </div>
+                        <div className="mt-1 mr-0.5 flex items-center gap-1.5 text-[10.5px] text-[#64748B]">
+                          {timeText && (
+                            <time
+                              dateTime={new Date(m.sentAt!).toISOString()}
+                              className="text-[10px] font-medium tabular-nums mr-0.5"
+                            >
+                              {timeText}
+                            </time>
+                          )}
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => handleStartEdit(m)}
+                            title={copy.editAction}
+                            aria-label={copy.editAction}
+                            className="w-5 h-5 rounded hover:bg-[#EAF5F6] hover:text-[#087985] disabled:opacity-40 inline-flex items-center justify-center transition cursor-pointer"
+                          >
+                            <i className="fas fa-pen text-[10px]" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMessage(m.id, m.text)}
+                            title={isCopied ? copy.copiedAction : copy.copyAction}
+                            aria-label={isCopied ? copy.copiedAction : copy.copyAction}
+                            className="w-5 h-5 rounded hover:bg-[#EAF5F6] hover:text-[#087985] inline-flex items-center justify-center transition cursor-pointer"
+                          >
+                            <i
+                              className={`fas ${isCopied ? 'fa-check text-[#15803D]' : 'fa-copy'} text-[10px]`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sending}
+                            onClick={() => handleResendMessage(m)}
+                            title={copy.resendAction}
+                            aria-label={copy.resendAction}
+                            className="w-5 h-5 rounded hover:bg-[#EAF5F6] hover:text-[#087985] disabled:opacity-40 inline-flex items-center justify-center transition cursor-pointer"
+                          >
+                            <i className="fas fa-rotate-right text-[10px]" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div key={m.id} className="fm-chat-msg-in flex items-start gap-2.5">
-                    <WaterDropletMascot size={34} className="mt-0.5" />
-                    <div className="flex flex-col items-start max-w-[84%]">
-                      <div className="w-fit self-start px-4 py-3 rounded-[20px] rounded-tl-[6px] bg-[#F5F9FC] border border-[#E4EEF5] text-[#0B2340] text-[13px] leading-relaxed shadow-[0_2px_8px_rgba(11,35,64,0.04)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                        {m.text}
-                      </div>
-                      {timeText && (
-                        <time
-                          dateTime={new Date(m.sentAt!).toISOString()}
-                          className="mt-1 ml-1 text-[10px] font-medium text-[#64748B] tabular-nums"
-                        >
-                          {timeText}
-                        </time>
+                    <div className="w-7 h-7 rounded-lg bg-[#EAF4F6] border border-[#D4E7EC] flex items-center justify-center shrink-0 mt-0.5">
+                      <FloodMindMark size={20} variant="light" />
+                    </div>
+                    <div className="flex flex-col items-start gap-2 min-w-0 flex-1 max-w-[88%]">
+                      {m.text.length > 0 && (
+                        <div className="w-fit max-w-full px-3.5 py-2.5 rounded-xl rounded-tl-sm bg-white border border-[#DCE6EC] text-[#0B2340] text-[13px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          {m.text}
+                        </div>
                       )}
+                      {m.cards && m.cards.length > 0 && (
+                        <div className="w-full flex flex-col gap-2">
+                          {m.cards.map((card, idx) => (
+                            <FlowStructuredCard key={`${m.id}-card-${idx}`} card={card} lang={lang} />
+                          ))}
+                        </div>
+                      )}
+                      <div className="ml-0.5 flex items-center gap-1.5 text-[10.5px] text-[#64748B]">
+                        {timeText && (
+                          <time
+                            dateTime={new Date(m.sentAt!).toISOString()}
+                            className="text-[10px] font-medium tabular-nums"
+                          >
+                            {timeText}
+                          </time>
+                        )}
+                        {m.text.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMessage(m.id, m.text)}
+                            title={isCopied ? copy.copiedAction : copy.copyAction}
+                            aria-label={isCopied ? copy.copiedAction : copy.copyAction}
+                            className="w-5 h-5 rounded hover:bg-[#EAF5F6] hover:text-[#087985] inline-flex items-center justify-center transition cursor-pointer"
+                          >
+                            <i
+                              className={`fas ${isCopied ? 'fa-check text-[#15803D]' : 'fa-copy'} text-[10px]`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -728,12 +1362,14 @@ export default function AskFlowLauncher({
             {/* Three-dot Typing / Tool Status Indicator */}
             {sending && (statusNote || !isStreamingReply) && (
               <div className="fm-chat-msg-in flex items-start gap-2.5" role="status" aria-live="polite">
-                <WaterDropletMascot size={34} className="mt-0.5" />
-                <div className="w-fit max-w-[84%] px-4 py-3 rounded-[20px] rounded-tl-[6px] bg-[#F5F9FC] border border-[#E4EEF5] shadow-[0_2px_8px_rgba(11,35,64,0.04)] inline-flex items-center gap-2 text-xs text-[#475569]">
+                <div className="w-7 h-7 rounded-lg bg-[#EAF4F6] border border-[#D4E7EC] flex items-center justify-center shrink-0 mt-0.5">
+                  <FloodMindMark size={20} variant="light" />
+                </div>
+                <div className="w-fit max-w-[85%] px-3.5 py-2.5 rounded-xl rounded-tl-sm bg-white border border-[#DCE6EC] inline-flex items-center gap-2 text-xs text-[#475569]">
                   <span className="inline-flex items-center gap-1" aria-hidden="true">
-                    <span className="fm-typing-dot w-1.5 h-1.5 rounded-full bg-[#008090]" />
-                    <span className="fm-typing-dot w-1.5 h-1.5 rounded-full bg-[#008090]" />
-                    <span className="fm-typing-dot w-1.5 h-1.5 rounded-full bg-[#008090]" />
+                    <span className="fm-typing-dot w-1.5 h-1.5 rounded-full bg-[#087985]" />
+                    <span className="fm-typing-dot w-1.5 h-1.5 rounded-full bg-[#087985]" />
+                    <span className="fm-typing-dot w-1.5 h-1.5 rounded-full bg-[#087985]" />
                   </span>
                   {statusNote && <span className="text-[11px] font-medium">{statusNote}</span>}
                 </div>
@@ -741,103 +1377,96 @@ export default function AskFlowLauncher({
             )}
           </div>
 
-          {/* 3. Default "Stay Safe. Sri Lanka." Divider */}
-          <div className="shrink-0 px-5 pt-1 pb-2 bg-white flex items-center gap-3">
-            <span className="flex-1 h-px bg-[#E5EEF5]" aria-hidden="true" />
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#5A6B7C] whitespace-nowrap">
-              <span>{copy.staySafe}</span>
-              <i className="fas fa-heart text-[#008090] text-[11px]" aria-hidden="true" />
-            </span>
-            <span className="flex-1 h-px bg-[#E5EEF5]" aria-hidden="true" />
-          </div>
-
-          {/* 4. Fixed Chat Input Composer */}
+          {/* 3. Compact Multiline Input Composer */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void sendQuestion(input);
             }}
-            className="shrink-0 px-4 pb-2.5 bg-white"
+            className="shrink-0 px-3 pt-2.5 pb-2 bg-white border-t border-[#E6EEF3]"
           >
-            <div className="flex items-center gap-2 bg-white border border-[#D4E2EC] focus-within:border-[#008090] focus-within:ring-2 focus-within:ring-[#008090]/15 rounded-full pl-4 pr-1.5 py-1.5 shadow-[0_2px_10px_rgba(11,35,64,0.04)] transition">
-              <input
+            <div className="flex items-end gap-2 bg-[#F7F9FB] border border-[#D4E2EC] focus-within:bg-white focus-within:border-[#087985] focus-within:ring-2 focus-within:ring-[#087985]/15 rounded-xl pl-3 pr-1.5 py-1.5 transition">
+              <textarea
                 ref={inputRef}
-                type="text"
+                rows={1}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  adjustTextareaHeight(e.target);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendQuestion(input);
+                  }
+                }}
                 disabled={sending}
                 placeholder={copy.placeholder}
-                className="flex-1 min-w-0 bg-transparent py-1 text-[13px] text-[#0B2340] placeholder:text-[#8A9BB0] focus:outline-none disabled:opacity-60"
+                aria-label={copy.placeholder}
+                className="flex-1 min-w-0 resize-none bg-transparent py-1 text-[13px] leading-snug text-[#0B2340] placeholder:text-[#7E92A4] focus:outline-none disabled:opacity-60 max-h-24 overflow-y-auto"
               />
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
-                aria-label="Send message"
-                className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0EA5B7] to-[#007D8C] hover:brightness-105 disabled:opacity-40 text-white flex items-center justify-center shrink-0 shadow-xs transition active:scale-95 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
+                aria-label={copy.sendMessage}
+                title={copy.sendMessage}
+                className="w-8 h-8 rounded-lg bg-[#087985] hover:bg-[#054E56] disabled:opacity-35 disabled:hover:bg-[#087985] text-white flex items-center justify-center shrink-0 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985] focus-visible:ring-offset-1"
               >
-                <i className="fas fa-paper-plane text-xs" aria-hidden="true" />
+                <i className="fas fa-arrow-up text-xs" aria-hidden="true" />
               </button>
             </div>
           </form>
 
-          {/* 5. Single-Row Minimal Footer */}
-          <div className="shrink-0 px-3.5 py-2.5 bg-[#FAFCFE] border-t border-[#EDF3F8] flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-[10.5px]">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#16A34A] whitespace-nowrap">
-                <span className="w-2 h-2 rounded-full bg-[#22C55E]" aria-hidden="true" />
-                <span>{copy.online}</span>
-              </span>
-
-              <span className="h-3 w-px bg-[#D8E3EC]" aria-hidden="true" />
-
-              <div className="flex items-center gap-1" role="group" aria-label="Chat language">
-                <i className="fas fa-globe text-[#4E6E8E] text-[11px] mr-0.5" aria-hidden="true" />
-                {LANG_OPTIONS.map((opt) => {
-                  const active = lang === opt.code;
-                  return (
-                    <button
-                      key={opt.code}
-                      type="button"
-                      lang={opt.code}
-                      aria-pressed={active}
-                      onClick={() => handleLanguageChange(opt.code)}
-                      className={`px-1 py-0.5 rounded transition cursor-pointer ${
-                        active
-                          ? 'text-[#008090] font-bold'
-                          : 'text-[#4E6E8E] hover:text-[#0B2340] font-medium'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <span className="inline-flex items-center gap-1 font-semibold text-[#334E68] whitespace-nowrap">
-              <ShieldCheckIcon />
-              <span>{copy.poweredBy}</span>
+          {/* 4. Compact Single-Row Utility Footer (assistant readiness vs. sensor data kept distinct) */}
+          <div className="shrink-0 px-3.5 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:pb-2 bg-white border-t border-[#EDF3F7] flex items-center justify-between gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 text-[#475569] font-medium whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#087985]" aria-hidden="true" />
+              <span>{copy.assistantReady}</span>
             </span>
+
+            <div className="flex items-center gap-0.5" role="group" aria-label="Chat language">
+              {LANG_OPTIONS.map((opt) => {
+                const active = lang === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    lang={opt.code}
+                    aria-label={opt.ariaLabel}
+                    aria-pressed={active}
+                    onClick={() => handleLanguageChange(opt.code)}
+                    className={`px-1.5 py-0.5 rounded-md text-[11px] transition cursor-pointer ${
+                      active
+                        ? 'bg-[#EAF5F6] text-[#054E56] font-semibold'
+                        : 'text-[#5B7083] hover:text-[#0B2340] font-medium'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Waving Flow Greeting Popup on Dashboard Load */}
+      {/* Compact Initial Assistant Prompt Card */}
       {!open && showTeaser && (
         <div
           role="status"
-          className="fm-chat-panel-in mb-2.5 max-w-[260px] rounded-2xl rounded-br-[6px] bg-white border border-[#CBE4E8] shadow-[0_12px_32px_rgba(11,35,64,0.16)] p-3 flex items-start gap-2.5"
+          className="fm-chat-panel-in mb-2.5 max-w-[270px] rounded-xl bg-white border border-[#D6E2EA] shadow-[0_8px_24px_rgba(11,35,64,0.12)] p-3 flex items-start gap-2.5"
         >
           <button
             type="button"
             onClick={() => toggleOpen(true)}
             className="flex items-start gap-2.5 text-left min-w-0 flex-1 cursor-pointer group focus:outline-none"
           >
-            <WaterDropletMascot size={36} className="mt-0.5" />
+            <div className="w-8 h-8 rounded-lg bg-[#EAF4F6] border border-[#D4E7EC] flex items-center justify-center shrink-0 mt-0.5">
+              <FloodMindMark size={22} variant="light" />
+            </div>
             <div className="min-w-0">
-              <p className="text-xs font-extrabold text-[#0B2340] flex items-center gap-1">
-                <span>{copy.teaserTitle}</span>
-                <span className="fm-wave-hand text-sm" aria-hidden="true">👋</span>
+              <p className="text-[12px] font-bold text-[#0B2340] leading-tight">
+                {copy.teaserTitle}
               </p>
               <p className="text-[11px] text-[#475569] leading-snug mt-0.5 group-hover:text-[#087985] transition">
                 {copy.teaserBody}
@@ -848,19 +1477,19 @@ export default function AskFlowLauncher({
             type="button"
             onClick={() => setShowTeaser(false)}
             aria-label="Dismiss greeting"
-            className="w-5 h-5 rounded-full text-[#94A3B8] hover:text-[#0B2340] hover:bg-[#F1F5F9] flex items-center justify-center text-xs shrink-0 cursor-pointer"
+            className="w-5 h-5 rounded-md text-[#94A3B8] hover:text-[#0B2340] hover:bg-[#F1F5F9] flex items-center justify-center text-xs shrink-0 cursor-pointer"
           >
-            ×
+            <i className="fas fa-xmark text-[10px]" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* 6. Circular Floating Chat Launcher */}
+      {/* 5. Floating Chat Launcher Button */}
       <div className="relative group flex items-center">
         {!open && (
           <span
             role="tooltip"
-            className="pointer-events-none absolute right-full mr-3 px-3 py-1.5 rounded-full bg-[#0B2340] text-white text-xs font-semibold whitespace-nowrap shadow-md opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-within:opacity-100 group-focus-within:translate-x-0 transition-all duration-150 hidden sm:inline-block"
+            className="pointer-events-none absolute right-full mr-2.5 px-2.5 py-1 rounded-lg bg-[#0B2340] text-white text-[11px] font-semibold whitespace-nowrap shadow-sm opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 group-focus-within:opacity-100 group-focus-within:translate-x-0 transition-all duration-150 hidden sm:inline-block"
           >
             {copy.tooltip}
           </span>
@@ -868,19 +1497,25 @@ export default function AskFlowLauncher({
 
         <button
           type="button"
-          onClick={() => toggleOpen(!open)}
-          aria-expanded={open}
-          aria-label={copy.tooltip}
-          title={copy.tooltip}
-          className={`${!open ? 'fm-chat-launcher-jump' : ''} w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-[#065A64] hover:bg-[#054850] text-white shadow-[0_10px_28px_rgba(6,90,100,0.42)] border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2] focus-visible:ring-offset-2`}
+          onClick={() => {
+            if (open && minimized) {
+              setMinimized(false);
+            } else {
+              toggleOpen(!open);
+            }
+          }}
+          aria-expanded={open && !minimized}
+          aria-label={open && !minimized ? copy.closeChat : open && minimized ? copy.expandChat : copy.tooltip}
+          title={open && !minimized ? copy.closeChat : open && minimized ? copy.expandChat : copy.tooltip}
+          className="w-12 h-12 sm:w-13 sm:h-13 rounded-full bg-[#065A64] hover:bg-[#054850] text-white shadow-[0_8px_22px_rgba(6,90,100,0.34)] border border-white/15 flex items-center justify-center transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2] focus-visible:ring-offset-2"
         >
-          {open ? (
-            <i className="fas fa-xmark text-lg" aria-hidden="true" />
+          {open && !minimized ? (
+            <i className="fas fa-xmark text-base" aria-hidden="true" />
           ) : (
             <svg
               viewBox="0 0 28 28"
-              width="26"
-              height="26"
+              width="24"
+              height="24"
               fill="none"
               aria-hidden="true"
               className="shrink-0"

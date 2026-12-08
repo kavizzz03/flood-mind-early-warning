@@ -231,6 +231,7 @@ export default function StationMapCard({
   const [loadedRiverMapKey, setLoadedRiverMapKey] = useState('');
   const [missingPathRiverKey, setMissingPathRiverKey] = useState('');
   const [mapMode, setMapMode] = useState<'m' | 'k'>('k');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'normal' | 'warning'>('all');
   const [showRiver, setShowRiver] = useState(true);
   const [showBasin, setShowBasin] = useState(true);
   const showBasinRef = useRef(true);
@@ -630,19 +631,27 @@ export default function StationMapCard({
 
     const L = leafletRef.current;
     markersRef.current.forEach(({ marker, station, trend }, id) => {
+      const stStatus = getStationStatus(station);
+      const matchesFilter =
+        statusFilter === 'all' ||
+        (statusFilter === 'normal' ? stStatus === 'normal' : stStatus !== 'normal');
       const isSelected = targetId !== null && id === targetId;
-      const color = STATUS_COLORS[getStationStatus(station)];
+      const color = STATUS_COLORS[stStatus];
       if (L) {
         marker.setIcon(createHexStationIcon(L, color, isSelected, trend));
       }
-      marker.setZIndexOffset(isSelected ? 500 : 100);
+      marker.setOpacity(matchesFilter ? 1 : 0.22);
+      marker.setZIndexOffset(isSelected ? 500 : matchesFilter ? 150 : 50);
     });
 
     if (targetId !== null) {
       const entry = markersRef.current.get(targetId);
       if (entry) {
         if (prevStationIdRef.current !== stationId) {
-          map.panTo(entry.marker.getLatLng());
+          const prefersReduced =
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          map.panTo(entry.marker.getLatLng(), { animate: !prefersReduced, duration: 0.45 });
         }
         entry.marker.setPopupContent(buildStationPopupHtml(entry.station));
         entry.marker.openPopup();
@@ -651,7 +660,7 @@ export default function StationMapCard({
 
     prevStationIdRef.current = stationId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stationId, riverKey, mapReady, mapMode, stations]);
+  }, [stationId, riverKey, mapReady, mapMode, stations, locale, statusFilter]);
 
   const currentStations = loadedKey === riverKey ? stations : [];
   const assignedStation = stationId
@@ -673,27 +682,54 @@ export default function StationMapCard({
   };
 
   return (
-    <section className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 flex flex-col h-full min-h-[300px] sm:min-h-[360px] min-w-0">
-      <div className="flex items-center justify-between gap-2 mb-3">
+    <section className="fm-card rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 flex flex-col h-full min-h-[300px] sm:min-h-[360px] min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="min-w-0">
-          <h2 className="text-sm font-bold text-[#111827] flex items-center gap-2 truncate">
-            <i className="fas fa-location-dot text-[#C82333]" />
+          <h2 className="text-sm font-bold text-[#0B2340] flex items-center gap-2 truncate">
+            <i className="fas fa-location-dot text-[#087985]" aria-hidden="true" />
             <span className="truncate">{mapTitle}</span>
           </h2>
-          <p className="text-xs text-[#6B7280] mt-0.5">
+          <p className="text-xs text-[#64748B] mt-0.5">
             {riverName} · {mapLat.toFixed(4)}°N, {mapLon.toFixed(4)}°E
           </p>
         </div>
-        <a
-          href={mapsExternalUrl}
-          target="_blank"
-          rel="noreferrer"
-          title={tTools('openGoogleMaps')}
-          aria-label={tTools('openGoogleMaps')}
-          className="w-11 h-11 rounded-full bg-[#F5F2EB] border border-[#DDD7C9] flex items-center justify-center text-[#0E5A64] hover:bg-[#0E5A64] hover:text-white transition text-xs shrink-0"
-        >
-          <i className="fas fa-arrow-up-right-from-square" />
-        </a>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="inline-flex items-center rounded-full bg-[#F4FAFC] border border-[#DCE9EE] p-0.5 text-[11px] font-semibold">
+            {(
+              [
+                { id: 'all', label: tTools('layerBasin') },
+                { id: 'normal', label: tRead('statusNormalShort') },
+                { id: 'warning', label: tRead('statusAlert') },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+                  statusFilter === f.id
+                    ? f.id === 'warning'
+                      ? 'bg-[#D97706] text-white shadow-xs'
+                      : 'bg-[#087985] text-white shadow-xs'
+                    : 'text-[#475569] hover:text-[#0B2340]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <a
+            href={mapsExternalUrl}
+            target="_blank"
+            rel="noreferrer"
+            title={tTools('openGoogleMaps')}
+            aria-label={tTools('openGoogleMaps')}
+            className="w-9 h-9 rounded-full bg-[#F4FAFC] border border-[#CBE3EA] flex items-center justify-center text-[#087985] hover:bg-[#087985] hover:text-white active:scale-[0.96] transition text-xs shrink-0"
+          >
+            <i className="fas fa-arrow-up-right-from-square" aria-hidden="true" />
+          </a>
+        </div>
       </div>
 
       <div className="relative w-full aspect-[4/3] sm:aspect-auto sm:flex-1 sm:min-h-[260px] rounded-xl overflow-hidden border border-[#E6E1D6] bg-[#F5F2EB]">
@@ -806,43 +842,43 @@ export default function StationMapCard({
           <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
             <polygon points="8,1 14.5,4.5 14.5,11.5 8,15 1.5,11.5 1.5,4.5" fill="#16A34A" stroke="#FFFFFF" strokeWidth="1.2" />
           </svg>
-          <span>Normal water level</span>
+          <span>{tTools('legendNormalWater')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
             <polygon points="8,1 14.5,4.5 14.5,11.5 8,15 1.5,11.5 1.5,4.5" fill="#F59E0B" stroke="#FFFFFF" strokeWidth="1.2" />
           </svg>
-          <span>Minor flood risk</span>
+          <span>{tTools('legendMinorRisk')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <svg width="13" height="13" viewBox="0 0 16 16" className="shrink-0" aria-hidden="true">
             <polygon points="8,1 14.5,4.5 14.5,11.5 8,15 1.5,11.5 1.5,4.5" fill="#DC2626" stroke="#FFFFFF" strokeWidth="1.2" />
           </svg>
-          <span>Critical flood risk</span>
+          <span>{tTools('legendCriticalRisk')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-flex items-center font-bold text-[#16A34A] shrink-0" aria-hidden="true">🟢 ↑</span>
-          <span>Water level rising</span>
+          <span>{tTools('legendWaterRising')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-flex items-center font-bold text-[#DC2626] shrink-0" aria-hidden="true">🔴 ↓</span>
-          <span>Water level falling</span>
+          <span>{tTools('legendWaterFalling')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-4 h-1 rounded-full bg-[#0B2E59] inline-block shrink-0" aria-hidden="true" />
-          <span>Main river</span>
+          <span>{tTools('legendMainRiver')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-4 h-0.5 rounded-full bg-[#1E40AF] inline-block shrink-0" aria-hidden="true" />
-          <span>Tributary</span>
+          <span>{tTools('legendTributary')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3.5 h-2.5 rounded-xs border-2 border-[#0B2E59] bg-[#93C5FD]/40 inline-block shrink-0" aria-hidden="true" />
-          <span>Basin boundary</span>
+          <span>{tTools('legendBasinBoundary')}</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <i className="fas fa-chart-line text-[#087985] text-xs shrink-0" aria-hidden="true" />
-          <span>Water-level trend</span>
+          <span>{tTools('legendWaterTrend')}</span>
         </span>
       </div>
     </section>

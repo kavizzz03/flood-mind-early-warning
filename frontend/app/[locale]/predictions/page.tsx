@@ -26,10 +26,10 @@ type HorizonOption = 2 | 4;
 type MetricMode = 'both' | 'water' | 'rainfall';
 
 function getRainMeta(rainMm: number) {
-  if (rainMm >= 50) return { icon: 'fa-cloud-showers-heavy', color: 'text-[#B45309]', bg: 'bg-[#FEF3C7]', label: 'Heavy rain' };
-  if (rainMm >= 15) return { icon: 'fa-cloud-rain', color: 'text-[#087985]', bg: 'bg-[#E0F2FE]', label: 'Moderate rain' };
-  if (rainMm > 1) return { icon: 'fa-cloud-sun-rain', color: 'text-[#087985]', bg: 'bg-[#E6F4F7]', label: 'Light rain' };
-  return { icon: 'fa-sun', color: 'text-[#D97706]', bg: 'bg-[#FEF9C3]', label: 'Dry' };
+  if (rainMm >= 50) return { icon: 'fa-cloud-showers-heavy', color: 'text-[#B45309]', bg: 'bg-[#FEF3C7]', labelKey: 'rainHeavy' as const };
+  if (rainMm >= 15) return { icon: 'fa-cloud-rain', color: 'text-[#087985]', bg: 'bg-[#E0F2FE]', labelKey: 'rainModerate' as const };
+  if (rainMm > 1) return { icon: 'fa-cloud-sun-rain', color: 'text-[#087985]', bg: 'bg-[#E6F4F7]', labelKey: 'rainLight' as const };
+  return { icon: 'fa-sun', color: 'text-[#D97706]', bg: 'bg-[#FEF9C3]', labelKey: 'rainDry' as const };
 }
 
 function PredictionsContent() {
@@ -220,7 +220,7 @@ function PredictionsContent() {
     if (metricMode === 'both' || metricMode === 'water') {
       datasets.push(
         {
-          label: `Measured ${tCharts('waterLevelUnit')}`,
+          label: tF('datasetMeasured', { unit: tCharts('waterLevelUnit') }),
           data: historicalSeries,
           borderColor: '#0B2340',
           backgroundColor: 'rgba(11, 35, 64, 0.08)',
@@ -231,7 +231,7 @@ function PredictionsContent() {
           yAxisID: 'y',
         },
         {
-          label: `Predicted ${tCharts('waterLevelUnit')}`,
+          label: tF('datasetPredicted', { unit: tCharts('waterLevelUnit') }),
           data: predictedSeries,
           borderColor: '#087985',
           backgroundColor: 'rgba(24, 182, 210, 0.12)',
@@ -309,17 +309,44 @@ function PredictionsContent() {
     const rainStr = `${formatDecimal(totalRain, locale, 1)} ${unitMm}`;
 
     if (peakRisk.tier === 'critical') {
-      return `Projected water levels at ${stationTitle} could reach ${peakStr} around ${peakDate}, exceeding the Critical flood threshold (${formatDecimal(activeStation.critical_flood_m, locale, 2)} ${unitM}) with ${rainStr} expected rainfall over the next ${horizonDays} days.`;
+      return tF('explainCritical', {
+        station: stationTitle,
+        peak: peakStr,
+        date: peakDate,
+        threshold: `${formatDecimal(activeStation.critical_flood_m, locale, 2)} ${unitM}`,
+        rain: rainStr,
+        days: horizonDays,
+      });
     }
     if (peakRisk.tier === 'major') {
-      return `Projected water levels at ${stationTitle} could reach ${peakStr} around ${peakDate}, reaching the Major flood level (${formatDecimal(activeStation.major_flood_m, locale, 2)} ${unitM}) with ${rainStr} expected rainfall over the next ${horizonDays} days.`;
+      return tF('explainMajor', {
+        station: stationTitle,
+        peak: peakStr,
+        date: peakDate,
+        threshold: `${formatDecimal(activeStation.major_flood_m, locale, 2)} ${unitM}`,
+        rain: rainStr,
+        days: horizonDays,
+      });
     }
     if (peakRisk.tier === 'minor') {
-      return `Projected water levels at ${stationTitle} may rise to ${peakStr} around ${peakDate}, crossing the Minor flood threshold (${formatDecimal(activeStation.minor_flood_m, locale, 2)} ${unitM}) with ${rainStr} expected rainfall.`;
+      return tF('explainMinor', {
+        station: stationTitle,
+        peak: peakStr,
+        date: peakDate,
+        threshold: `${formatDecimal(activeStation.minor_flood_m, locale, 2)} ${unitM}`,
+        rain: rainStr,
+      });
     }
     const margin = Math.max(0, activeStation.minor_flood_m - peakPred.predicted_water_level);
-    return `Over the next ${horizonDays} days, water levels at ${stationTitle} are projected to peak at ${peakStr} on ${peakDate} — remaining ${formatDecimal(margin, locale, 2)} ${unitM} below the Minor flood threshold with ${rainStr} total expected rainfall.`;
-  }, [activeStation, summaryStats, locale, unitM, unitMm, stationTitle, horizonDays]);
+    return tF('explainNormal', {
+      days: horizonDays,
+      station: stationTitle,
+      peak: peakStr,
+      date: peakDate,
+      margin: `${formatDecimal(margin, locale, 2)} ${unitM}`,
+      rain: rainStr,
+    });
+  }, [activeStation, summaryStats, locale, unitM, unitMm, stationTitle, horizonDays, tF]);
 
   return (
     <div className="min-h-dvh bg-[#F7F8F5] text-[#0B2340] flex flex-col overflow-x-hidden">
@@ -365,7 +392,7 @@ function PredictionsContent() {
               {/* Station Selector */}
               <div className="flex-1 min-w-[200px] sm:max-w-xs">
                 <label className="sr-only" htmlFor="pred-station-select">
-                  Select station
+                  {tF('selectStationAria')}
                 </label>
                 <select
                   id="pred-station-select"
@@ -394,7 +421,7 @@ function PredictionsContent() {
                         : 'text-[#475569] hover:text-[#0B2340]'
                     }`}
                   >
-                    {days} Days
+                    {tF('horizonDays', { days })}
                   </button>
                 ))}
               </div>
@@ -403,7 +430,7 @@ function PredictionsContent() {
               <div className="inline-flex rounded-xl bg-[#F7F8F5] border border-[#E2E8F0] p-0.5">
                 {(
                   [
-                    { id: 'both', label: 'Level & Rain' },
+                    { id: 'both', label: tF('metricBoth') },
                     { id: 'water', label: tRead('waterLevel') },
                     { id: 'rainfall', label: tRead('rainfall') },
                   ] as const
@@ -458,7 +485,7 @@ function PredictionsContent() {
                 subtitle={stationTitle}
               />
               <MetricStatCard
-                label={`Peak Forecast (${horizonDays}d)`}
+                label={tF('peakForecastLabel', { days: horizonDays })}
                 value={
                   summaryStats
                     ? formatDecimal(summaryStats.peakPred.predicted_water_level, locale, 2)
@@ -481,22 +508,25 @@ function PredictionsContent() {
                 }
               />
               <MetricStatCard
-                label={`Expected Rainfall (${horizonDays}d)`}
+                label={tF('expectedRainfallLabel', { days: horizonDays })}
                 value={summaryStats ? formatDecimal(summaryStats.totalRain, locale, 1) : '--'}
                 unit={unitMm}
                 icon="fa-cloud-rain"
                 iconTone="navy"
-                subtitle={`Current: ${formatDecimal(activeStation.current.rainfall, locale, 1)} ${unitMm}`}
+                subtitle={tF('currentRainfall', {
+                  value: formatDecimal(activeStation.current.rainfall, locale, 1),
+                  unit: unitMm,
+                })}
               />
               <MetricStatCard
-                label="Forecast Status"
-                value={slicedPredictions.length > 0 ? 'Available' : 'Unavailable'}
+                label={tF('forecastStatusLabel')}
+                value={slicedPredictions.length > 0 ? tCommon('available') : tCommon('unavailable')}
                 icon="fa-clock"
                 iconTone={slicedPredictions.length > 0 ? 'green' : 'slate'}
                 subtitle={
                   summaryStats?.generatedAt
-                    ? `Generated ${formatDateTime(summaryStats.generatedAt, locale, false)}`
-                    : 'No model output yet'
+                    ? tF('generatedAt', { time: formatDateTime(summaryStats.generatedAt, locale, false) })
+                    : tF('noModelOutput')
                 }
               />
             </section>
@@ -510,7 +540,7 @@ function PredictionsContent() {
                 <div className="space-y-1">
                   <p className="font-semibold leading-relaxed">{plainExplanation}</p>
                   <p className="text-[11px] opacity-80">
-                    Forecast projections are informational estimates from hydrological models and do not replace official Disaster Management Centre (117) flood warnings.
+                    {tF('disclaimer')}
                   </p>
                 </div>
               </section>
@@ -521,27 +551,27 @@ function PredictionsContent() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-[#0B2340]">
-                    Measured &amp; Predicted Water Level — {stationTitle}
+                    {tF('chartTitle', { station: stationTitle })}
                   </h3>
                   <p className="text-[11px] text-[#64748B]">
-                    Solid line shows recent measured levels; dashed line shows projected levels against safety thresholds.
+                    {tF('chartSubtitle')}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#475569]">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-4 h-0.5 bg-[#0B2340]" aria-hidden="true" /> Measured
+                    <span className="w-4 h-0.5 bg-[#0B2340]" aria-hidden="true" /> {tF('legendMeasured')}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-4 border-t-2 border-dashed border-[#087985]" aria-hidden="true" /> Predicted
+                    <span className="w-4 border-t-2 border-dashed border-[#087985]" aria-hidden="true" /> {tF('legendPredicted')}
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-[#92400E]">
-                    <span className="w-3 border-t-2 border-dashed border-[#D97706]" aria-hidden="true" /> Minor ({formatDecimal(activeStation.minor_flood_m, locale, 1)}{unitM})
+                    <span className="w-3 border-t-2 border-dashed border-[#D97706]" aria-hidden="true" /> {tRead('statusMinorShort')} ({formatDecimal(activeStation.minor_flood_m, locale, 1)}{unitM})
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-[#9A3412]">
-                    <span className="w-3 border-t-2 border-dashed border-[#EA580C]" aria-hidden="true" /> Major ({formatDecimal(activeStation.major_flood_m, locale, 1)}{unitM})
+                    <span className="w-3 border-t-2 border-dashed border-[#EA580C]" aria-hidden="true" /> {tRead('statusMajorShort')} ({formatDecimal(activeStation.major_flood_m, locale, 1)}{unitM})
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-[#991B1B]">
-                    <span className="w-3 border-t-2 border-dashed border-[#C82333]" aria-hidden="true" /> Critical ({formatDecimal(activeStation.critical_flood_m, locale, 1)}{unitM})
+                    <span className="w-3 border-t-2 border-dashed border-[#C82333]" aria-hidden="true" /> {tRead('statusCriticalShort')} ({formatDecimal(activeStation.critical_flood_m, locale, 1)}{unitM})
                   </span>
                 </div>
               </div>
@@ -603,7 +633,7 @@ function PredictionsContent() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-[#0B2340] flex items-center gap-2">
                   <i className="fas fa-calendar-days text-[#087985]" aria-hidden="true" />
-                  <span>{horizonDays}-Day Forecast Timeline</span>
+                  <span>{tF('timelineTitle', { days: horizonDays })}</span>
                 </h3>
                 <span className="text-[11px] text-[#64748B]">{stationTitle}</span>
               </div>
@@ -664,7 +694,7 @@ function PredictionsContent() {
                           <span className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${rainMeta.bg}`}>
                             <i className={`fas ${rainMeta.icon} text-[11px] ${rainMeta.color}`} aria-hidden="true" />
                           </span>
-                          <span>{rainMeta.label}</span>
+                          <span>{tF(rainMeta.labelKey)}</span>
                         </div>
                       </div>
                     );

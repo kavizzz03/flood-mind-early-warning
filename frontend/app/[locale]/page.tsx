@@ -1,15 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
-import { Link, useRouter } from '@/i18n/navigation';
+import { useRouter } from '@/i18n/navigation';
 import { api } from '@/lib/api';
 import { getLocalizedRiverName } from '@/i18n/format';
 import type { RiverInfo, StationInfo } from '@/lib/types';
 import { RIVERS } from '@/components/RiverContext';
-import FloodMindLogo from '@/components/FloodMindLogo';
-import LanguageSwitcher from '@/components/LanguageSwitcher';
+import AppHeader from '@/components/AppHeader';
 import SriLankaRiverMap from '@/components/SriLankaRiverMap';
 import WeatherAtmosphere from '@/components/WeatherAtmosphere';
 import AmbientStormAudio from '@/components/AmbientStormAudio';
@@ -58,8 +57,14 @@ export default function HomePage() {
   const [stations, setStations] = useState<StationInfo[] | null>(null);
   const [river, setRiver] = useState('kelani');
   const [showError, setShowError] = useState(false);
+  const [showNavHint, setShowNavHint] = useState(false);
+  const [highlightSelector, setHighlightSelector] = useState(false);
+  const [chatbotGuideOpen, setChatbotGuideOpen] = useState(false);
   const [riversLoaded, setRiversLoaded] = useState(false);
   const [lightningSignal, setLightningSignal] = useState(0);
+  const selectorCardRef = useRef<HTMLDivElement | null>(null);
+  const chatbotGuideRef = useRef<HTMLDivElement | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -170,6 +175,42 @@ export default function HomePage() {
     setLightningSignal((n) => n + 1);
   }, []);
 
+  const handleInterceptHeaderNav = useCallback(() => {
+    setShowNavHint(true);
+    setHighlightSelector(true);
+    selectorCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => {
+      setHighlightSelector(false);
+    }, 2400);
+    return false;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
+    };
+  }, []);
+
+  // Close chatbot guidance popover on outside click or Escape
+  useEffect(() => {
+    if (!chatbotGuideOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (chatbotGuideRef.current && !chatbotGuideRef.current.contains(e.target as Node)) {
+        setChatbotGuideOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setChatbotGuideOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [chatbotGuideOpen]);
+
   const activeRiversCount = rivers.filter((r) => r.is_active !== false).length;
   const activeStationsCount = useMemo(() => {
     if (!stations) return null;
@@ -179,68 +220,61 @@ export default function HomePage() {
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#F7F8F5] text-[#0B2340] overflow-x-hidden">
-      {/* Full-width Hero Section with Subtle Rain & Thunderstorm Atmosphere */}
-      <section className="relative flex-1 flex flex-col justify-between overflow-hidden bg-[#0B2340]">
-        {/* High-resolution Sri Lankan River Landscape */}
-        <Image
-          src={heroRiverImg}
-          alt={tHero('riverBgAlt')}
-          fill
-          priority
-          sizes="100vw"
-          className="object-cover object-center scale-[1.01]"
-        />
+      {/* Shared Floating Rounded Navigation Header (chatbot & notifications disabled on Homepage) */}
+      <AppHeader
+        selectedRiverId={river}
+        riverName={selectedRiverObj ? riverLabel(selectedRiverObj) : undefined}
+        overlayHero
+        suppressDiscovery
+        hideNotifications
+        hideChatbot
+        fadeOnScroll
+        onBeforeNavigate={handleInterceptHeaderNav}
+      />
 
-        {/* Refined dark navy overlay for crisp readability */}
+      {/* Full-width Hero Section with Clean Self-Contained River Background & Unified Dark Navy Overlay */}
+      <section className="relative isolate flex-1 flex flex-col justify-between overflow-hidden bg-[#0B2340]">
+        {/* Dedicated clipped background image layer */}
+        <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none" aria-hidden="true">
+          <Image
+            src={heroRiverImg}
+            alt={tHero('riverBgAlt')}
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover object-center"
+          />
+        </div>
+
+        {/* Single unified dark navy gradient overlay covering all edges & blending cleanly at the bottom */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none"
+          className="absolute inset-0 z-[1] pointer-events-none"
           style={{
             background:
-              'linear-gradient(106deg, rgba(11,35,64,0.92) 0%, rgba(11,35,64,0.78) 48%, rgba(11,35,64,0.56) 100%)',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-44 pointer-events-none"
-          style={{
-            background:
-              'linear-gradient(to top, rgba(11,35,64,0.96) 0%, rgba(11,35,64,0.45) 55%, transparent 100%)',
+              'linear-gradient(108deg, rgba(7,22,42,0.92) 0%, rgba(11,35,64,0.78) 50%, rgba(11,35,64,0.58) 100%), linear-gradient(180deg, rgba(7,22,42,0.45) 0%, rgba(11,35,64,0.12) 45%, rgba(11,35,64,0.82) 86%, #0B2340 100%)',
           }}
         />
 
         {/* Subtle Rain Particles & Occasional Atmospheric Lightning */}
-        <WeatherAtmosphere onLightningFlash={handleLightningFlash} />
-
-        {/* Minimal Top Navigation Bar — Single Responsive Logo + Audio Toggle + Language Switcher */}
-        <header className="relative z-30 w-full border-b border-white/10 bg-[#0B2340]/45 backdrop-blur-md pt-[env(safe-area-inset-top)]">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 sm:min-h-[72px] py-1 flex items-center justify-between gap-2 sm:gap-4">
-            <Link
-              href="/"
-              locale={locale}
-              className="inline-flex items-center min-h-[44px] shrink-0 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
-            >
-              <FloodMindLogo variant="dark" size="responsive" />
-            </Link>
-
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-              <AmbientStormAudio lightningSignal={lightningSignal} />
-              <LanguageSwitcher variant="dark" compactMobile />
-            </div>
-          </div>
-        </header>
+        <div className="absolute inset-0 z-[2] pointer-events-none overflow-hidden" aria-hidden="true">
+          <WeatherAtmosphere onLightningFlash={handleLightningFlash} />
+        </div>
 
         {/* Main Hero Grid: Left Editorial Content & Unified River Control + Desktop-Only Sri Lanka Map */}
-        <main className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-8 sm:pt-12 sm:pb-12 lg:pt-12 lg:pb-14 flex-1 flex items-start lg:items-center">
+        <main className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-10 sm:pt-28 sm:pb-12 lg:pt-28 lg:pb-14 flex-1 flex items-start lg:items-center">
           <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             {/* Left Column: Headline, Supporting Copy, Unified River Selector + Single Primary CTA */}
             <div className="lg:col-span-7 text-left space-y-5 sm:space-y-6 min-w-0">
-              {/* Live status eyebrow */}
-              <div className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#087985]/30 border border-[#18B6D2]/35 backdrop-blur-sm max-w-full">
-                <span className="w-2 h-2 rounded-full bg-[#18B6D2] animate-pulse shrink-0" />
-                <span className="text-xs leading-5 font-semibold tracking-wide text-[#E2F7FA]">
-                  {tHero('liveBadge')}
-                </span>
+              {/* Live status eyebrow + ambient rain audio toggle */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#087985]/30 border border-[#18B6D2]/35 backdrop-blur-sm max-w-full">
+                  <span className="w-2 h-2 rounded-full bg-[#18B6D2] animate-pulse shrink-0" />
+                  <span className="text-xs leading-5 font-semibold tracking-wide text-[#E2F7FA]">
+                    {tHero('liveBadge')}
+                  </span>
+                </div>
+                <AmbientStormAudio lightningSignal={lightningSignal} />
               </div>
 
               {/* Headline & Supporting Copy with stable cross-locale typography and spacing */}
@@ -278,9 +312,24 @@ export default function HomePage() {
 
               {/* Single Consolidated River Selector + Primary Dashboard Access Card */}
               <div
+                ref={selectorCardRef}
+                id="river-selector-card"
                 aria-label={tRiver('selectRiverAria')}
-                className="w-full max-w-xl rounded-2xl bg-[#0B2340]/72 backdrop-blur-md border border-white/15 shadow-[0_20px_50px_rgba(4,12,28,0.42)] p-4 sm:p-5 space-y-4"
+                className={`w-full max-w-xl rounded-2xl bg-[#0B2340]/72 backdrop-blur-md border shadow-[0_20px_50px_rgba(4,12,28,0.42)] p-4 sm:p-5 space-y-4 transition-all duration-300 ${
+                  highlightSelector
+                    ? 'border-[#18B6D2] ring-2 ring-[#18B6D2]/60 shadow-[0_0_32px_rgba(24,182,210,0.35)]'
+                    : 'border-white/15'
+                }`}
               >
+                {showNavHint && (
+                  <div
+                    role="status"
+                    className="fm-dropdown-in flex items-center gap-2 rounded-xl bg-[#087985]/35 border border-[#18B6D2]/50 px-3 py-2 text-xs font-semibold text-[#E2F7FA]"
+                  >
+                    <i className="fas fa-circle-info text-[#18B6D2] shrink-0" aria-hidden="true" />
+                    <span>{tHero('selectRiverFirstHint')}</span>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 min-h-[26px]">
                   <span className="text-xs leading-5 font-bold uppercase tracking-wider text-[#94A3B8]">
                     {tHero('riverSelectorHeading')}
@@ -364,10 +413,10 @@ export default function HomePage() {
         </main>
       </section>
 
-      {/* Bottom Monitoring Information Strip — Ultra-Compact 2x2 Grid on Mobile, 4-Item Horizontal Strip on Desktop */}
-      <footer className="bg-[#F7F8F5] border-t border-[#E2E8F0]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3.5 lg:py-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5 lg:gap-0 lg:divide-x lg:divide-[#E2E8F0]">
+      {/* Bottom Monitoring Information Strip — Clean transition from hero, consistent 5-item visual design */}
+      <footer className="relative z-20 bg-[#F7F8F5] border-t border-[#DCE9EE]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-3.5 lg:py-4">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5 lg:gap-0 lg:divide-x lg:divide-[#E2E8F0]">
             {/* 1. Monitoring Status */}
             <div className="h-full min-w-0 flex flex-col justify-start lg:flex-row lg:items-center lg:gap-3 px-2.5 py-2 lg:p-0 lg:pr-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0">
               <span className="hidden lg:flex w-9 h-9 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] items-center justify-center shrink-0">
@@ -486,6 +535,83 @@ export default function HomePage() {
                   {tHero('stripCoverageValue')}
                 </div>
               </div>
+            </div>
+
+            {/* 5. Chatbot Available in Dashboard — Cute animated Flow mascot + compact non-overlapping text */}
+            <div ref={chatbotGuideRef} className="relative col-span-2 lg:col-span-1 h-full min-w-0">
+              <button
+                type="button"
+                onClick={() => setChatbotGuideOpen((v) => !v)}
+                aria-expanded={chatbotGuideOpen}
+                className="w-full h-full min-w-0 text-left flex flex-row items-center gap-3 px-2.5 py-2 lg:p-0 lg:pl-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0 hover:bg-[#F0F9FA] lg:hover:bg-transparent transition cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+              >
+                <span
+                  className="relative flex w-9 h-9 rounded-lg bg-gradient-to-br from-[#087985] to-[#18B6D2] text-white items-center justify-center shrink-0 shadow-[0_3px_10px_rgba(8,121,133,0.24)] fm-bot-bob"
+                  aria-hidden="true"
+                >
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
+                    <path
+                      d="M12 2.5C12 2.5 5.5 10 5.5 14.5C5.5 18.09 8.41 21 12 21C15.59 21 18.5 18.09 18.5 14.5C18.5 10 12 2.5 12 2.5Z"
+                      fill="white"
+                      fillOpacity="0.95"
+                    />
+                    <circle cx="9.8" cy="14" r="1.1" fill="#054E56" />
+                    <circle cx="14.2" cy="14" r="1.1" fill="#054E56" />
+                    <path
+                      d="M10 16.5C10.6 17.3 13.4 17.3 14 16.5"
+                      stroke="#054E56"
+                      strokeWidth="1.3"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="absolute -top-1.5 -right-1.5 px-1 py-0.5 rounded-full bg-white border border-[#CBE3EA] shadow-xs flex items-center gap-[2px]">
+                    <span className="w-1 h-1 rounded-full bg-[#087985] fm-bot-dot-1" />
+                    <span className="w-1 h-1 rounded-full bg-[#087985] fm-bot-dot-2" />
+                    <span className="w-1 h-1 rounded-full bg-[#087985] fm-bot-dot-3" />
+                  </span>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] lg:text-[11px] leading-3.5 lg:leading-4 font-semibold uppercase tracking-wide text-[#64748B] group-hover:text-[#087985] transition truncate">
+                    {tHero('stripChatbotLabel')}
+                  </div>
+                  <div className="text-xs sm:text-[13px] lg:text-sm leading-4 lg:leading-5 font-bold text-[#0B2340] mt-0.5 truncate">
+                    {tHero('stripChatbotValue')}
+                  </div>
+                </div>
+              </button>
+
+              {chatbotGuideOpen && (
+                <div
+                  role="dialog"
+                  aria-label={tHero('stripChatbotLabel')}
+                  className="fm-dropdown-in absolute bottom-full right-0 mb-3 w-[min(320px,calc(100vw-1.5rem))] rounded-2xl bg-white border border-[#CBE3EA] shadow-[0_16px_40px_rgba(11,35,64,0.18)] p-4 z-40 space-y-3 text-left"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-8 h-8 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] flex items-center justify-center shrink-0 mt-0.5">
+                      <i className="fas fa-comments text-xs" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-xs font-bold text-[#0B2340] leading-snug">
+                        {tHero('chatbotGuideHeadline')}
+                      </p>
+                      <p className="text-[11px] text-[#64748B] leading-relaxed">
+                        {tHero('chatbotGuideDetail')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChatbotGuideOpen(false);
+                      handleInterceptHeaderNav();
+                    }}
+                    className="w-full min-h-[38px] px-3.5 py-2 rounded-xl bg-[#087985] hover:bg-[#054E56] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <i className="fas fa-water text-[11px]" aria-hidden="true" />
+                    <span>{tHero('chatbotGuideCta')}</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

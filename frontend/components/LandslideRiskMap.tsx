@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import 'leaflet/dist/leaflet.css';
 import type * as LeafletNS from 'leaflet';
 import type { GeoJsonObject, Feature, FeatureCollection } from 'geojson';
 import { getRiverMapMeta } from '@/lib/rivers';
 import { getDistrictHighestLevel, type PublicLandslideItem } from '@/lib/warnings';
+import { getLocalizedDistrictName, getLocalizedGnZoneName } from '@/i18n/zones';
 
 interface Props {
   bulletin: PublicLandslideItem | null;
@@ -144,13 +146,16 @@ function normalizeDivisionKey(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function levelColor(level: WarningLevel): { fill: string; stroke: string; label: string } {
-  if (level === 3) return { fill: '#EF4444', stroke: '#B91C1C', label: 'L3 – High (Evacuate)' };
-  if (level === 2) return { fill: '#F97316', stroke: '#C2410C', label: 'L2 – Moderate (Alert)' };
-  return { fill: '#FACC15', stroke: '#A16207', label: 'L1 – Watch' };
+function levelColor(level: WarningLevel): { fill: string; stroke: string; labelKey: 'mapLegendL3' | 'mapLegendL2' | 'mapLegendL1' } {
+  if (level === 3) return { fill: '#EF4444', stroke: '#B91C1C', labelKey: 'mapLegendL3' };
+  if (level === 2) return { fill: '#F97316', stroke: '#C2410C', labelKey: 'mapLegendL2' };
+  return { fill: '#FACC15', stroke: '#A16207', labelKey: 'mapLegendL1' };
 }
 
 export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDetails }: Props) {
+  const locale = useLocale();
+  const t = useTranslations('landslides');
+  const tTools = useTranslations('tools');
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const leafletRef = useRef<typeof LeafletNS | null>(null);
   const mapRef = useRef<LeafletNS.Map | null>(null);
@@ -235,12 +240,12 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
         if (!cancelled && json) setDistrictsGeo(json);
       })
       .catch(() => {
-        if (!cancelled) setMapError('Could not load Sri Lanka district boundaries.');
+        if (!cancelled) setMapError(t('mapErrorBoundaries'));
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [t]);
 
   // Lazily load official Sri Lanka DS/GN division boundaries (ADM3) when a district is selected
   useEffect(() => {
@@ -297,7 +302,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
         setMapReady(true);
       })
       .catch(() => {
-        if (!cancelled) setMapError('Could not initialize Leaflet map.');
+        if (!cancelled) setMapError(t('mapErrorInit'));
       });
 
     return () => {
@@ -438,20 +443,26 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
           if (warning) {
             const center = bounds.getCenter();
             const c = levelColor(warning.level);
-            const sampleNames = warning.divisions.slice(0, 5).map((d) => d.dsd).join(', ');
+            const localizedDist = getLocalizedDistrictName(warning.district, locale);
+            const distHeading = t('districtCardSuffix', { district: localizedDist });
+            const levelText = t(c.labelKey);
+            const sampleNames = warning.divisions
+              .slice(0, 5)
+              .map((d) => getLocalizedGnZoneName(d.dsd, locale))
+              .join(', ');
             const popupHtml = `
               <div style="font-family:sans-serif;font-size:12px;color:#0B2340;min-width:200px">
-                <div style="font-weight:800;font-size:13px">${warning.district} District</div>
-                <div style="margin-top:3px">Warning Level: <strong>${c.label}</strong></div>
-                <div style="color:#475569;margin-top:2px">${warning.totalAreas} Affected GN / DS Divisions</div>
+                <div style="font-weight:800;font-size:13px">${distHeading}</div>
+                <div style="margin-top:3px">${t('mapPopupWarningLevel')} <strong>${levelText}</strong></div>
+                <div style="color:#475569;margin-top:2px">${t('mapPopupAffectedAreas', { count: warning.totalAreas })}</div>
                 ${
                   sampleNames
                     ? `<div style="color:#64748B;font-size:11px;margin-top:4px">${sampleNames}${
-                        warning.divisions.length > 5 ? ` +${warning.divisions.length - 5} more` : ''
+                        warning.divisions.length > 5 ? ` ${t('mapPopupMoreAreas', { count: warning.divisions.length - 5 })}` : ''
                       }</div>`
                     : ''
                 }
-                <div style="color:#087985;font-size:11px;font-weight:700;margin-top:5px">Click to inspect GN/DS divisions</div>
+                <div style="color:#087985;font-size:11px;font-weight:700;margin-top:5px">${t('mapPopupClickInspect')}</div>
               </div>
             `;
 
@@ -460,19 +471,19 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
 
             const marker = L.marker(center, {
               icon: warningIcon,
-              title: `${warning.district} District (L${warning.level})`,
+              title: `${distHeading} (L${warning.level})`,
             }).addTo(markerGroup);
             marker.bindPopup(popupHtml);
             marker.on('click', () => handleSelectDistrict(warning.district));
           } else {
-            layer.bindTooltip(shapeName, { sticky: true });
+            layer.bindTooltip(getLocalizedDistrictName(shapeName, locale), { sticky: true });
           }
         }
       },
     });
 
     geoLayer.addTo(distGroup);
-  }, [mapReady, districtsGeo, warningByDistrictKey, selectedDist, handleSelectDistrict]);
+  }, [mapReady, districtsGeo, warningByDistrictKey, selectedDist, handleSelectDistrict, locale, t]);
 
   // Layer 3: Affected GN / DS Division polygons when a district is selected
   useEffect(() => {
@@ -529,17 +540,19 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
           fillOpacity: 0.62,
         },
       });
+      const localizedDist = getLocalizedDistrictName(selectedWarning.district, locale);
+      const localizedDivName = getLocalizedGnZoneName(shapeName, locale);
       layer.bindPopup(
         `<div style="font-family:sans-serif;font-size:12px;color:#0B2340">
-          <div style="font-weight:800">${shapeName}</div>
-          <div style="color:#475569;font-size:11px">${selectedWarning.district} District</div>
-          <div style="margin-top:3px;font-weight:700;color:${c.stroke}">${c.label}</div>
+          <div style="font-weight:800">${localizedDivName}</div>
+          <div style="color:#475569;font-size:11px">${t('districtCardSuffix', { district: localizedDist })}</div>
+          <div style="margin-top:3px;font-weight:700;color:${c.stroke}">${t(c.labelKey)}</div>
         </div>`,
       );
-      layer.bindTooltip(`${shapeName} (L${div.level})`, { sticky: true });
+      layer.bindTooltip(`${localizedDivName} (L${div.level})`, { sticky: true });
       layer.addTo(divGroup);
     });
-  }, [mapReady, dsdGeo, selectedWarning]);
+  }, [mapReady, dsdGeo, selectedWarning, locale, t]);
 
   return (
     <section className="grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-5 items-stretch">
@@ -551,9 +564,9 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
               <i className="fas fa-map-location-dot text-sm" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-[#0B2340]">Landslide Risk Map</h2>
+              <h2 className="text-base font-extrabold text-[#0B2340]">{t('mapTitle')}</h2>
               <p className="text-xs text-[#64748B]">
-                Official Sri Lanka district boundaries, risk overlays &amp; affected GN/DS divisions.
+                {t('mapSubtitle')}
               </p>
             </div>
           </div>
@@ -565,17 +578,17 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
                 onClick={handleResetView}
                 className="px-2.5 py-1 rounded-lg border border-[#CBD5E1] bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-[#0B2340] cursor-pointer transition"
               >
-                Reset View
+                {t('mapResetView')}
               </button>
             )}
 
             {/* Level Filters */}
             <div className="inline-flex flex-wrap items-center gap-1 bg-[#FAF8F4] border border-[#E6E1D6] rounded-xl p-1 text-[11px] font-bold">
               {[
-                { key: 'all' as const, label: 'All Levels', activeCls: 'bg-[#0E5A64] text-white' },
-                { key: '3' as const, label: 'L3 Red', activeCls: 'bg-[#DC2626] text-white' },
-                { key: '2' as const, label: 'L2 Amber', activeCls: 'bg-[#D97706] text-white' },
-                { key: '1' as const, label: 'L1 Yellow', activeCls: 'bg-[#CA8A04] text-white' },
+                { key: 'all' as const, label: t('mapFilterAll'), activeCls: 'bg-[#0E5A64] text-white' },
+                { key: '3' as const, label: t('mapFilterL3'), activeCls: 'bg-[#DC2626] text-white' },
+                { key: '2' as const, label: t('mapFilterL2'), activeCls: 'bg-[#D97706] text-white' },
+                { key: '1' as const, label: t('mapFilterL1'), activeCls: 'bg-[#CA8A04] text-white' },
               ].map((opt) => (
                 <button
                   key={opt.key}
@@ -599,7 +612,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
                   mapType === 'roadmap' ? 'bg-[#0E5A64] text-white' : 'text-[#475569]'
                 }`}
               >
-                Map
+                {tTools('mapModeMap')}
               </button>
               <button
                 type="button"
@@ -608,7 +621,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
                   mapType === 'satellite' ? 'bg-[#0E5A64] text-white' : 'text-[#475569]'
                 }`}
               >
-                Satellite
+                {tTools('mapModeSatellite')}
               </button>
             </div>
           </div>
@@ -627,23 +640,23 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
           {/* Legend */}
           <div className="absolute bottom-2.5 left-2.5 z-[500] bg-white/95 backdrop-blur-xs border border-[#E6E1D6] rounded-xl px-3 py-2.5 shadow-md text-[11px] text-[#334155] space-y-1.5 pointer-events-none">
             <div className="font-extrabold text-[#0B2340] border-b border-slate-200 pb-1">
-              Landslide Risk (DMC/NBRO)
+              {t('mapLegendHeading')}
             </div>
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-xs bg-red-500 border border-red-700 inline-block" />
-              <span>L3 – High (Evacuate)</span>
+              <span>{t('mapLegendL3')}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-xs bg-orange-400 border border-orange-600 inline-block" />
-              <span>L2 – Moderate (Alert)</span>
+              <span>{t('mapLegendL2')}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-3 h-3 rounded-xs bg-yellow-300 border border-yellow-600 inline-block" />
-              <span>L1 – Watch</span>
+              <span>{t('mapLegendL1')}</span>
             </div>
             <div className="flex items-center gap-2 pt-1 border-t border-slate-200">
               <span className="w-3.5 h-2.5 rounded-xs border border-dashed border-slate-500 inline-block" />
-              <span>District Boundary</span>
+              <span>{t('mapLegendBoundary')}</span>
             </div>
           </div>
         </div>
@@ -655,7 +668,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-extrabold text-[#0B2340] flex items-center gap-2">
               <i className="fas fa-triangle-exclamation text-[#D97706] text-sm" aria-hidden="true" />
-              <span>Active Warnings ({districtWarnings.length} Districts)</span>
+              <span>{t('mapActiveWarnings', { count: districtWarnings.length })}</span>
             </h3>
             {!hasLiveDistricts && (
               <button
@@ -666,16 +679,16 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
                     ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
                     : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
-                title="Toggle sample landslide warning data for map verification"
+                title={t('mapDemoToggleTitle')}
               >
-                {usingDemoData ? 'Demo Data (Hide)' : 'Show Demo Data'}
+                {usingDemoData ? t('mapDemoHide') : t('mapDemoShow')}
               </button>
             )}
           </div>
 
           {districtWarnings.length === 0 ? (
             <div className="rounded-xl bg-[#F0F7F4] border border-[#B7DEC9] p-4 text-xs text-[#166534]">
-              No active district landslide warnings in the past 24 hours.
+              {t('mapNoActiveDistricts')}
             </div>
           ) : (
             <div className="divide-y divide-[#EFECE4]">
@@ -701,7 +714,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
                     <div className="flex items-center gap-2 min-w-0">
                       <i className="fas fa-location-dot text-[#087985] text-xs shrink-0" aria-hidden="true" />
                       <span className="text-xs sm:text-sm font-bold text-[#0B2340] truncate">
-                        {d.district} District
+                        {t('districtCardSuffix', { district: getLocalizedDistrictName(d.district, locale) })}
                       </span>
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0">
@@ -709,7 +722,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
                         L{d.level}
                       </span>
                       <span className="text-xs text-[#64748B] font-medium tabular-nums">
-                        {d.totalAreas} GN Areas
+                        {t('mapGnAreasCount', { count: d.totalAreas })}
                       </span>
                       <i className="fas fa-chevron-right text-[10px] text-[#94A3B8]" aria-hidden="true" />
                     </div>
@@ -724,10 +737,10 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
             <div className="rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-[#0B2340]">
-                  {selectedWarning.district} — Affected GN / DS Divisions
+                  {t('mapSelectedAffected', { district: getLocalizedDistrictName(selectedWarning.district, locale) })}
                 </span>
                 <span className="text-[10px] font-bold text-[#087985]">
-                  {selectedWarning.divisions.length} areas
+                  {t('mapAreasCount', { count: selectedWarning.divisions.length })}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
@@ -743,7 +756,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
                       key={`${div.level}-${div.dsd}`}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${chipCls}`}
                     >
-                      <span>{div.dsd}</span>
+                      <span>{getLocalizedGnZoneName(div.dsd, locale)}</span>
                       <span className="font-black">L{div.level}</span>
                     </span>
                   );
@@ -760,7 +773,7 @@ export default function LandslideRiskMap({ bulletin, onSelectDistrict, onViewDet
               onClick={onViewDetails}
               className="text-xs font-bold text-[#087985] hover:underline cursor-pointer"
             >
-              View District-wise Details →
+              {t('mapViewDistrictDetails')}
             </button>
           </div>
         )}

@@ -45,8 +45,8 @@ export default function LandslidesPageView() {
   const router = useRouter();
   const { selectedRiverId, activeRiver } = useRiver();
 
-  // Entry animation state: renders immediately BEFORE revealing the Landslides page so there is no flash;
-  // skips automatically if prefers-reduced-motion or right after a locale switch.
+  // Entry loading animation: renders whenever the Landslides page loads;
+  // skips only on locale switch or prefers-reduced-motion.
   const [showEntryAnim, setShowEntryAnim] = useState(true);
   const entryInitializedRef = useRef(false);
 
@@ -59,14 +59,14 @@ export default function LandslidesPageView() {
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    let isLocaleSwitch = false;
+    let skipIntro = false;
     try {
-      isLocaleSwitch = window.sessionStorage.getItem(LOCALE_SWITCH_SCROLL_KEY) !== null;
+      skipIntro = window.sessionStorage.getItem(LOCALE_SWITCH_SCROLL_KEY) !== null;
     } catch {
       /* ignore */
     }
 
-    if (prefersReduced || isLocaleSwitch) {
+    if (prefersReduced || skipIntro) {
       const rafId = window.requestAnimationFrame(() => {
         setShowEntryAnim(false);
       });
@@ -406,10 +406,7 @@ export default function LandslidesPageView() {
       )}
 
       <div
-        aria-hidden={showEntryAnim || undefined}
-        className={`min-h-dvh bg-[#F7F8F5] text-[#0B2340] flex flex-col overflow-x-hidden transition-opacity duration-300 ${
-          showEntryAnim ? 'opacity-0' : 'opacity-100'
-        }`}
+        className="min-h-dvh bg-[#F7F8F5] text-[#0B2340] flex flex-col overflow-x-hidden"
       >
         <AppHeader selectedRiverId={selectedRiverId} riverName={activeRiver.name} />
 
