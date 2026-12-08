@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
+import time
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -21,7 +22,39 @@ DEFAULT_HEADERS = {
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     ),
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Connection": "close",
 }
+
+
+def _http_get_with_retry(
+    url: str,
+    *,
+    read_timeout: float = 60.0,
+    max_attempts: int = 3,
+) -> httpx.Response:
+    """GET a URL with generous read timeout and automatic retries for slow dmc.gov.lk responses."""
+    timeout_cfg = httpx.Timeout(connect=20.0, read=read_timeout, write=20.0, pool=20.0)
+    last_exc: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with httpx.Client(
+                headers=DEFAULT_HEADERS,
+                timeout=timeout_cfg,
+                follow_redirects=True,
+                http2=False,
+            ) as client:
+                response = client.get(url)
+                response.raise_for_status()
+                return response
+        except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as exc:
+            last_exc = exc
+            # Do not retry on 4xx client errors
+            if isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500:
+                raise
+            if attempt < max_attempts:
+                time.sleep(2.0 * attempt)
+    assert last_exc is not None
+    raise last_exc
 
 
 @dataclass(frozen=True)
@@ -40,8 +73,9 @@ def _extract_filename(pdf_url: str) -> str:
 
 
 def parse_latest_report_from_html(html: str, base_url: str = DMC_REPORTS_URL) -> DMCReportInfo:
-    """Parse the DMC reports listing HTML and return the latest PDF link."""
+    """Parse the DMC reports listing HTML and return the latest Water Level & Rainfall PDF link."""
     soup = BeautifulSoup(html, "html.parser")
+    candidates: list[DMCReportInfo] = []
 
     for anchor in soup.find_all("a", href=True):
         href = anchor["href"].strip()
@@ -50,23 +84,32 @@ def parse_latest_report_from_html(html: str, base_url: str = DMC_REPORTS_URL) ->
         pdf_url = urljoin(base_url, href)
         title = " ".join(anchor.get_text(" ", strip=True).split())
         filename = _extract_filename(pdf_url)
-        return DMCReportInfo(
-            title=title or filename,
-            pdf_url=pdf_url,
-            filename=filename,
+        candidates.append(
+            DMCReportInfo(
+                title=title or filename,
+                pdf_url=pdf_url,
+                filename=filename,
+            )
         )
 
-    raise ValueError("No PDF report link found on the DMC reports page.")
+    if not candidates:
+        raise ValueError("No PDF report link found on the DMC reports page.")
+
+    # Prefer actual islandwide Water Level & Rainfall table PDFs over narrative Flood Warning letters
+    for item in candidates:
+        hay = f"{item.filename} {item.title}".lower()
+        if ("water_level" in hay or "water level" in hay or "rainfall" in hay) and "flood_warning" not in hay:
+            return item
+
+    return candidates[0]
 
 
 def fetch_latest_report_info(
     url: str = DMC_REPORTS_URL,
-    timeout: float = 20.0,
+    timeout: float = 60.0,
 ) -> DMCReportInfo:
     """Fetch the DMC reports page and return metadata for the latest PDF."""
-    with httpx.Client(headers=DEFAULT_HEADERS, timeout=timeout, follow_redirects=True) as client:
-        response = client.get(url)
-        response.raise_for_status()
+    response = _http_get_with_retry(url, read_timeout=timeout, max_attempts=3)
     return parse_latest_report_from_html(response.text, base_url=url)
 
 
@@ -74,13 +117,11 @@ def download_report_pdf(
     pdf_url: str,
     dest_dir: Path | None = None,
     filename: str | None = None,
-    timeout: float = 30.0,
+    timeout: float = 60.0,
 ) -> tuple[bytes, str, Path | None]:
     """Download a DMC PDF and return (pdf_bytes, sha256_hex, saved_path)."""
-    with httpx.Client(headers=DEFAULT_HEADERS, timeout=timeout, follow_redirects=True) as client:
-        response = client.get(pdf_url)
-        response.raise_for_status()
-        pdf_bytes = response.content
+    response = _http_get_with_retry(pdf_url, read_timeout=timeout, max_attempts=3)
+    pdf_bytes = response.content
 
     if not pdf_bytes.startswith(b"%PDF"):
         raise ValueError(f"Downloaded content from {pdf_url} is not a valid PDF.")

@@ -5,7 +5,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.core.alerts_i18n import normalize_language
@@ -1154,16 +1154,21 @@ def admin_delete_landslide(
 @router.post("/admin/ingest-dmc")
 def admin_ingest_dmc(
     request: Request,
+    background_tasks: BackgroundTasks,
     force: bool = Query(default=False),
     run_predictions: bool = Query(default=True),
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
-    """Admin-protected endpoint to fetch latest DMC PDF, ingest 4-river data, and run ML forecast."""
+    """Admin-protected endpoint to fetch latest DMC PDF, ingest 4-river data, and queue ML forecast."""
     _require_admin(request, repo)
     from app.services.dmc_ingestion_service import run_dmc_ingestion
 
     try:
-        return run_dmc_ingestion(repo, force=force, run_predictions=run_predictions)
+        result = run_dmc_ingestion(repo, force=force, run_predictions=False)
+        if run_predictions and result.get("status") == "completed" and int(result.get("total_ingested") or 0) > 0:
+            background_tasks.add_task(repo.run_ml_forecast, river_key="all", trigger="dmc_ingest")
+            result["ml_forecast_triggered"] = True
+        return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"DMC ingestion failed: {exc}") from exc
 
@@ -1173,12 +1178,17 @@ def admin_ingest_dmc_status(
     request: Request,
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
-    """Return the latest DMC PDF ingestion status."""
+    """Return the latest DMC PDF ingestion status plus latest DB water level records."""
     _require_admin(request, repo)
-    from app.services.dmc_ingestion_service import get_latest_dmc_ingestion_status
+    from app.services.dmc_ingestion_service import get_latest_db_water_levels, get_latest_dmc_ingestion_status
 
     try:
-        status_doc = get_latest_dmc_ingestion_status(repo)
-        return status_doc or {"status": "never_run"}
+        status_doc = get_latest_dmc_ingestion_status(repo) or {"status": "never_run"}
+        db_snapshot = get_latest_db_water_levels(repo)
+        status_ts = str(status_doc.get("last_db_updated_at") or "")
+        db_ts = str(db_snapshot.get("last_db_updated_at") or "")
+        if status_doc.get("latest_db_readings") and status_ts > db_ts:
+            return status_doc
+        return {**status_doc, **db_snapshot}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"DMC status check failed: {exc}") from exc
