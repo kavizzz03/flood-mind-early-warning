@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 180;
+
+const LONG_RUNNING_PATH_SEGMENTS = [
+  'admin/ingest-dmc',
+  'admin/landslides/sync',
+  'predictions/run',
+  'admin/broadcast',
+  'admin/alerts/dispatch',
+];
 
 function resolveBackendBase(): string {
   const raw =
@@ -16,7 +25,10 @@ async function proxyRequest(
   context: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
   const { path } = await context.params;
-  const targetUrl = `${resolveBackendBase()}/${path.join('/')}${req.nextUrl.search}`;
+  const joinedPath = path.join('/');
+  const targetUrl = `${resolveBackendBase()}/${joinedPath}${req.nextUrl.search}`;
+  const isLongRunning = LONG_RUNNING_PATH_SEGMENTS.some((seg) => joinedPath.includes(seg));
+  const timeoutMs = isLongRunning ? 180000 : 55000;
 
   const headers = new Headers();
   const forwardHeaders = ['content-type', 'cookie', 'authorization', 'accept', 'accept-language'];
@@ -38,7 +50,7 @@ async function proxyRequest(
         body,
         redirect: 'manual',
         cache: 'no-store',
-        signal: AbortSignal.timeout(55000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (req.method === 'GET' && (upstream.status === 502 || upstream.status === 503) && attempt < maxAttempts) {

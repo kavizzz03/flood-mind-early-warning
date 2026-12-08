@@ -123,3 +123,49 @@ def test_xgboost_model_inference_produces_valid_prediction(model_file: str) -> N
     df = pd.DataFrame([features])
     pred_delta = float(model.predict(df)[0])
     assert math.isfinite(pred_delta)
+
+
+def test_run_ml_forecast_never_predicts_negative_levels(monkeypatch) -> None:
+    from unittest.mock import MagicMock
+    from app.repositories.firestore_repo import FirestoreRepository
+
+    mock_db = MagicMock()
+    repo = FirestoreRepository(mock_db)
+
+    stations = [
+        {
+            "id": 20,
+            "name": "Weraganthota (Mahaweli Ganga)",
+            "river_key": "mahaweli",
+            "latitude": 7.3167,
+            "longitude": 80.9833,
+            "alert_flood_m": 5.0,
+            "minor_flood_m": 6.0,
+            "major_flood_m": 8.0,
+            "critical_flood_m": 9.5,
+        }
+    ]
+    # Simulate negative historical gauge readings that previously triggered negative forecasts
+    logs = [
+        {"station_id": 20, "scaled_depth_meters": -1.90, "rainfall": 0.0, "recorded_at": "2026-12-04 17:00:00"},
+        {"station_id": 20, "scaled_depth_meters": -1.82, "rainfall": 0.0, "recorded_at": "2026-12-04 18:00:00"},
+        {"station_id": 20, "scaled_depth_meters": 0.15, "rainfall": 0.0, "recorded_at": "2026-12-06 12:00:00"},
+    ]
+
+    monkeypatch.setattr(
+        repo,
+        "_get_collection",
+        lambda name: stations if name == "stations" else (logs if name == "water_level_logs" else []),
+    )
+    monkeypatch.setattr(repo, "_fetch_station_weather_forecast", lambda lat, lon: ([0.0, 0.0, 0.0, 0.0], [28.0] * 4, [75] * 4))
+
+    saved_preds: list[dict] = []
+    mock_batch = MagicMock()
+    mock_batch.set.side_effect = lambda ref, doc: saved_preds.append(doc) if "predicted_water_level" in doc else None
+    mock_db.batch.return_value = mock_batch
+
+    res = repo.run_ml_forecast(river_key="mahaweli", trigger="test")
+    assert res["success"] is True
+    assert len(saved_preds) == 4
+    for p in saved_preds:
+        assert p["predicted_water_level"] >= 0.05, f"Negative or zero prediction found: {p}"

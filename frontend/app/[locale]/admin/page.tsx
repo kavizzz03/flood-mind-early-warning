@@ -25,7 +25,7 @@ import TranslationFeedbackAdmin from '@/components/TranslationFeedbackAdmin';
 import LandslideAdminPanel from '@/components/LandslideAdminPanel';
 import DmcIngestionAdminPanel from '@/components/DmcIngestionAdminPanel';
 import GNZoneMap from '@/components/GNZoneMap';
-import AdminHelpDesk from '@/components/AdminHelpDesk';
+import AdminHelpDesk, { PercyRobotIcon } from '@/components/AdminHelpDesk';
 import MultiHazardOverviewMap, { type OverviewLandslideItem } from '@/components/MultiHazardOverviewMap';
 import { FloodMindMark } from '@/components/FloodMindLogo';
 import Footer from '@/components/Footer';
@@ -190,6 +190,7 @@ export default function AdminPortalPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [tab, setTab] = useState<AdminTab>('home');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [rivers, setRivers] = useState<RiverInfo[]>([]);
@@ -1112,12 +1113,12 @@ export default function AdminPortalPage() {
                 <div className="font-bold text-white flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <i className="fas fa-code text-cyan-300 text-[10px]" />
-                    <span>FloodMind Dev Team</span>
+                    <span>Fable Four</span>
                   </span>
                   <span className="font-mono text-emerald-300">{stats?.total_stations ?? 21} Stn</span>
                 </div>
                 <div className="text-sky-200/65 text-[10px] truncate">
-                  FloodMind Engineering &bull; Sri Lanka EWS
+                  Fable Four &bull; Sri Lanka EWS
                 </div>
               </div>
             </>
@@ -1135,7 +1136,7 @@ export default function AdminPortalPage() {
                 <i className="fas fa-paper-plane text-xs" />
               </button>
               <div
-                title="Developed by FloodMind Dev Team • Sri Lanka EWS"
+                title="Developed by Fable Four • Sri Lanka EWS"
                 className="w-10 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-sky-300 text-[10px]"
               >
                 <i className="fas fa-code" />
@@ -1211,96 +1212,97 @@ export default function AdminPortalPage() {
 
       {/* Main Content Column (Scrolls Independently) */}
       <div className="flex-1 min-w-0 flex flex-col lg:h-dvh lg:overflow-y-auto">
-        {/* Modern Hydrological Navy Top Header Navigation Bar */}
-        <header className="bg-gradient-to-r from-[#071933] via-[#0B2549] to-[#0E315D] text-white border-b border-white/10 sticky top-0 z-20 pt-[env(safe-area-inset-top)] shadow-md">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        {/* Clean Executive Top Header Bar (Matched to Sidebar Deep Hydrological Navy) */}
+        <header className="bg-gradient-to-r from-[#061326] via-[#0A1F3F] to-[#0D2B52] text-white border-b border-white/10 sticky top-0 z-20 pt-[env(safe-area-inset-top)] shadow-sm">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            {/* Left: Menu trigger & Clean Section Breadcrumb / Title */}
+            <div className="flex items-center gap-3.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
-                className="lg:hidden p-2.5 rounded-xl bg-white/10 border border-white/15 text-white hover:bg-white/20 cursor-pointer"
+                className="lg:hidden w-9 h-9 rounded-lg border border-white/15 bg-white/10 text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition"
                 aria-label="Open menu"
               >
-                <i className="fas fa-bars" />
+                <i className="fas fa-bars text-sm" />
               </button>
+
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[11px] font-semibold text-sky-200/70">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-200/60 leading-none">
                   <span>Command Center</span>
-                  <i className="fas fa-chevron-right text-[9px] text-cyan-300/70" />
-                  <span className="text-cyan-300">{activeNavLabel}</span>
+                  <span className="text-sky-200/35">/</span>
+                  <span className="text-sky-200/90 truncate">{activeNavLabel}</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-sky-100 mt-0.5">
-                  <span className="font-bold text-white text-sm tracking-tight">{activeNavLabel}</span>
-                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    Firestore Live
-                  </span>
-                  <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-sky-100 font-mono text-[11px]">
-                    <i className="far fa-clock text-cyan-300" />
-                    <strong className="text-white">{slClock}</strong> IST
-                  </span>
-                  {sessionRemaining && (
-                    <span
-                      title="Administrator session automatically expires 6 hours after login"
-                      className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-200 font-mono text-[11px]"
-                    >
-                      <i className="fas fa-hourglass-half text-amber-300 text-[10px]" />
-                      <span>Session {sessionRemaining}</span>
-                    </span>
-                  )}
-                </div>
+                <h1 className="text-[15px] font-bold text-white tracking-tight truncate mt-1">
+                  {activeNavLabel}
+                </h1>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-              {/* Quick Header Navigation Pills */}
-              <div className="hidden md:flex items-center bg-white/10 p-1 rounded-xl border border-white/15 gap-1">
+            {/* Right: Minimal Navigation Links, Percy Assistant Trigger, Refresh, Profile & Sign Out */}
+            <div className="flex items-center gap-2 text-xs font-medium shrink-0">
+              <nav className="hidden md:flex items-center gap-0.5 mr-1 text-sky-100/80" aria-label="Quick portal links">
                 <Link
                   href="/"
-                  className="px-2.5 py-1.5 rounded-lg text-sky-100 hover:bg-white/15 hover:text-white transition inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 rounded-lg hover:bg-white/10 hover:text-white transition"
                 >
-                  <i className="fas fa-house text-[11px] text-cyan-300" />
-                  <span>Home</span>
+                  Home
                 </Link>
                 <Link
                   href="/predictions"
-                  className="px-2.5 py-1.5 rounded-lg text-sky-100 hover:bg-white/15 hover:text-white transition inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 rounded-lg hover:bg-white/10 hover:text-white transition"
                 >
-                  <i className="fas fa-chart-line text-[11px] text-sky-300" />
-                  <span>ML Forecasts</span>
+                  Forecasts
                 </Link>
                 <Link
                   href="/dashboard"
-                  className="px-2.5 py-1.5 rounded-lg text-sky-100 hover:bg-white/15 hover:text-white transition inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 rounded-lg hover:bg-white/10 hover:text-white transition"
                 >
-                  <i className="fas fa-gauge-high text-[11px] text-emerald-300" />
-                  <span>Public View</span>
+                  Public Portal
                 </Link>
-              </div>
+              </nav>
+
+              <div className="hidden md:block h-5 w-px bg-white/15" />
+
+              {/* Percy Operations Assistant Toggle (Collapsible, Non-Interrupting) */}
+              <button
+                type="button"
+                onClick={() => setAssistantOpen((prev) => !prev)}
+                aria-expanded={assistantOpen}
+                title="Open Percy — AI Operations Assistant"
+                className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+                  assistantOpen
+                    ? 'bg-sky-500 text-white border-sky-400 shadow-xs'
+                    : 'bg-white/10 hover:bg-white/15 text-white border-white/20'
+                }`}
+              >
+                <PercyRobotIcon className="w-5 h-5 shrink-0" />
+                <span>Percy</span>
+              </button>
 
               <button
                 type="button"
                 onClick={() => void refreshAdminData()}
                 disabled={refreshing}
                 title="Refresh telemetry and admin data"
-                className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer transition disabled:opacity-50"
+                className="w-9 h-9 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 text-sky-100 hover:text-white inline-flex items-center justify-center cursor-pointer transition disabled:opacity-50"
               >
-                <i className={`fas fa-arrows-rotate ${refreshing ? 'animate-spin text-cyan-300' : ''}`} />
+                <i className={`fas fa-arrows-rotate text-xs ${refreshing ? 'animate-spin text-sky-300' : ''}`} />
               </button>
 
-              <div className="hidden sm:flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl bg-white/10 border border-white/15">
-                <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-500 text-[#061326] flex items-center justify-center text-[10px] font-black">
+              <div className="hidden sm:flex items-center gap-2 pl-1.5 pr-2.5 h-9 rounded-lg border border-white/15 bg-white/5">
+                <div className="w-6 h-6 rounded-md bg-sky-400/20 border border-sky-300/30 text-sky-100 flex items-center justify-center text-[10px] font-bold">
                   {admin.full_name?.charAt(0)?.toUpperCase() || 'A'}
                 </div>
-                <span className="text-xs font-semibold text-white max-w-[120px] truncate">{admin.full_name}</span>
+                <span className="text-xs font-semibold text-white max-w-[110px] truncate">{admin.full_name}</span>
               </div>
 
               <button
                 type="button"
                 onClick={handleLogout}
-                className="px-3.5 min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-red-500/90 hover:bg-red-600 border border-red-400/30 text-white shadow-xs cursor-pointer transition"
+                title="Sign out of administrator session"
+                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-red-500/90 hover:border-red-400/50 text-sky-100 hover:text-white font-semibold cursor-pointer transition"
               >
-                <i className="fas fa-power-off" />
+                <i className="fas fa-arrow-right-from-bracket text-xs" />
                 <span className="hidden sm:inline">Sign Out</span>
               </button>
             </div>
@@ -1432,10 +1434,10 @@ export default function AdminPortalPage() {
             };
 
             return (
-              <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5 items-start">
-                {/* Main Overview Workspace */}
+              <div className="space-y-4">
+                {/* Main Overview Workspace (Full Width — HydroOps Assistant opens from Top Header Bar) */}
                 <div className="space-y-4 min-w-0">
-                  {/* Page Heading */}
+                  {/* Page Heading + Operational Live Status & Session Info */}
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h1 className="text-xl sm:text-2xl font-black text-[#0F294A]">
@@ -1444,6 +1446,27 @@ export default function AdminPortalPage() {
                       <p className="text-xs text-slate-500 mt-0.5">
                         Unified view of river monitoring, flood forecasts, landslide alerts, weather and system health.
                       </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        Database Live
+                      </span>
+                      {slClock && (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-mono text-[11.5px] font-medium">
+                          <i className="far fa-clock text-slate-400" />
+                          <span>{slClock} IST</span>
+                        </span>
+                      )}
+                      {sessionRemaining && (
+                        <span
+                          title="Administrator session automatically expires 6 hours after login"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-mono text-[11.5px] font-semibold"
+                        >
+                          <i className="fas fa-hourglass-half text-amber-600 text-[10px]" />
+                          <span>Session {sessionRemaining}</span>
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -1943,11 +1966,6 @@ export default function AdminPortalPage() {
                       </div>
                     </div>
                   </div>
-                </div>
-
-                {/* Right Column: Google Gemini Read-Only Admin Help Desk */}
-                <div className="xl:sticky xl:top-20">
-                  <AdminHelpDesk adminName={admin.full_name || admin.username} />
                 </div>
               </div>
             );
@@ -4855,6 +4873,34 @@ export default function AdminPortalPage() {
 
         <Footer variant="light" />
       </div>
+
+      {/* Floating Bottom-Right Percy AI Robot Launcher (Hidden when Drawer is Open) */}
+      {!assistantOpen && (
+        <button
+          type="button"
+          onClick={() => setAssistantOpen(true)}
+          title="Ask Percy — AI Operations Assistant"
+          aria-label="Open Percy AI Operations Assistant"
+          className="fixed bottom-5 right-5 z-40 group flex items-center gap-2.5 pl-2.5 pr-4 py-2 rounded-full bg-gradient-to-r from-[#061326] via-[#0A1F3F] to-[#0D2B52] hover:from-[#0B2242] hover:to-[#133A6E] text-white border border-sky-400/35 shadow-xl shadow-slate-950/30 hover:shadow-2xl hover:-translate-y-0.5 transition-all cursor-pointer"
+        >
+          <span className="relative flex items-center justify-center w-8 h-8 rounded-full bg-white/10 border border-sky-300/30">
+            <PercyRobotIcon className="w-6 h-6" />
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#061326]" />
+          </span>
+          <span className="flex flex-col text-left leading-tight">
+            <span className="text-xs font-bold tracking-tight text-white">Percy</span>
+            <span className="text-[10px] text-sky-200/80 font-medium">AI Ops Assistant</span>
+          </span>
+        </button>
+      )}
+
+      {/* Collapsible Percy Slide-Over Drawer (Triggered from Top Header Bar or Bottom-Right AI Robot) */}
+      <AdminHelpDesk
+        adminName={admin.full_name || admin.username}
+        activeSection={activeNavLabel}
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+      />
     </div>
   );
 }

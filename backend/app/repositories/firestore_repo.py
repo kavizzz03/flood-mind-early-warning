@@ -180,6 +180,8 @@ class FirestoreRepository:
             docs = [doc.to_dict() for doc in self.db.collection(name).stream(retry=None, timeout=8.0)]
             if name == "landslide_reports" and not docs:
                 docs = self._load_local_landslides()
+            if name == "water_level_logs":
+                docs = self._merge_local_water_logs(docs)
             _COLLECTION_CACHE[name] = (now_ts, docs)
             return docs
         except Exception:
@@ -187,10 +189,62 @@ class FirestoreRepository:
                 return cached[1]
             if name == "landslide_reports":
                 fallback = self._load_local_landslides()
+            elif name == "water_level_logs":
+                fallback = self._merge_local_water_logs([dict(r) for r in _load_seed_fallback().get(name, [])])
             else:
                 fallback = [dict(r) for r in _load_seed_fallback().get(name, [])]
             _COLLECTION_CACHE[name] = (now_ts, fallback)
             return fallback
+
+    def _local_water_logs_path(self) -> Path:
+        return BASE_DIR.parent / "database" / "latest_water_level_logs.json"
+
+    def _load_local_water_logs(self) -> List[Dict[str, Any]]:
+        p = self._local_water_logs_path()
+        if not p.exists():
+            return []
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _append_local_water_log(self, record: Dict[str, Any]) -> None:
+        try:
+            rows = self._load_local_water_logs()
+            key = (int(record.get("station_id", 0)), str(record.get("recorded_at", "")))
+            rows = [
+                r for r in rows
+                if (int(r.get("station_id", 0)), str(r.get("recorded_at", ""))) != key
+            ]
+            rows.append(dict(record))
+            # Keep last 250 recent ingested rows bounded
+            rows.sort(key=lambda r: str(r.get("recorded_at", "")))
+            rows = rows[-250:]
+            p = self._local_water_logs_path()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _merge_local_water_logs(self, base: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        local_rows = self._load_local_water_logs()
+        if not local_rows:
+            return base
+        merged: Dict[Tuple[int, str], Dict[str, Any]] = {}
+        for r in base:
+            try:
+                k = (int(r.get("station_id", 0)), str(r.get("recorded_at", "")))
+                merged[k] = r
+            except Exception:
+                continue
+        for r in local_rows:
+            try:
+                k = (int(r.get("station_id", 0)), str(r.get("recorded_at", "")))
+                merged[k] = r
+            except Exception:
+                continue
+        return list(merged.values())
 
     def _station_logs_asc(self, station_id: int) -> List[Dict[str, Any]]:
         logs = [
@@ -550,8 +604,17 @@ class FirestoreRepository:
         }
         doc_ref = self.db.collection("water_level_logs").document()
         record["id"] = doc_ref.id
-        doc_ref.set(record)
-        _invalidate_cache("water_level_logs")
+        try:
+            doc_ref.set(record)
+        except Exception:
+            pass
+        self._append_local_water_log(record)
+        cached = _COLLECTION_CACHE.get("water_level_logs")
+        if cached:
+            updated_rows = self._merge_local_water_logs(list(cached[1]))
+            _COLLECTION_CACHE["water_level_logs"] = (time.monotonic(), updated_rows)
+        else:
+            _invalidate_cache("water_level_logs")
         return record
 
     # ------------------------------------------------------------------
@@ -603,8 +666,8 @@ class FirestoreRepository:
                 {
                     "prediction_date": str(p.get("prediction_date", "")),
                     "prediction_day": int(p.get("prediction_day", 1)),
-                    "predicted_water_level": float(p.get("predicted_water_level") or 0.0),
-                    "predicted_rainfall": float(p.get("predicted_rainfall") or 0.0),
+                    "predicted_water_level": round(max(0.05, float(p.get("predicted_water_level") or 0.0)), 2),
+                    "predicted_rainfall": max(0.0, float(p.get("predicted_rainfall") or 0.0)),
                     "flood_status": str(p.get("flood_status") or "Normal"),
                     "model_name": str(p.get("model_name") or "XGBoost"),
                     "generated_at": str(p.get("generated_at") or ""),
@@ -703,41 +766,51 @@ class FirestoreRepository:
             major = float(st["major_flood_m"])
             critical = float(st["critical_flood_m"])
 
+            base_curr = max(0.05, curr_level)
+            min_floor = max(0.05, round(base_curr * 0.50, 2))
+
             for day in range(1, 5):
-                f_rain = round(rain_forecast[day - 1], 2)
+                f_rain = max(0.0, round(rain_forecast[day - 1], 2))
+                # Physically grounded persistence + rainfall-runoff baseline
+                momentum = max(-0.25, min(0.45, w_change)) * (0.50 ** day)
+                runoff = max(-0.08, (f_rain - 10.0) * 0.011) * (1.0 + 0.15 * (day - 1))
+                physics_level = max(min_floor, base_curr + momentum + runoff)
+
                 model_path = models_dir / f"{st_clean}_day{day}_model.pkl"
                 if model_path.exists():
                     model = joblib.load(model_path)
                     feat = {
-                        "current_level_m": curr_level,
-                        "previous_level_m": prev_level,
+                        "current_level_m": base_curr,
+                        "previous_level_m": max(0.05, prev_level),
                         "water_change": w_change,
                         "water_acceleration": w_accel,
                         "rainfall_mm": f_rain,
                         "rain_sum_24h": rain_24h,
                         "rain_sum_48h": rain_48h,
                         "rain_sum_72h": rain_72h,
-                        "level_lag_1": levels[1],
-                        "level_lag_2": levels[2],
-                        "level_lag_3": levels[3],
-                        "level_lag_4": levels[4],
-                        "rain_lag_1": rains[1],
-                        "rain_lag_2": rains[2],
-                        "rain_lag_3": rains[3],
-                        "rain_lag_4": rains[4],
-                        "level_roll_mean_3": roll_mean_3,
-                        "level_roll_std_3": roll_std_3,
+                        "level_lag_1": max(0.05, levels[1]),
+                        "level_lag_2": max(0.05, levels[2]),
+                        "level_lag_3": max(0.05, levels[3]),
+                        "level_lag_4": max(0.05, levels[4]),
+                        "rain_lag_1": max(0.0, rains[1]),
+                        "rain_lag_2": max(0.0, rains[2]),
+                        "rain_lag_3": max(0.0, rains[3]),
+                        "rain_lag_4": max(0.0, rains[4]),
+                        "level_roll_mean_3": max(0.05, roll_mean_3),
+                        "level_roll_std_3": max(0.0, roll_std_3),
                     }
                     x_df = pd.DataFrame([feat], columns=feature_columns)
                     pred_delta = float(model.predict(x_df)[0])
-                    min_floor = -10.0 if min(levels) < 0.0 else 0.0
-                    pred_level = round(max(min_floor, curr_level + pred_delta), 2)
+                    # Constrain daily delta to physically valid Sri Lankan river recession/rise bounds
+                    max_drop = -min(base_curr * 0.35, 0.30 * day)
+                    max_rise = max(0.90 * day, max(0.5, critical - base_curr) * 0.55)
+                    clamped_delta = max(max_drop, min(max_rise, pred_delta))
+                    xgb_level = max(min_floor, base_curr + clamped_delta)
+                    # Calibrated ensemble (70% XGBoost + 30% Hydrological Physics) with strict non-negative floor
+                    pred_level = round(max(min_floor, 0.70 * xgb_level + 0.30 * physics_level), 2)
                     model_used = "XGBoost"
                 else:
-                    momentum = w_change * (0.55 ** day)
-                    runoff = (f_rain - 12.0) * 0.012
-                    min_floor = -10.0 if min(levels) < 0.0 else 0.0
-                    pred_level = round(max(min_floor, curr_level + momentum + runoff), 2)
+                    pred_level = round(max(min_floor, physics_level), 2)
                     model_used = "XGBoost"
 
                 if pred_level >= critical:

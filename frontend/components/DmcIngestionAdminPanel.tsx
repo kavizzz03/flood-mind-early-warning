@@ -1,6 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+interface LatestDbReading {
+  station_id: number;
+  station_name: string;
+  river_key: string;
+  unit: string;
+  water_level: number | null;
+  rainfall_mm: number;
+  alert_status: string;
+  alert_flood_m?: number | null;
+  minor_flood_m?: number | null;
+  major_flood_m?: number | null;
+  recorded_at: string;
+}
 
 interface DmcIngestionStatus {
   status: 'completed' | 'skipped' | 'never_run' | string;
@@ -8,12 +22,16 @@ interface DmcIngestionStatus {
   pdf_url?: string;
   pdf_filename?: string;
   pdf_sha256?: string;
+  pdf_deleted_after_ingest?: boolean;
   report_datetime?: string;
   ingested_counts?: Record<string, number>;
   total_ingested?: number;
   ml_forecast_triggered?: boolean;
   reason?: string;
   errors?: string[];
+  last_db_updated_at?: string | null;
+  db_counts_by_river?: Record<string, number>;
+  latest_db_readings?: LatestDbReading[];
 }
 
 interface DmcIngestionAdminPanelProps {
@@ -32,6 +50,20 @@ export default function DmcIngestionAdminPanel({ onNotice }: DmcIngestionAdminPa
   const [loading, setLoading] = useState<boolean>(true);
   const [running, setRunning] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [riverFilter, setRiverFilter] = useState<string>('all');
+  const [stationSearch, setStationSearch] = useState<string>('');
+
+  const filteredReadings = useMemo(() => {
+    const list = data?.latest_db_readings ?? [];
+    const q = stationSearch.trim().toLowerCase();
+    return list.filter((row) => {
+      if (riverFilter !== 'all' && row.river_key !== riverFilter) return false;
+      if (q && !row.station_name.toLowerCase().includes(q) && !row.river_key.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [data?.latest_db_readings, riverFilter, stationSearch]);
 
   const fetchStatus = useCallback(async () => {
     setLoading(true);
@@ -40,7 +72,14 @@ export default function DmcIngestionAdminPanel({ onNotice }: DmcIngestionAdminPa
       const res = await fetch('/api/admin/ingest-dmc/status', { credentials: 'include' });
       if (!res.ok) {
         const text = await res.text();
-        throw new Error(text || `Failed with status ${res.status}`);
+        let detail = text;
+        try {
+          const parsed = JSON.parse(text);
+          detail = parsed.detail || parsed.error || text;
+        } catch {
+          // keep raw text
+        }
+        throw new Error(detail || `Failed with status ${res.status}`);
       }
       const json: DmcIngestionStatus = await res.json();
       setData(json);
@@ -65,7 +104,14 @@ export default function DmcIngestionAdminPanel({ onNotice }: DmcIngestionAdminPa
       );
       if (!res.ok) {
         const text = await res.text();
-        throw new Error(text || `Ingestion failed with status ${res.status}`);
+        let detail = text;
+        try {
+          const parsed = JSON.parse(text);
+          detail = parsed.detail || parsed.error || text;
+        } catch {
+          // keep raw text
+        }
+        throw new Error(detail || `Ingestion failed with status ${res.status}`);
       }
       const json: DmcIngestionStatus = await res.json();
       setData(json);
@@ -101,12 +147,16 @@ export default function DmcIngestionAdminPanel({ onNotice }: DmcIngestionAdminPa
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-xl font-bold text-slate-900">DMC Hydrological PDF Pipeline</h2>
               {statusBadge()}
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <i className="fas fa-trash-can-arrow-up text-[10px]" />
+                {data?.pdf_deleted_after_ingest ? 'Downloaded PDF Deleted After DB Save' : 'Auto-Delete PDF After DB Save'}
+              </span>
             </div>
             <p className="text-sm text-slate-500 mt-1">
-              Fetches the latest DMC water level &amp; rainfall PDF, extracts all 4 rivers, updates Firestore, and triggers ML forecasts.
+              Fetches the latest DMC water level &amp; rainfall PDF, stores all 4 rivers in the database, automatically deletes the temporary PDF, and queues ML forecasts.
             </p>
           </div>
 
@@ -150,38 +200,44 @@ export default function DmcIngestionAdminPanel({ onNotice }: DmcIngestionAdminPa
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Report Timestamp</div>
-          <div className="text-lg font-bold text-slate-900 mt-1">
-            {loading ? 'Loading...' : data?.report_datetime || '—'}
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Last DB Data Update</div>
+          <div className="text-base font-bold text-slate-900 mt-1 font-mono">
+            {loading ? 'Loading...' : data?.last_db_updated_at || data?.report_datetime || '—'}
           </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Latest recorded_at in DB</div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Last Ingested</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Last PDF Sync Run</div>
           <div className="text-sm font-semibold text-slate-800 mt-1.5">
             {data?.ingested_at ? new Date(data.ingested_at).toLocaleString() : '—'}
           </div>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Stations Updated</div>
-          <div className="text-lg font-bold text-slate-900 mt-1">
-            {data?.total_ingested ?? 0} <span className="text-sm font-normal text-slate-400">/ 21</span>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {data?.report_datetime ? `Report: ${data.report_datetime}` : 'Awaiting next DMC PDF'}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">ML Forecast</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">DB Stations Active</div>
           <div className="text-lg font-bold text-slate-900 mt-1">
-            {data?.ml_forecast_triggered ? 'Triggered' : '—'}
+            {data?.latest_db_readings?.length ?? data?.total_ingested ?? 0}{' '}
+            <span className="text-sm font-normal text-slate-400">/ 21</span>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">ML Forecast &amp; PDF Cleanup</div>
+          <div className="text-sm font-bold text-slate-900 mt-1.5">
+            {data?.ml_forecast_triggered ? 'ML Queued' : 'Ready'} &bull;{' '}
+            <span className="text-emerald-700">{data?.pdf_deleted_after_ingest ? 'PDF Deleted' : 'Auto-Clean'}</span>
           </div>
         </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500 mb-4">
-          Extracted Stations by River
+          Stations Stored in DB by River
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {RIVER_CARDS.map((river) => {
-            const count = data?.ingested_counts?.[river.key] ?? 0;
+            const count = data?.db_counts_by_river?.[river.key] ?? data?.ingested_counts?.[river.key] ?? 0;
             return (
               <div key={river.key} className={`rounded-xl border p-4 ${river.accent}`}>
                 <div className="text-sm font-semibold">{river.label}</div>
@@ -191,6 +247,105 @@ export default function DmcIngestionAdminPanel({ onNotice }: DmcIngestionAdminPa
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Latest Stored DB Water Level & Rainfall Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Latest River Water Levels &amp; Rainfall (From Database)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Showing latest stored telemetry across all 21 stations &bull; Last DB update:{' '}
+              <span className="font-mono font-semibold text-slate-700">{data?.last_db_updated_at || '—'}</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              {(['all', 'kelani', 'kalu', 'nilwala', 'mahaweli'] as const).map((rk) => (
+                <button
+                  key={rk}
+                  type="button"
+                  onClick={() => setRiverFilter(rk)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize transition cursor-pointer ${
+                    riverFilter === rk ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {rk === 'all' ? 'All Rivers' : rk}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={stationSearch}
+              onChange={(e) => setStationSearch(e.target.value)}
+              placeholder="Search station..."
+              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-2.5 text-left">Station</th>
+                <th className="px-4 py-2.5 text-left">River</th>
+                <th className="px-4 py-2.5 text-right">Water Level</th>
+                <th className="px-4 py-2.5 text-right">Rainfall (mm)</th>
+                <th className="px-4 py-2.5 text-center">Alert Status</th>
+                <th className="px-4 py-2.5 text-right">Last Updated (DB)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400 text-sm">
+                    Loading latest database records...
+                  </td>
+                </tr>
+              ) : filteredReadings.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400 text-sm">
+                    No matching station telemetry found in database.
+                  </td>
+                </tr>
+              ) : (
+                filteredReadings.map((row) => {
+                  const stUp = (row.alert_status || '').toUpperCase();
+                  const badgeCls = stUp.includes('CRITICAL') || stUp.includes('MAJOR')
+                    ? 'bg-red-100 text-red-800 border-red-200'
+                    : stUp.includes('MINOR')
+                    ? 'bg-orange-100 text-orange-800 border-orange-200'
+                    : stUp.includes('ALERT')
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : 'bg-emerald-100 text-emerald-800 border-emerald-200';
+                  return (
+                    <tr key={row.station_id} className="hover:bg-slate-50/70 transition">
+                      <td className="px-4 py-2.5 font-semibold text-slate-900">{row.station_name}</td>
+                      <td className="px-4 py-2.5 capitalize text-slate-600">{row.river_key}</td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">
+                        {row.water_level !== null ? `${row.water_level.toFixed(2)} ${row.unit}` : '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-slate-700">
+                        {row.rainfall_mm.toFixed(1)} mm
+                      </td>
+                      <td className="px-4 py-2.5 text-center">
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeCls}`}>
+                          {row.alert_status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-xs text-slate-600">
+                        {row.recorded_at || '—'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
