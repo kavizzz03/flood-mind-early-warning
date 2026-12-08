@@ -130,7 +130,7 @@ class AuthActionIn(BaseModel):
     full_name: str = ""
     email: str = ""
     address: str = ""
-    river_key: str = "kelani"
+    river_key: str = ""
     district: str = ""
     local_authority: str = ""
     gn_zone: str = ""
@@ -279,7 +279,7 @@ class AdminSubscriberIn(BaseModel):
     full_name: str
     email: str
     address: str = ""
-    river_key: str = "kelani"
+    river_key: str = ""
     district: str
     local_authority: str
     gn_zone: str

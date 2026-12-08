@@ -1105,16 +1105,16 @@ export default function AskFlowLauncher({
 
   return (
     <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 sm:bottom-6 sm:right-6 z-[60] flex flex-col items-end">
-      {/* Chat Window: Full-screen on mobile, floating 420px panel on desktop */}
+      {/* Chat Window: Floating card on both mobile and desktop */}
       {open && !minimized && (
         <div
           role="dialog"
           aria-modal="false"
           aria-label={`Flow — ${copy.subtitle}`}
-          className="fm-chat-panel-in fixed inset-0 z-[70] h-[100dvh] w-full rounded-none sm:static sm:z-auto sm:mb-3 sm:w-[420px] sm:max-w-[440px] sm:h-[min(600px,calc(100dvh-6rem))] sm:rounded-2xl bg-white sm:border sm:border-[#D6E2EA] sm:shadow-[0_16px_44px_rgba(11,35,64,0.18)] overflow-hidden flex flex-col"
+          className="fm-chat-panel-in mb-3 w-[calc(100vw-1.5rem)] sm:w-[420px] max-w-[440px] h-[min(590px,calc(100dvh-6.5rem))] sm:h-[min(600px,calc(100dvh-6rem))] rounded-2xl bg-white border border-[#D6E2EA] shadow-[0_16px_44px_rgba(11,35,64,0.18)] overflow-hidden flex flex-col"
         >
           {/* 1. Compact Header with FloodMind branding */}
-          <div className="shrink-0 bg-[#0B2340] text-white pt-[env(safe-area-inset-top)] sm:pt-0">
+          <div className="shrink-0 bg-[#0B2340] text-white">
             <div className="px-4 py-3 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <FloodMindMark size={30} variant="dark" className="shrink-0" />
@@ -1418,7 +1418,7 @@ export default function AskFlowLauncher({
           </form>
 
           {/* 4. Compact Single-Row Utility Footer (assistant readiness vs. sensor data kept distinct) */}
-          <div className="shrink-0 px-3.5 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:pb-2 bg-white border-t border-[#EDF3F7] flex items-center justify-between gap-2 text-[11px]">
+          <div className="shrink-0 px-3.5 py-2 bg-white border-t border-[#EDF3F7] flex items-center justify-between gap-2 text-[11px]">
             <span className="inline-flex items-center gap-1.5 text-[#475569] font-medium whitespace-nowrap">
               <span className="w-1.5 h-1.5 rounded-full bg-[#087985]" aria-hidden="true" />
               <span>{copy.assistantReady}</span>

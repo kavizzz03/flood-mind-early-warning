@@ -94,6 +94,39 @@ def _current_phone(request: Request) -> Optional[str]:
     return read_session_token(request.cookies.get(cookie_name))
 
 
+def _resolve_river_key(
+    repo: FirestoreRepository,
+    explicit_river_key: str,
+    district: str,
+    authority: str,
+    gn: str,
+    fallback: str = "kelani",
+) -> str:
+    """Resolve the river_key for a subscriber from explicit input or their chosen zone."""
+    cleaned = (explicit_river_key or "").strip().lower()
+    if cleaned:
+        return cleaned
+    if district or authority or gn:
+        d_low = district.strip().lower()
+        a_low = authority.strip().lower()
+        g_low = gn.strip().lower()
+        for loc in repo.list_locations(None):
+            if (
+                str(loc.get("district") or "").strip().lower() == d_low
+                and str(loc.get("local_authority") or "").strip().lower() == a_low
+                and str(loc.get("gn_zone") or "").strip().lower() == g_low
+            ):
+                rk = str(loc.get("river_key") or "").strip().lower()
+                if rk:
+                    return rk
+        for loc in repo.list_locations(None):
+            if str(loc.get("gn_zone") or "").strip().lower() == g_low:
+                rk = str(loc.get("river_key") or "").strip().lower()
+                if rk:
+                    return rk
+    return (fallback or "kelani").strip().lower()
+
+
 def _set_session_cookie(response: Response, phone_number: str) -> None:
     settings = get_settings()
     response.set_cookie(
@@ -362,13 +395,16 @@ def auth_action(
         if repo.get_subscriber(phone):
             return fail("This phone number is already registered.")
 
+        resolved_river_key = _resolve_river_key(
+            repo, body.river_key, district, authority, gn
+        )
         subscriber_payload: Dict[str, Any] = {
             "phone_number": phone,
             "password_hash": hash_password(password) if password else "",
             "full_name": name,
             "email": email,
             "address": address,
-            "river_key": (body.river_key or "kelani").strip().lower(),
+            "river_key": resolved_river_key,
             "district": district,
             "local_authority": authority,
             "gn_zone": gn,
@@ -405,10 +441,19 @@ def auth_action(
         if not name or not email:
             return fail("Name and email cannot be empty.")
 
+        resolved_river_key = _resolve_river_key(
+            repo,
+            body.river_key,
+            district,
+            authority,
+            gn,
+            fallback=str(cur.get("river_key") or "kelani"),
+        )
         repo.update_subscriber(signed_phone, {
             "full_name": name,
             "email": email,
             "address": address,
+            "river_key": resolved_river_key,
             "district": district,
             "local_authority": authority,
             "gn_zone": gn,
@@ -618,12 +663,20 @@ def admin_create_subscriber(
     if repo.get_subscriber(phone):
         return {"success": False, "message": "Phone number already registered."}
 
+    resolved_river_key = _resolve_river_key(
+        repo,
+        getattr(body, "river_key", ""),
+        body.district.strip(),
+        body.local_authority.strip(),
+        body.gn_zone.strip(),
+    )
     repo.create_subscriber({
         "phone_number": phone,
         "password_hash": hash_password(body.password),
         "full_name": body.full_name.strip(),
         "email": body.email.strip(),
         "address": body.address.strip(),
+        "river_key": resolved_river_key,
         "district": body.district.strip(),
         "local_authority": body.local_authority.strip(),
         "gn_zone": body.gn_zone.strip(),

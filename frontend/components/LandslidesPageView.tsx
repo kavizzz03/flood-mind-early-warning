@@ -22,20 +22,32 @@ import AppHeader from '@/components/AppHeader';
 import Footer from '@/components/Footer';
 import { useRiver } from '@/components/RiverContext';
 import WarningSeverityBadge from '@/components/WarningSeverityBadge';
-import {
-  LandslideEntryAnimation,
-  LandslideSlopeAnimation,
-} from '@/components/DisasterAnimations';
 import LocationWarningModal from '@/components/LocationWarningModal';
 import LandslideRiskMap from '@/components/LandslideRiskMap';
 import { evaluateAlert, type FloodAlert } from '@/components/AlertModal';
-
-const LOCALE_SWITCH_SCROLL_KEY = 'floodmind_switch_scroll_y';
 
 interface AreaOption {
   value: string;
   label: string;
   zone?: Zone;
+}
+
+// Session-level cache so returning to the Landslides page displays immediately without loading skeletons
+interface LandslideSessionCache {
+  reports: PublicLandslideItem[];
+  locations: Zone[];
+  stations: StationInfo[];
+  syncedAtMs: number;
+}
+
+const CACHE_TTL_MS = 2 * 60 * 1000;
+const SKELETON_DELAY_MS = 150;
+let sessionCache: LandslideSessionCache | null = null;
+
+function getFreshCache(): LandslideSessionCache | null {
+  if (!sessionCache) return null;
+  if (Date.now() - sessionCache.syncedAtMs > CACHE_TTL_MS) return null;
+  return sessionCache;
 }
 
 export default function LandslidesPageView() {
@@ -45,47 +57,21 @@ export default function LandslidesPageView() {
   const router = useRouter();
   const { selectedRiverId, activeRiver } = useRiver();
 
-  // Entry loading animation: renders whenever the Landslides page loads;
-  // skips only on locale switch or prefers-reduced-motion.
-  const [showEntryAnim, setShowEntryAnim] = useState(true);
-  const entryInitializedRef = useRef(false);
+  const initialCache = getFreshCache();
 
-  useEffect(() => {
-    if (entryInitializedRef.current) return;
-    entryInitializedRef.current = true;
-
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    let skipIntro = false;
-    try {
-      skipIntro = window.sessionStorage.getItem(LOCALE_SWITCH_SCROLL_KEY) !== null;
-    } catch {
-      /* ignore */
-    }
-
-    if (prefersReduced || skipIntro) {
-      const rafId = window.requestAnimationFrame(() => {
-        setShowEntryAnim(false);
-      });
-      return () => window.cancelAnimationFrame(rafId);
-    }
-  }, []);
-
-  const handleEntryComplete = useCallback(() => {
-    setShowEntryAnim(false);
-  }, []);
-
-  // Data state
-  const [reports, setReports] = useState<PublicLandslideItem[]>([]);
-  const [locations, setLocations] = useState<Zone[]>(KELANI_ZONES);
-  const [stations, setStations] = useState<StationInfo[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Data state (hydrates immediately from session cache when available)
+  const [reports, setReports] = useState<PublicLandslideItem[]>(() => initialCache?.reports ?? []);
+  const [locations, setLocations] = useState<Zone[]>(() => initialCache?.locations ?? KELANI_ZONES);
+  const [stations, setStations] = useState<StationInfo[]>(() => initialCache?.stations ?? []);
+  const [loading, setLoading] = useState<boolean>(() => !initialCache);
+  const [skeletonDelayElapsed, setSkeletonDelayElapsed] = useState<boolean>(false);
+  const showSkeleton = loading && skeletonDelayElapsed;
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [landslideFetchError, setLandslideFetchError] = useState(false);
   const [floodFetchError, setFloodFetchError] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(() =>
+    initialCache ? new Date(initialCache.syncedAtMs) : null,
+  );
 
   // Past bulletins UI state
   const [showPast, setShowPast] = useState(false);
@@ -99,8 +85,22 @@ export default function LandslidesPageView() {
   const [modalOpen, setModalOpen] = useState(false);
   const dismissedKeyRef = useRef<string | null>(null);
 
-  const loadData = useCallback(async (showSpinner = true) => {
-    if (showSpinner) setLoading(true);
+  // Delay skeleton visibility slightly so fast loads never flash placeholders
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => {
+      setSkeletonDelayElapsed(true);
+    }, SKELETON_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+
+  const loadData = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) {
+      setRefreshing(true);
+    } else if (!getFreshCache()) {
+      setLoading(true);
+    }
+
     let lsErr = false;
     let flErr = false;
 
@@ -116,16 +116,36 @@ export default function LandslidesPageView() {
       }),
     ]);
 
+    const now = new Date();
     setLandslideFetchError(lsErr);
     setFloodFetchError(flErr);
-    if (lsRes) setReports(lsRes.items || []);
-    if (locRes && locRes.length > 0) setLocations(locRes);
-    if (stRes) setStations(stRes);
-    setLastSyncedAt(new Date());
+
+    const nextReports = lsRes ? lsRes.items || [] : null;
+    const nextLocations = locRes && locRes.length > 0 ? locRes : null;
+    const nextStations = stRes ?? null;
+
+    if (nextReports !== null) setReports(nextReports);
+    if (nextLocations !== null) setLocations(nextLocations);
+    if (nextStations !== null) setStations(nextStations);
+
+    if (!lsErr) {
+      sessionCache = {
+        reports: nextReports ?? [],
+        locations: nextLocations ?? sessionCache?.locations ?? KELANI_ZONES,
+        stations: nextStations ?? sessionCache?.stations ?? [],
+        syncedAtMs: now.getTime(),
+      };
+    }
+
+    setLastSyncedAt(now);
     setLoading(false);
+    setSkeletonDelayElapsed(false);
+    setRefreshing(false);
   }, []);
 
   useEffect(() => {
+    // If fresh cache exists, display immediately and do not block or show loading
+    if (getFreshCache()) return;
     const timer = window.setTimeout(() => {
       void loadData(false);
     }, 0);
@@ -143,7 +163,54 @@ export default function LandslidesPageView() {
     return { activeBulletin: recent[0] ?? null, pastReports: past };
   }, [reports, referenceNowMs]);
 
-  // Build unified district list from both administrative zones and active/past landslide bulletins
+  const latestPastBulletin = pastReports[0] ?? null;
+
+  // Derived real metrics for the Hero status panel (single source of truth)
+  const activeDistrictCount = activeBulletin?.districts?.length ?? 0;
+  const activeTotalAreas = useMemo(() => {
+    if (!activeBulletin) return 0;
+    if (typeof activeBulletin.summary?.total_affected_dsds === 'number') {
+      return activeBulletin.summary.total_affected_dsds;
+    }
+    return (activeBulletin.districts ?? []).reduce(
+      (sum, d) =>
+        sum +
+        (d.level_3_red?.length ?? 0) +
+        (d.level_2_amber?.length ?? 0) +
+        (d.level_1_yellow?.length ?? 0),
+      0,
+    );
+  }, [activeBulletin]);
+
+  const activeHighestLevel: LandslideLevel | null = useMemo(() => {
+    if (!activeBulletin) return null;
+    if ((activeBulletin.summary?.level_3_red_count ?? 0) > 0) return 'red';
+    if ((activeBulletin.summary?.level_2_amber_count ?? 0) > 0) return 'amber';
+    if ((activeBulletin.summary?.level_1_yellow_count ?? 0) > 0) return 'yellow';
+    for (const d of activeBulletin.districts ?? []) {
+      const lvl = getDistrictHighestLevel(d);
+      if (lvl === 'red') return 'red';
+    }
+    for (const d of activeBulletin.districts ?? []) {
+      const lvl = getDistrictHighestLevel(d);
+      if (lvl === 'amber') return 'amber';
+    }
+    for (const d of activeBulletin.districts ?? []) {
+      const lvl = getDistrictHighestLevel(d);
+      if (lvl === 'yellow') return 'yellow';
+    }
+    return null;
+  }, [activeBulletin]);
+
+  const latestBulletinTimestamp = useMemo(() => {
+    const target = activeBulletin ?? latestPastBulletin;
+    if (!target) return null;
+    return target.published_iso
+      ? formatDateTime(target.published_iso, locale, true)
+      : target.analyzed_at || null;
+  }, [activeBulletin, latestPastBulletin, locale]);
+
+  // Build unified district list from both administrative zones and active landslide bulletin
   const districtOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const z of locations) {
@@ -153,7 +220,7 @@ export default function LandslidesPageView() {
       if (d.district) map.set(d.district.trim().toLowerCase(), d.district.trim());
     }
     return Array.from(map.values()).sort((a, b) =>
-      getLocalizedDistrictName(a, locale).localeCompare(getLocalizedDistrictName(b, locale))
+      getLocalizedDistrictName(a, locale).localeCompare(getLocalizedDistrictName(b, locale)),
     );
   }, [locations, activeBulletin, locale]);
 
@@ -163,7 +230,6 @@ export default function LandslidesPageView() {
     const targetDist = selectedDistrict.trim().toLowerCase();
     const byKey = new Map<string, AreaOption>();
 
-    // 1. From administrative zones model (GN Zones)
     for (const z of locations) {
       if (z.district.trim().toLowerCase() !== targetDist) continue;
       const key = z.gn_zone.trim().toLowerCase();
@@ -176,9 +242,8 @@ export default function LandslidesPageView() {
       }
     }
 
-    // 2. From active landslide bulletin DSD / GA areas in that district
     const bulletinDist = (activeBulletin?.districts ?? []).find(
-      (d) => d.district.trim().toLowerCase() === targetDist
+      (d) => d.district.trim().toLowerCase() === targetDist,
     );
     if (bulletinDist) {
       const allDsds = [
@@ -209,24 +274,21 @@ export default function LandslidesPageView() {
       let floodAlert: FloodAlert | null = null;
       let floodLookupFailed = floodFetchError;
 
-      // 1. Check live landslide bulletin for district & area
       const landslideMatch = matchLandslideForLocation(activeBulletin, district, areaValue);
 
-      // 2. Check live flood telemetry for the selected GN zone / station
       if (matchedZone) {
         try {
           const zData = await api.zoneData(
             matchedZone.gn_zone,
             matchedZone.river_key || '',
             matchedZone.district,
-            matchedZone.local_authority
+            matchedZone.local_authority,
           );
           if (zData.current) {
             floodAlert = evaluateAlert(zData.current, matchedZone.river_key);
           }
           floodLookupFailed = false;
         } catch {
-          // Fallback to already-fetched global stations if zone-data fails
           if (matchedZone.station_id) {
             const st = stations.find((s) => s.id === matchedZone.station_id);
             if (st) {
@@ -240,15 +302,14 @@ export default function LandslidesPageView() {
           }
         }
       } else {
-        // Check if any station in this district (via locations mapping) has a flood alert
         const districtStationIds = new Set(
           locations
             .filter(
               (z) =>
                 z.district.trim().toLowerCase() === district.trim().toLowerCase() &&
-                z.station_id != null
+                z.station_id != null,
             )
-            .map((z) => z.station_id as number)
+            .map((z) => z.station_id as number),
         );
         for (const st of stations) {
           if (!districtStationIds.has(st.id)) continue;
@@ -261,7 +322,7 @@ export default function LandslidesPageView() {
       }
 
       const dataUnavailable =
-        (landslideFetchError && !landslideMatch) && (floodLookupFailed && !floodAlert);
+        landslideFetchError && !landslideMatch && floodLookupFailed && !floodAlert;
 
       const nextResult: LocationWarningCheckResult = {
         district,
@@ -286,7 +347,7 @@ export default function LandslidesPageView() {
         setModalOpen(false);
       }
     },
-    [activeBulletin, floodFetchError, landslideFetchError, locations, stations]
+    [activeBulletin, floodFetchError, landslideFetchError, locations, stations],
   );
 
   const handleDistrictChange = (nextDistrict: string) => {
@@ -334,7 +395,7 @@ export default function LandslidesPageView() {
       return;
     }
     const targetCard = document.getElementById(
-      `district-card-${(locationResult?.district || '').trim().toLowerCase().replace(/\s+/g, '-')}`
+      `district-card-${(locationResult?.district || '').trim().toLowerCase().replace(/\s+/g, '-')}`,
     );
     if (targetCard) {
       targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -349,13 +410,6 @@ export default function LandslidesPageView() {
       : lvl === 'amber'
         ? t('level2Label')
         : t('level1Label');
-
-  const activeHighestLevel: LandslideLevel = useMemo(() => {
-    if (!activeBulletin) return 'yellow';
-    if ((activeBulletin.summary?.level_3_red_count ?? 0) > 0) return 'red';
-    if ((activeBulletin.summary?.level_2_amber_count ?? 0) > 0) return 'amber';
-    return 'yellow';
-  }, [activeBulletin]);
 
   const syncedTimeLabel = lastSyncedAt
     ? t('lastSynced', { time: formatTimeHHMM(lastSyncedAt, locale) })
@@ -396,117 +450,274 @@ export default function LandslidesPageView() {
     </div>
   );
 
+  // Hero status pill styling
+  const heroStatusStyle = loading
+    ? {
+        pill: 'bg-white/10 border-white/20 text-[#D7EDF3]',
+        dot: 'bg-[#5EEAD4]',
+        label: t('statusChecking'),
+      }
+    : landslideFetchError
+      ? {
+          pill: 'bg-red-500/20 border-red-400/50 text-red-100',
+          dot: 'bg-red-400',
+          label: t('statusUnavailable'),
+        }
+      : activeBulletin
+        ? activeHighestLevel === 'red'
+          ? {
+              pill: 'bg-red-500/25 border-red-400/60 text-red-50',
+              dot: 'bg-red-400 animate-pulse motion-reduce:animate-none',
+              label: t('statusActive24h'),
+            }
+          : {
+              pill: 'bg-amber-500/20 border-amber-400/50 text-amber-100',
+              dot: 'bg-amber-400 animate-pulse motion-reduce:animate-none',
+              label: t('statusActive24h'),
+            }
+        : {
+            pill: 'bg-emerald-500/20 border-emerald-400/45 text-emerald-100',
+            dot: 'bg-emerald-400',
+            label: t('statusClear24h'),
+          };
+
+  const highestRiskDisplay = landslideFetchError
+    ? { label: t('heroValueUnavailable'), cls: 'text-red-200' }
+    : activeHighestLevel === 'red'
+      ? { label: t('level3Short'), cls: 'text-red-300' }
+      : activeHighestLevel === 'amber'
+        ? { label: t('level2Short'), cls: 'text-amber-300' }
+        : activeHighestLevel === 'yellow'
+          ? { label: t('level1Short'), cls: 'text-yellow-200' }
+          : { label: t('heroRiskNone'), cls: 'text-emerald-200' };
+
+  const bulletinSourceName =
+    activeBulletin?.metadata?.issuing_authority?.trim() || t('bulletinSourceDefault');
+
   return (
     <>
-      {showEntryAnim && (
-        <LandslideEntryAnimation
-          dataReady={!loading}
-          onComplete={handleEntryComplete}
-        />
-      )}
-
-      <div
-        className="min-h-dvh bg-[#F7F8F5] text-[#0B2340] flex flex-col overflow-x-hidden"
-      >
+      <div className="min-h-dvh bg-[#F7F8F5] text-[#0B2340] flex flex-col overflow-x-hidden">
         <AppHeader selectedRiverId={selectedRiverId} riverName={activeRiver.name} />
 
         <main className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 flex-1">
-          {/* A. Page Introduction Hero */}
-          <section className="rounded-2xl bg-gradient-to-br from-[#0B2340] via-[#103452] to-[#0E4A56] text-white border border-[#1E4E68] shadow-md overflow-hidden">
-            <div className="p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-              <div className="space-y-3 min-w-0 max-w-2xl">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
-                      landslideFetchError
-                        ? 'bg-red-500/20 border-red-400/50 text-red-100'
-                        : activeBulletin
-                          ? 'bg-amber-500/20 border-amber-400/50 text-amber-100'
-                          : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-100'
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        landslideFetchError
-                          ? 'bg-red-400'
-                          : activeBulletin
-                            ? 'bg-amber-400 animate-pulse'
-                            : 'bg-emerald-400'
-                      }`}
+          {/* A. Professional Landslide Hero Section */}
+          <section className="rounded-2xl bg-gradient-to-br from-[#0B2340] via-[#103452] to-[#0E4A56] text-white border border-[#1E4E68] shadow-sm overflow-hidden">
+            <div className="p-5 sm:p-6 lg:p-7 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5 lg:gap-7 items-center">
+              {/* Left: Title, status badge, description, sync info & risk legend */}
+              <div className="space-y-3 min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {loading && showSkeleton ? (
+                    <div
+                      className="h-6 w-48 rounded-full bg-white/15 animate-pulse motion-reduce:animate-none"
                       aria-hidden="true"
                     />
-                    <span>
-                      {landslideFetchError
-                        ? t('statusUnavailable')
-                        : activeBulletin
-                          ? t('statusActive24h')
-                          : t('statusClear24h')}
+                  ) : (
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${heroStatusStyle.pill}`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${heroStatusStyle.dot}`}
+                        aria-hidden="true"
+                      />
+                      <span>{heroStatusStyle.label}</span>
                     </span>
-                  </span>
-                  {syncedTimeLabel && (
+                  )}
+
+                  {syncedTimeLabel && !loading && (
                     <span className="text-[11px] text-[#CBE3EA] font-medium">
                       {syncedTimeLabel}
                     </span>
+                  )}
+
+                  {!loading && (
+                    <button
+                      type="button"
+                      onClick={() => void loadData(true)}
+                      disabled={refreshing}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-[#D7EDF3] transition cursor-pointer disabled:opacity-60"
+                    >
+                      <i
+                        className={`fas fa-arrows-rotate text-[10px] ${
+                          refreshing ? 'animate-spin motion-reduce:animate-none' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{t('mapRefreshData')}</span>
+                    </button>
                   )}
                 </div>
 
                 <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
                   {t('pageTitle')}
                 </h1>
-                <p className="text-sm text-[#D7EDF3] leading-relaxed">
+
+                <p className="text-sm text-[#D7EDF3] leading-relaxed max-w-2xl">
                   {t('pageDescription')}
                 </p>
 
-                {/* Official Severity Legend Strip */}
+                {/* Official Severity Level Strip */}
                 <div className="pt-1 flex flex-wrap gap-2 text-[11px] font-bold">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-600/90 text-white">
-                    <span className="w-2 h-2 rounded-full bg-white" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#DC2626]/90 text-white border border-red-400/30">
+                    <span className="w-2 h-2 rounded-full bg-white shrink-0" aria-hidden="true" />
                     {t('level3Short')}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/95 text-[#0B2340]">
-                    <span className="w-2 h-2 rounded-full bg-[#0B2340]" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#D97706]/95 text-white border border-amber-300/30">
+                    <span className="w-2 h-2 rounded-full bg-white shrink-0" aria-hidden="true" />
                     {t('level2Short')}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-yellow-300/95 text-[#0B2340]">
-                    <span className="w-2 h-2 rounded-full bg-[#0B2340]" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EAB308]/95 text-[#0B2340] border border-yellow-200/40">
+                    <span className="w-2 h-2 rounded-full bg-[#0B2340] shrink-0" aria-hidden="true" />
                     {t('level1Short')}
                   </span>
                 </div>
               </div>
 
-              <LandslideSlopeAnimation
-                active={Boolean(activeBulletin)}
-                severity={activeHighestLevel}
-                badgeText={activeBulletin ? t('illustrationWatch') : t('illustrationClear')}
-                className="sm:w-64 h-32"
-              />
+              {/* Right: Compact Professional Status Summary Panel */}
+              <div className="rounded-xl bg-white/[0.07] border border-white/15 p-4 grid grid-cols-2 gap-3 min-w-0">
+                {loading && showSkeleton ? (
+                  [0, 1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="rounded-lg bg-white/[0.06] border border-white/10 p-3 space-y-2 animate-pulse motion-reduce:animate-none"
+                    >
+                      <div className="h-2.5 w-20 rounded bg-white/20" />
+                      <div className="h-4 w-24 rounded bg-white/30" />
+                    </div>
+                  ))
+                ) : (
+                  <>
+                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
+                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                        {t('heroMetricActiveWarnings')}
+                      </div>
+                      <div className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums truncate">
+                        {loading
+                          ? '—'
+                          : landslideFetchError
+                            ? t('heroValueUnavailable')
+                            : t('heroAreasSummary', { count: activeTotalAreas })}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
+                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                        {t('heroMetricAffectedDistricts')}
+                      </div>
+                      <div className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums truncate">
+                        {loading
+                          ? '—'
+                          : landslideFetchError
+                            ? t('heroValueUnavailable')
+                            : t('heroDistrictsSummary', { count: activeDistrictCount })}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
+                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                        {t('heroMetricHighestRisk')}
+                      </div>
+                      <div
+                        className={`text-sm sm:text-base font-extrabold mt-1 truncate ${
+                          loading ? 'text-white/70' : highestRiskDisplay.cls
+                        }`}
+                      >
+                        {loading ? '—' : highestRiskDisplay.label}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
+                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                        {t('heroMetricLatestUpdate')}
+                      </div>
+                      <div className="text-xs sm:text-sm font-bold text-white mt-1 leading-snug break-words">
+                        {loading
+                          ? '—'
+                          : landslideFetchError
+                            ? t('heroValueUnavailable')
+                            : activeBulletin && latestBulletinTimestamp
+                              ? latestBulletinTimestamp
+                              : latestBulletinTimestamp
+                                ? latestBulletinTimestamp
+                                : t('heroNoRecentBulletin')}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </section>
 
-          {/* B. Latest Bulletin Summary */}
+          {/* B. Latest Official Bulletin Summary */}
           <section
             aria-label={t('bulletinHeading')}
             className="rounded-2xl bg-white border border-[#E2E8F0] shadow-xs p-5 sm:p-6 space-y-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm sm:text-base font-extrabold text-[#0B2340] flex items-center gap-2">
-                <i className="fas fa-file-shield text-[#087985]" aria-hidden="true" />
-                <span>{t('bulletinHeading')}</span>
-              </h2>
-              {activeBulletin?.metadata?.message_id && (
-                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-[#F1F5F9] border border-[#CBD5E1] text-[#0B2340]">
-                  {t('bulletinRef')}: {activeBulletin.metadata.message_id}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#0B2340] flex items-center gap-2">
+                  <i className="fas fa-file-shield text-[#087985]" aria-hidden="true" />
+                  <span>{t('bulletinHeading')}</span>
+                </h2>
+
+                {!loading && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      landslideFetchError
+                        ? 'bg-[#FDF2F2] border-[#FECACA] text-[#991B1B]'
+                        : activeBulletin
+                          ? activeHighestLevel === 'red'
+                            ? 'bg-[#FDF2F2] border-[#FECACA] text-[#991B1B]'
+                            : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                          : 'bg-[#F0F7F4] border-[#B7DEC9] text-[#14532D]'
+                    }`}
+                  >
+                    {landslideFetchError
+                      ? t('bulletinStatusUnavailable')
+                      : activeBulletin
+                        ? t('bulletinStatusActive')
+                        : t('bulletinStatusClear')}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569]">
+                  <span className="text-[#64748B]">{t('bulletinSourceLabel')}:</span>
+                  <span className="font-bold text-[#0B2340]">{bulletinSourceName}</span>
                 </span>
-              )}
+
+                {activeBulletin?.metadata?.message_id && (
+                  <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-[#F1F5F9] border border-[#CBD5E1] text-[#0B2340]">
+                    {t('bulletinRef')}: {activeBulletin.metadata.message_id}
+                  </span>
+                )}
+              </div>
             </div>
 
             {loading ? (
-              <div className="py-8 text-center text-xs text-[#64748B] flex flex-col items-center gap-2">
-                <i className="fas fa-circle-notch fa-spin text-[#087985] text-lg" aria-hidden="true" />
-                <span>{t('loadingBulletins')}</span>
-              </div>
+              showSkeleton ? (
+                <div className="space-y-4" aria-busy="true" aria-label={t('loadingInformation')}>
+                  <div className="flex items-center gap-2 text-xs font-medium text-[#64748B]">
+                    <span
+                      className="w-3 h-3 rounded-full border-2 border-[#087985] border-t-transparent animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    <span>{t('loadingInformation')}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 animate-pulse motion-reduce:animate-none">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 space-y-2">
+                        <div className="h-2.5 w-20 rounded bg-slate-200" />
+                        <div className="h-4 w-32 rounded bg-slate-200" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="min-h-[88px]" aria-busy="true" />
+              )
             ) : landslideFetchError ? (
-              <div className="rounded-xl bg-[#FDF2F2] border border-[#F8B4B4] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="rounded-xl bg-[#FDF2F2] border border-[#FECACA] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <i className="fas fa-triangle-exclamation text-[#DC2626] text-lg mt-0.5 shrink-0" aria-hidden="true" />
                   <div className="space-y-1">
@@ -516,7 +727,7 @@ export default function LandslidesPageView() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => void loadData()}
+                  onClick={() => void loadData(true)}
                   className="px-4 min-h-[40px] py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold cursor-pointer shrink-0 transition"
                 >
                   {t('retryFetch')}
@@ -526,13 +737,13 @@ export default function LandslidesPageView() {
               <div className="space-y-4">
                 {/* Metadata row */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-3.5">
+                  <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5">
                     <div className="text-[11px] font-semibold text-[#64748B]">{t('bulletinRef')}</div>
                     <div className="text-xs sm:text-sm font-extrabold text-[#0B2340] mt-1 break-words">
                       {activeBulletin.metadata?.message_id || activeBulletin.title}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-3.5">
+                  <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5">
                     <div className="text-[11px] font-semibold text-[#64748B]">{t('publishedTime')}</div>
                     <div className="text-xs sm:text-sm font-extrabold text-[#0B2340] mt-1">
                       {activeBulletin.published_iso
@@ -540,13 +751,13 @@ export default function LandslidesPageView() {
                         : activeBulletin.analyzed_at || '—'}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-3.5">
+                  <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5">
                     <div className="text-[11px] font-semibold text-[#64748B]">{t('validityPeriod')}</div>
                     <div className="text-xs sm:text-sm font-extrabold text-[#0B2340] mt-1 break-words">
                       {activeBulletin.metadata?.validity_period_raw || '—'}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-3.5">
+                  <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5">
                     <div className="text-[11px] font-semibold text-[#64748B]">{t('revisionLabel')}</div>
                     <div className="text-xs sm:text-sm font-extrabold text-[#0B2340] mt-1 break-words">
                       {activeBulletin.metadata?.update && activeBulletin.metadata.update !== '-'
@@ -588,16 +799,44 @@ export default function LandslidesPageView() {
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl bg-[#F0F7F4] border border-[#B7DEC9] p-4 flex items-start gap-3">
-                <i className="fas fa-circle-check text-[#0E5A64] text-lg mt-0.5 shrink-0" aria-hidden="true" />
-                <div className="space-y-0.5">
-                  <div className="text-sm font-bold text-[#14532D]">{t('noDistrictsActive')}</div>
-                  <p className="text-xs text-[#166534] leading-relaxed">{t('noDistrictsActiveBody')}</p>
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[#F0F7F4] border border-[#B7DEC9] p-4 flex items-start gap-3">
+                  <i className="fas fa-circle-check text-[#0E5A64] text-lg mt-0.5 shrink-0" aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-bold text-[#14532D]">{t('noDistrictsActive')}</div>
+                    <p className="text-xs text-[#166534] leading-relaxed">{t('noDistrictsActiveBody')}</p>
+                  </div>
                 </div>
+
+                {latestPastBulletin && (
+                  <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-2 py-0.5 rounded bg-[#E2E8F0] text-[#334155] text-[10px] font-bold uppercase tracking-wide shrink-0">
+                        {t('pastBadge')}
+                      </span>
+                      <span className="truncate">
+                        {t('latestArchivedNote', {
+                          title: latestPastBulletin.title,
+                          time: latestBulletinTimestamp || '—',
+                        })}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPast(true);
+                        document.getElementById('past-bulletins')?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                      className="text-xs font-bold text-[#087985] hover:underline cursor-pointer shrink-0"
+                    >
+                      {t('viewArchivedBulletins')}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* C. Special Attention Areas Banner */}
+            {/* Special Attention Areas Banner */}
             {activeBulletin?.metadata?.special_attention_areas && (
               <div className="rounded-xl bg-[#FDF2F2] border border-[#F8B4B4] p-4 flex items-start gap-3">
                 <div className="w-9 h-9 rounded-xl bg-[#DC2626] text-white flex items-center justify-center shrink-0">
@@ -615,13 +854,18 @@ export default function LandslidesPageView() {
             )}
           </section>
 
-          {/* C2. Landslide Risk Map + Active Warnings Panel */}
+          {/* C. Landslide Risk Map + Active Warnings Panel */}
           <LandslideRiskMap
             bulletin={activeBulletin}
+            latestPastBulletin={latestPastBulletin}
+            loading={loading}
+            showSkeleton={showSkeleton}
+            fetchError={landslideFetchError}
             onSelectDistrict={(d) => handleDistrictChange(d)}
             onViewDetails={() => {
               document.getElementById('district-warnings')?.scrollIntoView({ behavior: 'smooth' });
             }}
+            onRetry={() => void loadData(true)}
           />
 
           {/* D. Location Selection (Triggers Warning Lookup & Centered Modal — NEVER on scroll) */}
@@ -707,10 +951,13 @@ export default function LandslidesPageView() {
               </div>
             </div>
 
-            {/* Selection Result Inline Status (Checking / Unavailable / Clear / Reopen Active Warning) */}
+            {/* Selection Result Inline Status */}
             {checkingLocation && selectedDistrict && selectedArea && (
               <div className="rounded-xl bg-[#F0F9FA] border border-[#BFE0E8] px-4 py-3 text-xs text-[#054E56] flex items-center gap-2.5">
-                <i className="fas fa-circle-notch fa-spin shrink-0" aria-hidden="true" />
+                <i
+                  className="fas fa-circle-notch fa-spin motion-reduce:animate-none shrink-0"
+                  aria-hidden="true"
+                />
                 <span>
                   {t('checkingLocation', {
                     area: getLocalizedGnZoneName(selectedArea, locale),
@@ -720,8 +967,9 @@ export default function LandslidesPageView() {
               </div>
             )}
 
-            {!checkingLocation && locationResult && (
-              locationResult.dataUnavailable ? (
+            {!checkingLocation &&
+              locationResult &&
+              (locationResult.dataUnavailable ? (
                 <div className="rounded-xl bg-[#FFFBEB] border border-[#FCD34D] p-4 flex items-start gap-3">
                   <i className="fas fa-triangle-exclamation text-[#D97706] text-base mt-0.5 shrink-0" aria-hidden="true" />
                   <div className="space-y-0.5">
@@ -770,8 +1018,7 @@ export default function LandslidesPageView() {
                     </p>
                   </div>
                 </div>
-              )
-            )}
+              ))}
           </section>
 
           {/* E. District-wise Warning Overview */}
@@ -900,7 +1147,10 @@ export default function LandslidesPageView() {
 
           {/* G. Past Warnings (Expandable Archive) */}
           {pastReports.length > 0 && (
-            <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-xs p-5 sm:p-6 space-y-4">
+            <section
+              id="past-bulletins"
+              className="scroll-mt-24 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs p-5 sm:p-6 space-y-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <i className="fas fa-clock-rotate-left text-[#087985]" aria-hidden="true" />
