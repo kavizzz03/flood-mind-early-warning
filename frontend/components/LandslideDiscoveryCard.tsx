@@ -84,13 +84,13 @@ export default function LandslideDiscoveryCard({
       {placement === 'header-tab' && (
         <div
           aria-hidden="true"
-          className="absolute -top-1.5 right-10 w-3 h-3 rotate-45 bg-[#152243] border-l border-t border-[#A78BFA]/45 z-10"
+          className="absolute -top-1.5 right-10 w-3 h-3 rotate-45 bg-[#F4FAFC] border-l border-t border-[#BFE0E8] z-10"
         />
       )}
-      <div className="relative rounded-2xl bg-gradient-to-br from-[#0F1B33] via-[#152243] to-[#241B47] border border-[#A78BFA]/35 shadow-[0_14px_38px_rgba(11,35,64,0.34)] text-white overflow-hidden">
-        {/* Subtle top lavender-amber accent line */}
+      <div className="relative rounded-2xl bg-white border border-[#BFE0E8] shadow-[0_14px_38px_rgba(11,35,64,0.14)] text-[#0B2340] overflow-hidden">
+        {/* Subtle top FloodMind teal-cyan accent line */}
         <div
-          className="h-0.5 w-full bg-gradient-to-r from-[#8B5CF6] via-[#C4B5FD] to-[#F59E0B]"
+          className="h-1 w-full bg-gradient-to-r from-[#054E56] via-[#087985] to-[#18B6D2]"
           aria-hidden="true"
         />
 
@@ -98,36 +98,36 @@ export default function LandslideDiscoveryCard({
           <div className="flex items-start gap-3">
             {/* Compact Mountain Illustration Badge */}
             <div
-              className="w-10 h-10 rounded-xl bg-[#8B5CF6]/20 border border-[#C4B5FD]/35 flex items-center justify-center shrink-0 mt-0.5"
+              className="w-10 h-10 rounded-xl bg-[#E6F4F7] border border-[#BFE0E8] flex items-center justify-center shrink-0 mt-0.5"
               aria-hidden="true"
             >
               <svg viewBox="0 0 36 36" width="24" height="24" fill="none">
                 <path
                   d="M4 28L14.5 11L21.5 21L25.5 15.5L32 28H4Z"
-                  fill="#C4B5FD"
+                  fill="#054E56"
                   fillOpacity="0.9"
                 />
                 <path
                   d="M14.5 11L18.2 16.8L15.4 18L12.6 15.6L14.5 11Z"
-                  fill="#FFFFFF"
-                  fillOpacity="0.9"
+                  fill="#E6F4F7"
+                  fillOpacity="0.95"
                 />
-                <circle cx="25.5" cy="23.5" r="2.2" fill="#F59E0B" />
-                <circle cx="28.5" cy="26.5" r="1.5" fill="#FBBF24" />
+                <circle cx="25.5" cy="23.5" r="2.2" fill="#D97706" />
+                <circle cx="28.5" cy="26.5" r="1.5" fill="#F59E0B" />
               </svg>
             </div>
 
             <div className="flex-1 min-w-0 pr-1">
               <div className="flex items-center gap-1.5">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#C4B5FD]" aria-hidden="true" />
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#DDD6FE]">
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#087985]" aria-hidden="true" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#087985]">
                   {t('discoveryTitle')}
                 </span>
               </div>
-              <p className="text-sm font-extrabold text-white leading-snug mt-0.5 break-words">
+              <p className="text-sm font-extrabold text-[#0B2340] leading-snug mt-0.5 break-words">
                 {t('discoveryHeadline')}
               </p>
-              <p className="text-xs text-[#CBD5E1] leading-relaxed mt-1 break-words">
+              <p className="text-xs text-[#475569] leading-relaxed mt-1 break-words">
                 {t('discoveryBody')}
               </p>
             </div>
@@ -136,7 +136,7 @@ export default function LandslideDiscoveryCard({
               type="button"
               onClick={dismiss}
               aria-label={t('discoveryDismissAria')}
-              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-[#CBD5E1] hover:text-white flex items-center justify-center shrink-0 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C4B5FD]"
+              className="w-7 h-7 rounded-full bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#475569] hover:text-[#0B2340] flex items-center justify-center shrink-0 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
             >
               <i className="fas fa-times text-[11px]" aria-hidden="true" />
             </button>
@@ -146,7 +146,7 @@ export default function LandslideDiscoveryCard({
             <button
               type="button"
               onClick={handleExplore}
-              className="w-full min-h-[38px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6D28D9] hover:from-[#6D28D9] hover:to-[#5B21B6] text-white text-xs font-bold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C4B5FD]"
+              className="w-full min-h-[38px] px-3.5 py-2 rounded-xl bg-[#087985] hover:bg-[#054E56] text-white text-xs font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
             >
               <i className="fas fa-mountain text-[11px]" aria-hidden="true" />
               <span>{t('discoveryCta')}</span>

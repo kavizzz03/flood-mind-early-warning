@@ -11,39 +11,43 @@ const OPTIONS: {
   nativeName: string;
   fontFamily: string;
 }[] = [
-  {
-    code: 'en',
-    shortLabel: 'EN',
-    ultraShortLabel: 'EN',
-    nativeName: 'English',
-    fontFamily: "var(--font-inter), 'Inter', sans-serif",
-  },
-  {
-    code: 'si',
-    shortLabel: 'සිං',
-    ultraShortLabel: 'සි',
-    nativeName: 'සිංහල',
-    fontFamily: "var(--font-sinhala), 'Noto Sans Sinhala', var(--font-inter), sans-serif",
-  },
-  {
-    code: 'ta',
-    shortLabel: 'தமிழ்',
-    ultraShortLabel: 'த',
-    nativeName: 'தமிழ்',
-    fontFamily: "var(--font-tamil), 'Noto Sans Tamil', var(--font-inter), sans-serif",
-  },
-];
+    {
+      code: 'en',
+      shortLabel: 'EN',
+      ultraShortLabel: 'EN',
+      nativeName: 'English',
+      fontFamily: "var(--font-inter), 'Inter', sans-serif",
+    },
+    {
+      code: 'si',
+      shortLabel: 'සිං',
+      ultraShortLabel: 'සි',
+      nativeName: 'සිංහල',
+      fontFamily: "var(--font-sinhala), 'Noto Sans Sinhala', var(--font-inter), sans-serif",
+    },
+    {
+      code: 'ta',
+      shortLabel: 'தமிழ்',
+      ultraShortLabel: 'த',
+      nativeName: 'தமிழ்',
+      fontFamily: "var(--font-tamil), 'Noto Sans Tamil', var(--font-inter), sans-serif",
+    },
+  ];
 
 export default function LanguageSwitcher({
   variant = 'light',
   compact = false,
   ultraCompact = false,
+  fullWidth = false,
+  showNativeNames = false,
   className = '',
 }: {
   variant?: 'light' | 'dark';
   compact?: boolean;
   ultraCompact?: boolean;
   compactMobile?: boolean;
+  fullWidth?: boolean;
+  showNativeNames?: boolean;
   className?: string;
 } = {}) {
   const { lang, setLang } = useLanguage();
@@ -74,7 +78,13 @@ export default function LanguageSwitcher({
       role="group"
       aria-label={t('language')}
       className={`grid grid-cols-3 items-center p-0.5 rounded-full border shrink-0 ${
-        ultraCompact ? 'h-10 w-[114px]' : compact ? 'h-10 w-[150px]' : 'h-10 w-[166px]'
+        fullWidth
+          ? 'h-10 w-full'
+          : ultraCompact
+            ? 'h-10 w-[114px]'
+            : compact
+              ? 'h-10 w-[150px]'
+              : 'h-10 w-[166px]'
       } ${
         isDark
           ? 'bg-[#0B2340]/65 backdrop-blur-md border-white/15'
@@ -98,17 +108,16 @@ export default function LanguageSwitcher({
             onClick={() => setLang(o.code)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             style={{ fontFamily: o.fontFamily }}
-            className={`w-full h-full px-1 rounded-full text-[12px] leading-[1.35] font-bold flex items-center justify-center text-center transition cursor-pointer whitespace-nowrap select-none focus:outline-none focus-visible:ring-2 ${
-              isDark
-                ? active
-                  ? 'bg-[#18B6D2] text-[#0B2340] shadow-xs focus-visible:ring-[#18B6D2]'
-                  : 'text-[#F7F8F5]/80 hover:text-white hover:bg-white/10 focus-visible:ring-[#18B6D2]'
-                : active
-                  ? 'bg-[#054E56] text-white shadow-xs focus-visible:ring-[#054E56]'
-                  : 'text-[#1E3A4C]/80 hover:text-[#054E56] hover:bg-[#D2ECF2]/70 focus-visible:ring-[#054E56]'
-            }`}
+            className={`w-full h-full px-1 rounded-full text-[12px] leading-[1.35] font-bold flex items-center justify-center text-center transition cursor-pointer whitespace-nowrap select-none focus:outline-none focus-visible:ring-2 ${isDark
+              ? active
+                ? 'bg-[#18B6D2] text-[#0B2340] shadow-xs focus-visible:ring-[#18B6D2]'
+                : 'text-[#F7F8F5]/80 hover:text-white hover:bg-white/10 focus-visible:ring-[#18B6D2]'
+              : active
+                ? 'bg-[#054E56] text-white shadow-xs focus-visible:ring-[#054E56]'
+                : 'text-[#1E3A4C]/80 hover:text-[#054E56] hover:bg-[#D2ECF2]/70 focus-visible:ring-[#054E56]'
+              }`}
           >
-            {ultraCompact ? o.ultraShortLabel : o.shortLabel}
+            {showNativeNames ? o.nativeName : ultraCompact ? o.ultraShortLabel : o.shortLabel}
           </button>
         );
       })}

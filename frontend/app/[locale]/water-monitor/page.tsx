@@ -239,7 +239,7 @@ function WaterMonitorContent() {
             }`}
           >
             <i className="fas fa-map-location-dot" aria-hidden="true" />
-            <span>Map View</span>
+            <span>{tCharts('mapViewTab')}</span>
           </button>
           <button
             type="button"
@@ -251,7 +251,7 @@ function WaterMonitorContent() {
             }`}
           >
             <i className="fas fa-list-ul" aria-hidden="true" />
-            <span>Stations ({visibleStations.length})</span>
+            <span>{tCharts('stationsTab', { count: visibleStations.length })}</span>
           </button>
         </div>
 
@@ -278,10 +278,10 @@ function WaterMonitorContent() {
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F1F5F9]">
               <h2 className="text-sm font-bold text-[#0B2340] flex items-center gap-2">
                 <i className="fas fa-tower-broadcast text-[#087985]" aria-hidden="true" />
-                <span>{activeRiver.name} Stations</span>
+                <span>{tCharts('riverStationsHeading', { river: activeRiver.name })}</span>
               </h2>
               <span className="text-[11px] font-semibold text-[#64748B]">
-                {visibleStations.length} active
+                {tCharts('activeStationsCount', { count: visibleStations.length })}
               </span>
             </div>
 
@@ -311,10 +311,10 @@ function WaterMonitorContent() {
                       key={st.id}
                       type="button"
                       onClick={() => handleSelectStation(st)}
-                      className={`w-full text-left rounded-xl border p-3.5 transition cursor-pointer ${
+                      className={`fm-card-interactive w-full text-left rounded-xl border p-3.5 cursor-pointer ${
                         isSelected
-                          ? 'bg-[#F0F9FA] border-[#087985] ring-1 ring-[#087985]/30'
-                          : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#94A3B8]'
+                          ? 'bg-[#F0F9FA] border-[#087985] ring-1 ring-[#087985]/30 shadow-[0_4px_14px_-6px_rgba(8,121,133,0.22)]'
+                          : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#9ACCD8] hover:bg-white'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -371,7 +371,7 @@ function WaterMonitorContent() {
                   {activeRiver.name} · {parseFloat(selectedStation.latitude).toFixed(4)}°N,{' '}
                   {parseFloat(selectedStation.longitude).toFixed(4)}°E
                   {selectedStation.recorded_at
-                    ? ` · Last updated ${formatDateTime(selectedStation.recorded_at, locale, true)}`
+                    ? ` · ${tCharts('lastUpdatedAt', { time: formatDateTime(selectedStation.recorded_at, locale, true) })}`
                     : ''}
                 </p>
               </div>
@@ -470,7 +470,7 @@ function WaterMonitorContent() {
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-xs font-bold text-[#0B2340] flex items-center gap-1.5">
                     <i className="fas fa-chart-line text-[#087985]" aria-hidden="true" />
-                    <span>Recent 48-Hour Trend</span>
+                    <span>{tCharts('recent48hTrend')}</span>
                   </h4>
                   <span className="text-[11px] text-[#64748B]">{unitM}</span>
                 </div>

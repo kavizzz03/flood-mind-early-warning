@@ -580,6 +580,44 @@ function DashboardContent() {
     return raw.map((v) => Math.max(18, Math.round((v / maxVal) * 100)));
   }, [activeForecast, rainfallVal]);
 
+  // Real measured water-level sparkline points (from stationHistoryMap — never fabricated)
+  const waterSparkPath = useMemo(() => {
+    const rawHist = assignedStationId ? (stationHistoryMap[assignedStationId] ?? []) : [];
+    const pts = rawHist
+      .map((h) => parseFloat(h.scaled_depth_meters))
+      .filter((v) => Number.isFinite(v))
+      .slice(-14);
+    if (pts.length < 2) return null;
+    const min = Math.min(...pts);
+    const max = Math.max(...pts);
+    const span = max - min || 1;
+    const w = 120;
+    const h = 24;
+    const coords = pts.map((v, i) => {
+      const x = (i / (pts.length - 1)) * w;
+      const y = h - 3 - ((v - min) / span) * (h - 6);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    return `M ${coords.join(' L ')}`;
+  }, [assignedStationId, stationHistoryMap]);
+
+  const openMetricHistory = useCallback(
+    (metric: 'water' | 'rainfall' | 'temperature' | 'humidity') => {
+      if (metric === 'water') {
+        const rawHist = assignedStationId ? (stationHistoryMap[assignedStationId] ?? []) : [];
+        if (rawHist.length > 0) {
+          setChartModal({ mode: 'trend', history: rawHist, stations: [] });
+          return;
+        }
+      }
+      const params = new URLSearchParams();
+      if (selectedRiverId) params.set('river', selectedRiverId);
+      params.set('metric', metric);
+      router.push(`/historical?${params.toString()}`);
+    },
+    [assignedStationId, router, selectedRiverId, stationHistoryMap]
+  );
+
   return (
     <>
       <div
@@ -662,33 +700,52 @@ function DashboardContent() {
             </div>
           )}
 
-          {/* Row 1: Four Live Telemetry KPI Cards (2-col on mobile, 4-col on desktop) */}
+          {/* Row 1: Four Interactive Live Telemetry KPI Cards (2-col on mobile, 4-col on desktop) */}
           <section aria-label={tRead('liveMetricsAria')} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            {/* 1. Station Water Level (Prioritized) */}
-            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                  {tRead('waterLevel')}
+            {/* 1. Station Water Level (Prioritized — Clickable to expand historical trend) */}
+            <button
+              type="button"
+              onClick={() => openMetricHistory('water')}
+              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+            >
+              <div className="flex items-start justify-between gap-2 w-full">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
+                  <span>{tRead('waterLevel')}</span>
+                  <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
                 </span>
                 <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${statusMeta.pill}`}>
                   {statusMeta.text}
                 </span>
               </div>
 
-              <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
-                {riverLoading ? (
-                  <span className="inline-block h-7 w-24 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
-                ) : waterLevel !== null ? (
-                  <>
-                    {formatDecimal(waterLevel, locale, 2)}{' '}
-                    <span className="text-sm sm:text-base font-semibold text-[#64748B]">{unitM}</span>
-                  </>
-                ) : (
-                  <span className="text-[#94A3B8] text-xl">-- {unitM}</span>
+              <div className="flex items-end justify-between gap-2 w-full">
+                <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
+                  {riverLoading ? (
+                    <span className="inline-block h-7 w-24 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
+                  ) : waterLevel !== null ? (
+                    <>
+                      {formatDecimal(waterLevel, locale, 2)}{' '}
+                      <span className="text-sm sm:text-base font-semibold text-[#64748B]">{unitM}</span>
+                    </>
+                  ) : (
+                    <span className="text-[#94A3B8] text-xl">-- {unitM}</span>
+                  )}
+                </div>
+                {waterSparkPath && !riverLoading && (
+                  <svg viewBox="0 0 120 24" className="w-16 sm:w-20 h-6 shrink-0 overflow-visible" aria-hidden="true">
+                    <path
+                      d={waterSparkPath}
+                      fill="none"
+                      stroke="#087985"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[#64748B]">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[#64748B] w-full">
                 {waterTrend ? (
                   <span
                     className={`inline-flex items-center gap-1 font-semibold ${
@@ -726,15 +783,20 @@ function DashboardContent() {
                   </span>
                 )}
               </div>
-            </div>
+            </button>
 
-            {/* 2. Station Rainfall */}
-            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                  {tRead('stationRainfall')}
+            {/* 2. Station Rainfall (Clickable -> Rainfall History) */}
+            <button
+              type="button"
+              onClick={() => openMetricHistory('rainfall')}
+              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+            >
+              <div className="flex items-start justify-between gap-2 w-full">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
+                  <span>{tRead('stationRainfall')}</span>
+                  <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
                 </span>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#E6F4F7] text-[#087985] flex items-center justify-center shrink-0">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E6F4F7] border border-[#CBE3EA] text-[#087985] flex items-center justify-center shrink-0">
                   <i className="fas fa-cloud-rain text-xs sm:text-sm" aria-hidden="true" />
                 </div>
               </div>
@@ -752,26 +814,31 @@ function DashboardContent() {
                 )}
               </div>
 
-              <div className="border-b border-[#E2E8F0] flex items-end gap-1 h-5 px-0.5" aria-hidden="true">
+              <div className="w-full border-b border-[#E2E8F0] flex items-end gap-1 h-5 px-0.5" aria-hidden="true">
                 {rainfallSparkBars.map((h, i) => (
                   <div
                     key={i}
                     className={`flex-1 rounded-t-sm transition-all duration-500 ${
-                      i === 0 ? 'bg-[#087985]' : 'bg-[#7CB3BC]'
+                      i === 0 ? 'bg-[#087985]' : 'bg-[#7CB3BC] group-hover:bg-[#18B6D2]'
                     }`}
                     style={{ height: `${h}%` }}
                   />
                 ))}
               </div>
-            </div>
+            </button>
 
-            {/* 3. Station Temperature */}
-            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                  {tRead('temperature')}
+            {/* 3. Station Temperature (Clickable -> Temperature History) */}
+            <button
+              type="button"
+              onClick={() => openMetricHistory('temperature')}
+              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+            >
+              <div className="flex items-start justify-between gap-2 w-full">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
+                  <span>{tRead('temperature')}</span>
+                  <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
                 </span>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] flex items-center justify-center shrink-0">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] flex items-center justify-center shrink-0">
                   <i className="fas fa-temperature-half text-xs sm:text-sm text-[#D97706]" aria-hidden="true" />
                 </div>
               </div>
@@ -789,16 +856,26 @@ function DashboardContent() {
                 )}
               </div>
 
-              <div className="text-[11px] text-[#64748B] truncate">{tRead('surfaceWeather')}</div>
-            </div>
+              <div className="flex items-center justify-between gap-2 w-full text-[11px] text-[#64748B]">
+                <span className="truncate">{tRead('surfaceWeather')}</span>
+                {recordedTimeLabel && (
+                  <span className="text-[10px] text-[#94A3B8] whitespace-nowrap">{recordedTimeLabel}</span>
+                )}
+              </div>
+            </button>
 
-            {/* 4. Station Humidity */}
-            <div className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                  {tRead('relativeHumidity')}
+            {/* 4. Station Humidity (Clickable -> Humidity History + real % bar) */}
+            <button
+              type="button"
+              onClick={() => openMetricHistory('humidity')}
+              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+            >
+              <div className="flex items-start justify-between gap-2 w-full">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
+                  <span>{tRead('relativeHumidity')}</span>
+                  <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
                 </span>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#E6F4F7] border border-[#CBE3EA] flex items-center justify-center shrink-0">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E6F4F7] border border-[#CBE3EA] flex items-center justify-center shrink-0">
                   <i className="fas fa-droplet text-xs sm:text-sm text-[#087985]" aria-hidden="true" />
                 </div>
               </div>
@@ -816,8 +893,21 @@ function DashboardContent() {
                 )}
               </div>
 
-              <div className="text-[11px] text-[#64748B] truncate">{tRead('stationSensor')}</div>
-            </div>
+              <div className="w-full space-y-1">
+                <div className="h-1.5 w-full rounded-full bg-[#EDF2F7] overflow-hidden" aria-hidden="true">
+                  <div
+                    className="h-full rounded-full bg-[#087985] transition-all duration-500"
+                    style={{ width: `${humidityVal !== null ? Math.min(100, Math.max(0, Math.round(humidityVal))) : 0}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748B]">
+                  <span className="truncate">{tRead('stationSensor')}</span>
+                  {recordedTimeLabel && (
+                    <span className="text-[10px] text-[#94A3B8] whitespace-nowrap">{recordedTimeLabel}</span>
+                  )}
+                </div>
+              </div>
+            </button>
           </section>
 
           {/* Row 2: Mobile order: Thresholds -> Map -> Forecast | Desktop: Thresholds + Forecast (Left) | Map (Right) */}

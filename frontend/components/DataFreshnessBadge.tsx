@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 
 export type FreshnessState = 'live' | 'recent' | 'delayed' | 'unavailable';
 
@@ -28,28 +29,28 @@ interface DataFreshnessBadgeProps {
 
 const STYLES: Record<
   FreshnessState,
-  { label: string; badge: string; dot: string; icon: string }
+  { labelKey: 'freshnessLive' | 'freshnessRecent' | 'freshnessDelayed' | 'freshnessUnavailable'; badge: string; dot: string; icon: string }
 > = {
   live: {
-    label: 'Live',
+    labelKey: 'freshnessLive',
     badge: 'bg-[#F0F7F4] text-[#14532D] border-[#B7DEC9]',
     dot: 'bg-emerald-600 animate-pulse',
     icon: 'fa-signal',
   },
   recent: {
-    label: 'Recently updated',
+    labelKey: 'freshnessRecent',
     badge: 'bg-[#F0F9FA] text-[#087985] border-[#CBE3EA]',
     dot: 'bg-[#087985]',
     icon: 'fa-clock',
   },
   delayed: {
-    label: 'Delayed',
+    labelKey: 'freshnessDelayed',
     badge: 'bg-[#FFFBEB] text-[#92400E] border-[#FCD34D]',
     dot: 'bg-[#D97706]',
     icon: 'fa-clock',
   },
   unavailable: {
-    label: 'Unavailable',
+    labelKey: 'freshnessUnavailable',
     badge: 'bg-[#F8FAFC] text-[#64748B] border-[#CBD5E1]',
     dot: 'bg-[#94A3B8]',
     icon: 'fa-circle-minus',
@@ -61,6 +62,7 @@ export default function DataFreshnessBadge({
   hasValidValue = true,
   compact = false,
 }: DataFreshnessBadgeProps) {
+  const tCommon = useTranslations('common');
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
@@ -82,7 +84,7 @@ export default function DataFreshnessBadge({
       } ${cfg.badge}`}
     >
       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`} aria-hidden="true" />
-      <span>{cfg.label}</span>
+      <span>{tCommon(cfg.labelKey)}</span>
     </span>
   );
 }

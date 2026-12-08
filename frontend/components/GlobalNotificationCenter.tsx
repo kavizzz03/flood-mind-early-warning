@@ -261,7 +261,7 @@ export default function GlobalNotificationCenter() {
             ? t('bellUnreadAria', { count: unreadCount })
             : t('bellAria')
         }
-        className={`relative w-10 h-10 rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#054E56] ${open
+        className={`relative w-9 h-9 min-[375px]:w-10 min-[375px]:h-10 rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#054E56] ${open
           ? 'bg-[#054E56] text-white border-[#054E56] shadow-xs'
           : 'bg-white/90 hover:bg-white text-[#061527] border-[#9ACCD8] shadow-[0_1px_2px_rgba(5,78,86,0.05)]'
           }`}

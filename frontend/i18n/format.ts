@@ -126,6 +126,17 @@ export const STATION_NAMES_I18N: Record<string, LocalizedName> = {
   'magura': { en: 'Magura', si: 'මගුර', ta: 'மகுர' },
   'kalawellawa': { en: 'Kalawellawa (Millakanda)', si: 'කළවැල්ලාව (මිල්ලකන්ද)', ta: 'களவெல்லாவ (மில்லக்கந்த)' },
   'millakanda': { en: 'Kalawellawa (Millakanda)', si: 'කළවැල්ලාව (මිල්ලකන්ද)', ta: 'களவெல்லாவ (மில்லக்கந்த)' },
+  'peradeniya': { en: 'Peradeniya', si: 'පේරාදෙණිය', ta: 'பேராதனை' },
+  'nawalapitiya': { en: 'Nawalapitiya', si: 'නාවලපිටිය', ta: 'நாவலப்பிட்டி' },
+  'manampitiya': { en: 'Manampitiya', si: 'මනම්පිටිය', ta: 'மணம்பிட்டி' },
+  'weraganthota': { en: 'Weraganthota', si: 'වේරගන්තොට', ta: 'வேரகந்தொட்ட' },
+  'weragantota': { en: 'Weraganthota', si: 'වේරගන්තොට', ta: 'வேரகந்தொட்ட' },
+  'thaldena': { en: 'Thaldena', si: 'තල්දෙන', ta: 'தல்தென' },
+  'thalgahagoda': { en: 'Thalgahagoda', si: 'තල්ගහගොඩ', ta: 'தல்கஹகொட' },
+  'panadugama': { en: 'Panadugama', si: 'පනාදුගම', ta: 'பனாதுகம' },
+  'pitabeddara': { en: 'Pitabeddara', si: 'පිටබැද්දර', ta: 'பிட்டபெத்தர' },
+  'urawa': { en: 'Urawa', si: 'ඌරාව', ta: 'ஊராவ' },
+  'calidonia': { en: 'Calidonia', si: 'කැලිඩෝනියා', ta: 'கலிடோனியா' },
 };
 
 export function cleanStationName(name: string): string {

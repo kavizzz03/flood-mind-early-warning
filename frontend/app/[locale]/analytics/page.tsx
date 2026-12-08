@@ -16,10 +16,10 @@ import Footer from '@/components/Footer';
 import { PageShellSkeleton } from '@/components/LazySection';
 
 const RANGE_OPTIONS = [
-  { key: '24h', matrixRange: '24h', label: '24H' },
-  { key: '4d', matrixRange: '4d', label: '4 Days' },
-  { key: '7d', matrixRange: '7d', label: '7 Days' },
-  { key: '30d', matrixRange: '1m', label: '30 Days' },
+  { key: '24h', matrixRange: '24h' },
+  { key: '4d', matrixRange: '4d' },
+  { key: '7d', matrixRange: '7d' },
+  { key: '30d', matrixRange: '1m' },
 ] as const;
 
 type RangeKey = (typeof RANGE_OPTIONS)[number]['key'];
@@ -44,7 +44,15 @@ function AnalyticsContent() {
   const tZone = useTranslations('stationTargeting');
   const tCharts = useTranslations('charts');
   const tRead = useTranslations('readings');
+  const tTools = useTranslations('tools');
   const tCommon = useTranslations('common');
+
+  const rangeLabels: Record<RangeKey, string> = {
+    '24h': tTools('range24h'),
+    '4d': tTools('rangeDays', { days: 4 }),
+    '7d': tTools('rangeDays', { days: 7 }),
+    '30d': tTools('rangeDays', { days: 30 }),
+  };
 
   const searchParams = useSearchParams();
   const initialStationParam = searchParams.get('station_id');
@@ -57,6 +65,7 @@ function AnalyticsContent() {
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState('');
 
   const activeRangeCfg = RANGE_OPTIONS.find((r) => r.key === range) ?? RANGE_OPTIONS[2];
+  const activeRangeLabel = rangeLabels[activeRangeCfg.key];
   const scopeKey = `${selectedRiverId}:${activeRangeCfg.matrixRange}`;
 
   useEffect(() => {
@@ -204,8 +213,13 @@ function AnalyticsContent() {
         (cur.avgLevel ?? 0) > (best.avgLevel ?? 0) ? cur : best
       );
       list.push({
-        title: 'Highest Average Water Level',
-        detail: `${highestAvg.name} averaged ${formatDecimal(highestAvg.avgLevel ?? 0, locale, 2)} ${tCommon('unitMeters')} over the ${activeRangeCfg.label} period.`,
+        title: tCharts('insightHighestAvgTitle'),
+        detail: tCharts('insightHighestAvgDetail', {
+          station: highestAvg.name,
+          value: formatDecimal(highestAvg.avgLevel ?? 0, locale, 2),
+          unit: tCommon('unitMeters'),
+          range: activeRangeLabel,
+        }),
         icon: 'fa-water',
         tone: 'text-[#087985] bg-[#E6F4F7]',
       });
@@ -215,8 +229,12 @@ function AnalyticsContent() {
     if (withRain.length > 0) {
       const wettest = withRain.reduce((best, cur) => (cur.totalRain > best.totalRain ? cur : best));
       list.push({
-        title: 'Highest Recorded Rainfall',
-        detail: `${wettest.name} recorded ${formatDecimal(wettest.totalRain, locale, 1)} ${tCommon('unitMillimeters')} total rainfall in this window.`,
+        title: tCharts('insightHighestRainTitle'),
+        detail: tCharts('insightHighestRainDetail', {
+          station: wettest.name,
+          value: formatDecimal(wettest.totalRain, locale, 1),
+          unit: tCommon('unitMillimeters'),
+        }),
         icon: 'fa-cloud-rain',
         tone: 'text-[#0B2340] bg-[#EFF4F8]',
       });
@@ -227,11 +245,11 @@ function AnalyticsContent() {
       0
     );
     list.push({
-      title: 'Threshold Crossings',
+      title: tCharts('thresholdCrossings'),
       detail:
         totalCrossings > 0
-          ? `${totalCrossings} recorded reading(s) reached or exceeded Minor flood thresholds across ${activeRiver.name}.`
-          : `No readings exceeded Minor flood thresholds across ${activeRiver.name} during the ${activeRangeCfg.label} window.`,
+          ? tCharts('insightCrossingsSome', { count: totalCrossings, river: activeRiver.name })
+          : tCharts('insightCrossingsNone', { river: activeRiver.name, range: activeRangeLabel }),
       icon: totalCrossings > 0 ? 'fa-triangle-exclamation' : 'fa-shield-halved',
       tone:
         totalCrossings > 0
@@ -240,7 +258,7 @@ function AnalyticsContent() {
     });
 
     return list;
-  }, [activeRangeCfg.label, activeRiver.name, locale, stationAggregates, tCommon]);
+  }, [activeRangeLabel, activeRiver.name, locale, stationAggregates, tCharts, tCommon]);
 
   const unitM = tCommon('unitMeters');
   const unitMm = tCommon('unitMillimeters');
@@ -276,10 +294,10 @@ function AnalyticsContent() {
             <div>
               <h2 className="text-base sm:text-lg font-extrabold text-[#0B2340] flex items-center gap-2">
                 <i className="fas fa-chart-column text-[#087985]" aria-hidden="true" />
-                <span>{activeRiver.name} — Basin Analytics &amp; Patterns</span>
+                <span>{tCharts('analyticsTitle', { river: activeRiver.name })}</span>
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
-                Aggregated water-level trends, rainfall accumulation, and station-to-station comparisons.
+                {tCharts('analyticsSubtitle')}
               </p>
             </div>
 
@@ -295,7 +313,7 @@ function AnalyticsContent() {
                       : 'text-[#475569] hover:text-[#0B2340]'
                   }`}
                 >
-                  {opt.label}
+                  {rangeLabels[opt.key]}
                 </button>
               ))}
             </div>
@@ -305,12 +323,12 @@ function AnalyticsContent() {
             <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[#F1F5F9]">
               <div className="flex-1 min-w-[200px] sm:max-w-xs">
                 <select
-                  aria-label="Filter analytics by station"
+                  aria-label={tCharts('filterStationAria')}
                   value={stationFilter}
                   onChange={(e) => setStationFilter(e.target.value)}
                   className="w-full bg-[#F7F8F5] border border-[#CBD5E1] rounded-xl px-3 min-h-[40px] py-1.5 text-xs font-semibold text-[#0B2340] focus:outline-none focus:border-[#087985]"
                 >
-                  <option value="all">All Stations ({allStations.length})</option>
+                  <option value="all">{tCharts('allStationsCount', { count: allStations.length })}</option>
                   {allStations.map((s) => (
                     <option key={s.station_metadata.id} value={String(s.station_metadata.id)}>
                       {getLocalizedStationName(s.station_metadata.name, locale)}
@@ -319,7 +337,7 @@ function AnalyticsContent() {
                 </select>
               </div>
               <span className="text-xs text-[#64748B]">
-                Derived strictly from valid recorded readings ({activeRangeCfg.label}).
+                {tCharts('derivedFromReadings', { range: activeRangeLabel })}
               </span>
             </div>
           )}
@@ -338,7 +356,7 @@ function AnalyticsContent() {
             {/* B. Aggregated Summary Metrics */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <MetricStatCard
-                label="Average Water Level"
+                label={tCharts('avgWaterLevel')}
                 value={
                   scopedSummary.avgWater !== null
                     ? formatDecimal(scopedSummary.avgWater, locale, 2)
@@ -347,10 +365,10 @@ function AnalyticsContent() {
                 unit={unitM}
                 icon="fa-water"
                 iconTone="teal"
-                subtitle={stationFilter === 'all' ? `${activeRiver.name} mean` : primaryStationName}
+                subtitle={stationFilter === 'all' ? tCharts('riverMean', { river: activeRiver.name }) : primaryStationName}
               />
               <MetricStatCard
-                label="Highest Water Level"
+                label={tCharts('highestWaterLevel')}
                 value={
                   scopedSummary.peakWater !== null
                     ? formatDecimal(scopedSummary.peakWater, locale, 2)
@@ -359,22 +377,22 @@ function AnalyticsContent() {
                 unit={unitM}
                 icon="fa-arrow-trend-up"
                 iconTone="orange"
-                subtitle={`${activeRangeCfg.label} peak`}
+                subtitle={tCharts('rangePeak', { range: activeRangeLabel })}
               />
               <MetricStatCard
-                label="Total Recorded Rainfall"
+                label={tCharts('totalRecordedRainfall')}
                 value={formatDecimal(scopedSummary.totalRainfall, locale, 1)}
                 unit={unitMm}
                 icon="fa-cloud-rain"
                 iconTone="navy"
-                subtitle={`${activeRangeCfg.label} cumulative`}
+                subtitle={tCharts('rangeCumulative', { range: activeRangeLabel })}
               />
               <MetricStatCard
-                label="Threshold Crossings"
+                label={tCharts('thresholdCrossings')}
                 value={scopedSummary.totalCrossings.toLocaleString()}
                 icon="fa-triangle-exclamation"
                 iconTone={scopedSummary.totalCrossings > 0 ? 'amber' : 'green'}
-                subtitle="Readings ≥ Minor threshold"
+                subtitle={tCharts('readingsAboveMinor')}
               />
             </section>
 
@@ -406,9 +424,9 @@ function AnalyticsContent() {
               <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#0B2340]">
-                    Water-Level Pattern · {primaryStationName}
+                    {tCharts('waterPatternTitle', { station: primaryStationName })}
                   </h3>
-                  <span className="text-[11px] text-[#64748B]">{activeRangeCfg.label}</span>
+                  <span className="text-[11px] text-[#64748B]">{activeRangeLabel}</span>
                 </div>
                 <div className="h-[260px] bg-[#F8FAFC] rounded-xl border border-[#E2E8F0] p-3">
                   <Line
@@ -445,7 +463,7 @@ function AnalyticsContent() {
               <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#0B2340]">
-                    Rainfall Pattern · {primaryStationName}
+                    {tCharts('rainfallPatternTitle', { station: primaryStationName })}
                   </h3>
                   <span className="text-[11px] text-[#64748B]">{unitMm}</span>
                 </div>
@@ -480,7 +498,7 @@ function AnalyticsContent() {
               <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#0B2340]">
-                    Station-to-Station Comparison (Average vs Peak)
+                    {tCharts('stationComparisonTitle')}
                   </h3>
                   <span className="text-[11px] text-[#64748B]">{unitM}</span>
                 </div>
@@ -491,13 +509,13 @@ function AnalyticsContent() {
                       labels: stationAggregates.map((a) => a.name),
                       datasets: [
                         {
-                          label: `Average (${unitM})`,
+                          label: tCharts('averageUnit', { unit: unitM }),
                           data: stationAggregates.map((a) => a.avgLevel ?? 0),
                           backgroundColor: '#087985',
                           borderRadius: 5,
                         },
                         {
-                          label: `Peak (${unitM})`,
+                          label: tCharts('peakUnit', { unit: unitM }),
                           data: stationAggregates.map((a) => a.peakLevel ?? 0),
                           backgroundColor: '#0B2340',
                           borderRadius: 5,
@@ -521,9 +539,9 @@ function AnalyticsContent() {
               <section className="rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#0B2340]">
-                    Threshold Crossings by Station
+                    {tCharts('crossingsByStationTitle')}
                   </h3>
-                  <span className="text-[11px] text-[#64748B]">Readings in {activeRangeCfg.label}</span>
+                  <span className="text-[11px] text-[#64748B]">{tCharts('readingsInRange', { range: activeRangeLabel })}</span>
                 </div>
                 <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1">
                   {stationAggregates.map((a) => {
@@ -536,8 +554,10 @@ function AnalyticsContent() {
                         <div className="min-w-0">
                           <div className="font-bold text-[#0B2340] truncate">{a.name}</div>
                           <div className="text-[11px] text-[#64748B]">
-                            {a.validWaterCount} readings · Peak{' '}
-                            {a.peakLevel !== null ? `${formatDecimal(a.peakLevel, locale, 2)} ${unitM}` : '--'}
+                            {tCharts('stationReadingsPeak', {
+                              count: a.validWaterCount,
+                              peak: a.peakLevel !== null ? `${formatDecimal(a.peakLevel, locale, 2)} ${unitM}` : '--',
+                            })}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 text-[10px] font-bold">

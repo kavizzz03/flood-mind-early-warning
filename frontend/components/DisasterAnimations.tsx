@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import type { LandslideLevel } from '@/lib/warnings';
-import WeatherAtmosphere from '@/components/WeatherAtmosphere';
 
 interface RockParticle {
   x: number;
@@ -644,37 +643,21 @@ export function LandslideEntryAnimation({
       role="status"
       aria-live="polite"
       aria-label={t('entryTitle')}
-      className={`fixed inset-0 z-[120] flex items-center justify-center p-4 bg-[#0B2340] overflow-hidden transition-opacity duration-250 ${
+      className={`fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/20 backdrop-blur-md overflow-hidden transition-opacity duration-250 ${
         exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* River-loading ambient cyan & teal radial lighting */}
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 60% 45% at 50% 18%, rgba(24,182,210,0.16) 0%, transparent 70%), radial-gradient(ellipse 50% 40% at 80% 85%, rgba(8,121,133,0.18) 0%, transparent 70%)',
-        }}
-      />
-
-      {/* Live raining animation behind the card */}
-      <WeatherAtmosphere />
-
-      <div
-        className={`relative z-10 w-full max-w-md rounded-2xl bg-white/95 border border-[#18B6D2]/35 shadow-[0_24px_64px_rgba(3,12,26,0.55)] overflow-hidden transition-all duration-250 ${
+        className={`relative z-10 w-full max-w-[420px] rounded-2xl bg-white border border-[#DCE6EC] shadow-[0_20px_50px_rgba(11,35,64,0.22)] overflow-hidden transition-all duration-250 ${
           exiting ? 'opacity-0 scale-95 translate-y-1' : 'opacity-100 scale-100 translate-y-0'
         }`}
       >
-        {/* Top lavender-to-amber accent bar */}
-        <div
-          className="h-1 w-full bg-gradient-to-r from-[#7C3AED] via-[#A78BFA] to-[#F59E0B]"
-          aria-hidden="true"
-        />
+        {/* FloodMind teal accent bar */}
+        <div className="h-1 w-full bg-[#087985]" aria-hidden="true" />
 
         <div className="p-5 sm:p-6 flex flex-col items-center text-center gap-4">
           {/* Retina-Crisp Physics Landslide Canvas Container */}
-          <div className="relative w-full aspect-[16/10] rounded-xl bg-[#0F1B33] border border-[#C4B5FD]/40 shadow-inner overflow-hidden">
+          <div className="relative w-full aspect-[16/10] rounded-xl bg-[#0F1B33] border border-[#DCE6EC] shadow-inner overflow-hidden">
             <RealisticLandslideCanvas reducedMotion={reducedMotion} />
           </div>
 
