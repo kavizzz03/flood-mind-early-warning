@@ -256,14 +256,13 @@ export default function AppHeader({
       return;
     }
     setSelfAuthOpen(true);
-    const rKey = selectedRiverId || 'kelani';
     api
-      .locations(rKey)
+      .locations()
       .then((locs) => {
         if (locs.length > 0) setSelfLocations(locs);
       })
       .catch(() => { });
-  }, [onOpenAuth, selectedRiverId]);
+  }, [onOpenAuth]);
 
   const handleLogout = useCallback(async () => {
     if (onLogout) {
@@ -645,10 +644,10 @@ export default function AppHeader({
           <div
             ref={headerPillRef}
             className={`relative w-full px-2.5 sm:px-3.5 xl:px-4 h-[56px] lg:h-[62px] rounded-full bg-white/92 backdrop-blur-md border border-[#CBE3EA] shadow-[0_10px_28px_-10px_rgba(5,78,86,0.18),0_2px_8px_rgba(11,35,64,0.06)] flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none ${isHeaderShown
-                ? 'translate-y-0 opacity-100 pointer-events-auto'
-                : fadeOnScroll
-                  ? '-translate-y-3 opacity-0 pointer-events-none'
-                  : '-translate-y-[calc(100%+20px)] opacity-0 pointer-events-none'
+              ? 'translate-y-0 opacity-100 pointer-events-auto'
+              : fadeOnScroll
+                ? '-translate-y-3 opacity-0 pointer-events-none'
+                : '-translate-y-[calc(100%+20px)] opacity-0 pointer-events-none'
               }`}
           >
             {/* One-time luminous teal perimeter light sweep on first load of Home & Dashboard */}
@@ -995,8 +994,8 @@ export default function AppHeader({
       {drawerMounted && isMobileTier && (
         <div
           className={`fixed inset-0 z-[85] flex justify-end transition-[opacity,background-color] duration-250 ease-out motion-reduce:transition-none ${drawerVisible
-              ? 'bg-slate-950/45 backdrop-blur-xs opacity-100'
-              : 'bg-slate-950/0 opacity-0 pointer-events-none'
+            ? 'bg-slate-950/45 backdrop-blur-xs opacity-100'
+            : 'bg-slate-950/0 opacity-0 pointer-events-none'
             }`}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) closeMobileNav();

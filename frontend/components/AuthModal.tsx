@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { getLocalizedRiverName } from '@/i18n/format';
 import {
   getLocalizedDistrictName,
   getLocalizedGnZoneName,
@@ -52,23 +53,73 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
   const [googleBusy, setGoogleBusy] = useState(false);
   const [modalError, setModalError] = useState('');
   const [language, setLanguage] = useState<'en' | 'si' | 'ta'>(profile?.language || locale || 'en');
+  const [allLocations, setAllLocations] = useState<Zone[] | null>(null);
+  const [selectedRiver, setSelectedRiver] = useState<string>(profile?.river_key || '');
   const [zone, setZone] = useState<ZoneSelection>(() =>
     profile
       ? {
-          district: profile.district,
-          local_authority: profile.local_authority,
-          gn_zone: profile.gn_zone,
-        }
+        district: profile.district,
+        local_authority: profile.local_authority,
+        gn_zone: profile.gn_zone,
+      }
       : emptyZone
   );
   const [googleToken, setGoogleToken] = useState('');
   const [googlePrefill, setGooglePrefill] = useState<{ full_name: string; email: string } | null>(null);
 
+  // Load locations across ALL river basins so users can register for any river/district/zone
   useEffect(() => {
-    // Reset the language selection whenever the profile, locale or modal visibility changes.
+    if (!open) return;
+    let active = true;
+    api
+      .locations()
+      .then((locs) => {
+        if (active && locs.length > 0) setAllLocations(locs);
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  const effectiveLocations = useMemo(
+    () => (allLocations && allLocations.length > 0 ? allLocations : locations),
+    [allLocations, locations]
+  );
+
+  const availableRivers = useMemo(() => {
+    const keys = new Set<string>();
+    for (const loc of effectiveLocations) {
+      const rk = (loc.river_key || 'kelani').trim().toLowerCase();
+      if (rk) keys.add(rk);
+    }
+    return Array.from(keys);
+  }, [effectiveLocations]);
+
+  const filteredLocations = useMemo(() => {
+    if (!selectedRiver) return effectiveLocations;
+    return effectiveLocations.filter(
+      (loc) => (loc.river_key || 'kelani').trim().toLowerCase() === selectedRiver
+    );
+  }, [effectiveLocations, selectedRiver]);
+
+  useEffect(() => {
+    // Reset the language & location selection whenever the profile, locale or modal visibility changes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLanguage(profile?.language || locale || 'en');
-  }, [profile?.language, locale, open]);
+    if (open) {
+      setSelectedRiver(profile?.river_key || '');
+      setZone(
+        profile
+          ? {
+            district: profile.district,
+            local_authority: profile.local_authority,
+            gn_zone: profile.gn_zone,
+          }
+          : emptyZone
+      );
+    }
+  }, [profile, locale, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -188,7 +239,21 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
   const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setModalError('');
+    const matchedZone = effectiveLocations.find(
+      (loc) =>
+        loc.district === zone.district &&
+        loc.local_authority === zone.local_authority &&
+        loc.gn_zone === zone.gn_zone &&
+        (!selectedRiver || (loc.river_key || 'kelani').toLowerCase() === selectedRiver)
+    );
+    const resolvedRiverKey =
+      selectedRiver ||
+      (matchedZone?.river_key ? matchedZone.river_key.toLowerCase() : '') ||
+      profile?.river_key ||
+      '';
+
     const fields: Record<string, string> = {
+      river_key: resolvedRiverKey,
       district: zone.district,
       local_authority: zone.local_authority,
       gn_zone: zone.gn_zone,
@@ -298,9 +363,8 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
                   setModalError('');
                   setTab('login');
                 }}
-                className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  tab === 'login' ? 'bg-[#0E5A64] text-white shadow-xs' : 'text-[#4B5563] hover:text-[#111827]'
-                }`}
+                className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${tab === 'login' ? 'bg-[#0E5A64] text-white shadow-xs' : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
               >
                 <i className="far fa-user" /> {t('tabSignIn')}
               </button>
@@ -310,9 +374,8 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
                   setModalError('');
                   setTab('register');
                 }}
-                className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  tab === 'register' ? 'bg-[#0E5A64] text-white shadow-xs' : 'text-[#4B5563] hover:text-[#111827]'
-                }`}
+                className={`flex-1 min-h-[44px] text-center text-xs font-bold py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${tab === 'register' ? 'bg-[#0E5A64] text-white shadow-xs' : 'text-[#4B5563] hover:text-[#111827]'
+                  }`}
               >
                 <i className="fas fa-user-plus" /> {t('tabRegister')}
               </button>
@@ -448,6 +511,9 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
                     <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelPhone')}</span> +{profile.phone_number}</div>
+                    {profile.river_key && (
+                      <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelRiver')}</span> {getLocalizedRiverName(profile.river_key, locale)}</div>
+                    )}
                     <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelDistrict')}</span> {getLocalizedDistrictName(profile.district, locale)}</div>
                     <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelLocalAuth')}</span> {getLocalizedLocalAuthorityName(profile.local_authority, locale)}</div>
                     <div className="text-[#111827] break-words"><span className="text-[#6B7280]">{tSub('labelGnZone')}</span> {getLocalizedGnZoneName(profile.gn_zone, locale)}</div>
@@ -543,17 +609,64 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
                   />
                 </div>
 
-                <div className="sm:col-span-2 bg-[#FAF8F4] p-3 rounded-xl border border-[#E6E1D6] space-y-2">
-                  <p className="text-xs font-bold text-[#0E5A64] uppercase font-mono tracking-wider">
-                    <i className="fas fa-globe-asia mr-1" /> {t('geoTargeting')}
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="sm:col-span-2 bg-[#FAF8F4] p-4 rounded-xl border border-[#E6E1D6] space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#E6E1D6]/80">
+                    <i className="fas fa-globe-asia text-[#0E5A64] text-xs" aria-hidden="true" />
+                    <p className="text-xs font-bold text-[#0E5A64] uppercase font-mono tracking-wider">
+                      {t('geoTargeting')}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {availableRivers.length > 1 && (
+                      <div>
+                        <label
+                          htmlFor="auth-river-basin-select"
+                          className="block text-xs font-semibold text-[#374151] mb-1"
+                        >
+                          {t('riverBasin')}
+                        </label>
+                        <select
+                          id="auth-river-basin-select"
+                          aria-label={t('riverBasin')}
+                          value={selectedRiver}
+                          onChange={(e) => {
+                            const nextRiver = e.target.value;
+                            setSelectedRiver(nextRiver);
+                            if (nextRiver) {
+                              const stillValid = effectiveLocations.some(
+                                (loc) =>
+                                  (loc.river_key || 'kelani').toLowerCase() === nextRiver &&
+                                  loc.district === zone.district &&
+                                  loc.local_authority === zone.local_authority &&
+                                  loc.gn_zone === zone.gn_zone
+                              );
+                              if (!stillValid) setZone(emptyZone);
+                            }
+                          }}
+                          className={input}
+                        >
+                          <option value="">{t('allRivers')}</option>
+                          {availableRivers.map((rk) => (
+                            <option key={rk} value={rk}>
+                              {getLocalizedRiverName(rk, locale)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
                     <ZoneSelects
-                      locations={locations}
+                      locations={filteredLocations}
                       value={zone}
                       onChange={setZone}
                       required={!profile}
                       selectClass={input}
+                      fieldLabels={[
+                        tZone('districtLabel'),
+                        tZone('localAuthorityLabel'),
+                        tZone('gnZoneLabel'),
+                      ]}
                       placeholders={
                         profile
                           ? [tZone('updateDistrict'), tZone('updateLocalAuthority'), tZone('updateGnZone')]

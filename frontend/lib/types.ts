@@ -70,6 +70,7 @@ export interface HistoryPoint { recorded_at: string; scaled_depth_meters: string
 
 export interface Profile {
   phone_number: string; full_name: string; email: string; address: string;
+  river_key?: string;
   district: string; local_authority: string; gn_zone: string;
   language?: 'en' | 'si' | 'ta';
   auth_provider?: string | null;
