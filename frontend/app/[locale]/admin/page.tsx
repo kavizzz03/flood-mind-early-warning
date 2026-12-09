@@ -24,12 +24,13 @@ import ZoneSelects, { type ZoneSelection } from '@/components/ZoneSelects';
 import TranslationFeedbackAdmin from '@/components/TranslationFeedbackAdmin';
 import LandslideAdminPanel from '@/components/LandslideAdminPanel';
 import DmcIngestionAdminPanel from '@/components/DmcIngestionAdminPanel';
+import IoTConnectionPanel from '@/components/IoTConnectionPanel';
 import GNZoneMap from '@/components/GNZoneMap';
 import AdminHelpDesk, { PercyRobotIcon } from '@/components/AdminHelpDesk';
 import MultiHazardOverviewMap, { type OverviewLandslideItem } from '@/components/MultiHazardOverviewMap';
 import { FloodMindMark } from '@/components/FloodMindLogo';
 
-type AdminTab = 'home' | 'overview' | 'ml' | 'dmc' | 'landslides' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
+type AdminTab = 'home' | 'overview' | 'ml' | 'dmc' | 'landslides' | 'iot' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
 type Severity = 'normal' | 'warning' | 'critical';
 
 const emptyZone: ZoneSelection = { district: '', local_authority: '', gn_zone: '' };
@@ -1271,7 +1272,7 @@ export default function AdminPortalPage() {
 
   const navGroups: Array<{
     group: string;
-    items: Array<{ key: AdminTab; label: string; icon: string; badge?: number }>;
+    items: Array<{ key: AdminTab; label: string; icon: string; badge?: number; tag?: string }>;
   }> = [
     {
       group: 'Command',
@@ -1284,6 +1285,7 @@ export default function AdminPortalPage() {
         { key: 'ml', label: 'ML Forecast & Scheduler', icon: 'fa-robot' },
         { key: 'dmc', label: 'DMC Ingestion', icon: 'fa-file-pdf' },
         { key: 'landslides', label: 'Landslide Alerts', icon: 'fa-mountain' },
+        { key: 'iot', label: 'IoT Sensor Hub', icon: 'fa-microchip', tag: 'DEV' },
       ],
     },
     {
@@ -1357,7 +1359,7 @@ export default function AdminPortalPage() {
           </div>
         )}
 
-        <nav className="flex-1 px-3 py-3 space-y-3 overflow-hidden flex flex-col justify-start">
+        <nav className="flex-1 px-3 py-3 space-y-2.5 overflow-y-auto flex flex-col justify-start">
           {navGroups.map((grp) => (
             <div key={grp.group} className="space-y-1">
               {!sidebarCollapsed && (
@@ -1398,8 +1400,19 @@ export default function AdminPortalPage() {
                         {item.badge}
                       </span>
                     )}
-                    {sidebarCollapsed && typeof item.badge === 'number' && item.badge > 0 && (
-                      <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-cyan-400" />
+                    {!sidebarCollapsed && item.tag && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[9px] font-mono font-extrabold uppercase tracking-wider shrink-0 ${
+                          active
+                            ? 'bg-amber-300/25 text-amber-100 border border-amber-200/40'
+                            : 'bg-amber-400/20 text-amber-300 border border-amber-400/30'
+                        }`}
+                      >
+                        {item.tag}
+                      </span>
+                    )}
+                    {sidebarCollapsed && ((typeof item.badge === 'number' && item.badge > 0) || item.tag) && (
+                      <span className={`absolute top-1.5 right-2 w-2 h-2 rounded-full ${item.tag ? 'bg-amber-400' : 'bg-cyan-400'}`} />
                     )}
                   </button>
                 );
@@ -1512,6 +1525,11 @@ export default function AdminPortalPage() {
                         {typeof item.badge === 'number' && item.badge > 0 && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/15">
                             {item.badge}
+                          </span>
+                        )}
+                        {item.tag && (
+                          <span className="px-1.5 py-0.5 rounded-md text-[9px] font-mono font-extrabold uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                            {item.tag}
                           </span>
                         )}
                       </button>
@@ -5399,6 +5417,16 @@ export default function AdminPortalPage() {
             />
           )}
           {tab === 'landslides' && <LandslideAdminPanel onNotice={setNotice} />}
+
+          {/* Module 6b: IoT Sensor Connection Hub (Beta / Under Development) */}
+          {tab === 'iot' && (
+            <IoTConnectionPanel
+              stations={stations}
+              rivers={rivers}
+              onNotice={setNotice}
+              onReadingSaved={refreshAdminData}
+            />
+          )}
 
           {/* Module 7: Translation Reports */}
           {tab === 'translations' && <TranslationFeedbackAdmin />}
