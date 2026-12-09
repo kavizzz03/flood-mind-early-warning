@@ -64,13 +64,6 @@ export default function ZoneContextBar({
       ? localizedStation
       : activeRiver.name;
 
-  const breadcrumbs = [
-    sel?.local_authority ? getLocalizedLocalAuthorityName(sel.local_authority, locale) : '',
-    sel?.district ? getLocalizedDistrictName(sel.district, locale) : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
   return (
     <section className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 pt-2.5">
       <div className="bg-white/90 backdrop-blur-xs border border-[#DCE9EE] rounded-2xl shadow-[0_2px_8px_rgba(11,35,64,0.04)] px-3.5 sm:px-4 py-2.5">
@@ -109,35 +102,30 @@ export default function ZoneContextBar({
               </h1>
             </div>
 
-            {subtitleOverride ? (
+            {subtitleOverride && (
               <span className="text-xs text-[#64748B] truncate">{subtitleOverride}</span>
-            ) : (
-              breadcrumbs && (
-                <span className="text-xs text-[#64748B] truncate hidden xl:inline">
-                  {breadcrumbs}
-                </span>
-              )
-            )}
-
-            {localizedStation && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] text-[#087985] text-[11px] font-semibold truncate max-w-full sm:max-w-[240px] shrink-0">
-                <i className="fas fa-tower-broadcast text-[10px] shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  {assignedStationId
-                    ? t('readsStation', { id: assignedStationId, station: localizedStation })
-                    : t('readsStationNoId', { station: localizedStation })}
-                </span>
-              </span>
             )}
           </div>
 
-          {/* Right: Live status + Change Zone button */}
+          {/* Right: Compact station + live status + Change Zone button */}
           <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5 shrink-0">
             <div
               className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] font-medium text-[#475569] whitespace-nowrap shrink-0"
               role="status"
               aria-live="polite"
             >
+              {localizedStation && (
+                <>
+                  <span
+                    title={`Nearest gauging station for your zone is ${localizedStation}`}
+                    className="inline-flex items-center gap-1 truncate max-w-[220px] sm:max-w-[280px]"
+                  >
+                    <span className="text-[#64748B] font-normal">Nearest station:</span>
+                    <span className="font-semibold text-[#087985] truncate">{localizedStation}</span>
+                  </span>
+                  <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                </>
+              )}
               <span
                 className={`w-2 h-2 rounded-full inline-block shrink-0 ${refreshFailed
                   ? 'bg-amber-500'
@@ -153,7 +141,7 @@ export default function ZoneContextBar({
                   : isRefreshing
                     ? t('liveRefreshing')
                     : lastUpdatedLabel
-                      ? t('liveUpdated', { time: lastUpdatedLabel })
+                      ? `Live ${lastUpdatedLabel}`
                       : t('liveSyncing')}
               </span>
             </div>
@@ -184,9 +172,8 @@ export default function ZoneContextBar({
                   <span className="w-8 h-8 rounded-xl bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] flex items-center justify-center shrink-0 mt-0.5">
                     <i className="fas fa-map-location-dot text-xs" aria-hidden="true" />
                   </span>
-                  <div>
+                  <div className="flex items-center">
                     <p className="text-xs font-bold text-[#0B2340]">{t('drawerTitle')}</p>
-                    <p className="text-[11px] text-[#64748B] mt-0.5">{t('drawerSubtitle')}</p>
                   </div>
                 </div>
                 {autoLoaded && assignedStationName && (

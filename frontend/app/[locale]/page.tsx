@@ -49,6 +49,7 @@ function normalizeBackendRivers(apiRows: RiverInfo[]): RiverInfo[] {
     normalized.push({
       ...row,
       key,
+      name: fallback?.nameEn ?? row.name.replace(/\bGanga\b/i, 'River'),
       name_si: row.name_si || fallback?.name_si,
       name_ta: row.name_ta || fallback?.name_ta,
     });
@@ -261,7 +262,7 @@ export default function HomePage() {
   }, [stations]);
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F7F8F5] text-[#0B2340] overflow-x-hidden">
+    <div className="h-dvh overflow-hidden flex flex-col bg-[#06131E] text-[#0B2340]">
       {/* Mobile-only (<1024px): New Floating Rounded Navigation Header + Drawer */}
       <div className="lg:hidden">
         <AppHeader
@@ -398,12 +399,6 @@ export default function HomePage() {
                   <span className="text-xs leading-5 font-bold uppercase tracking-wider text-[#94A3B8]">
                     {tHero('riverSelectorHeading')}
                   </span>
-                  {selectedRiverObj && (
-                    <span className="inline-flex items-center gap-1.5 text-xs leading-5 font-semibold text-[#E2F7FA] bg-[#087985]/35 border border-[#18B6D2]/40 px-2.5 py-0.5 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#18B6D2] shrink-0" />
-                      <span>{riverLabel(selectedRiverObj)}</span>
-                    </span>
-                  )}
                 </div>
 
                 {rivers.length > 0 && (
@@ -454,10 +449,25 @@ export default function HomePage() {
                 >
                   <span className="text-center">
                     {selectedRiverObj
-                      ? `${tHero('primaryCta')} — ${riverLabel(selectedRiverObj)}`
+                      ? `Explore Live conditions of ${riverLabel(selectedRiverObj)}`
                       : tHero('primaryCta')}
                   </span>
-                  <span aria-hidden="true" className="text-base leading-none shrink-0">→</span>
+                  <svg
+                    viewBox="0 0 20 20"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    aria-hidden="true"
+                    className="shrink-0"
+                  >
+                    <path
+                      d="M4.167 10h11.666m0 0L10.833 5m5 5-5 5"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -477,209 +487,6 @@ export default function HomePage() {
         </main>
       </section>
 
-      {/* Bottom Monitoring Information Strip — Clean transition from hero, consistent 5-item visual design */}
-      <footer className="relative z-20 bg-[#F7F8F5] border-t border-[#DCE9EE]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-3.5 lg:py-4">
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-2.5 lg:gap-0 lg:divide-x lg:divide-[#E2E8F0]">
-            {/* 1. Monitoring Status */}
-            <div className="h-full min-w-0 flex flex-col justify-start lg:flex-row lg:items-center lg:gap-3 px-2.5 py-2 lg:p-0 lg:pr-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0">
-              <span className="hidden lg:flex w-9 h-9 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] items-center justify-center shrink-0">
-                <span className="w-2 h-2 rounded-full bg-[#087985]" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 min-w-0">
-                  <span aria-hidden="true" className="lg:hidden w-1.5 h-1.5 rounded-full bg-[#087985] shrink-0" />
-                  <div className="text-[10px] lg:text-[11px] leading-3.5 lg:leading-4 font-semibold uppercase tracking-wide text-[#64748B] break-words min-w-0">
-                    {tHero('stripStatusLabel')}
-                  </div>
-                </div>
-                <div className="text-xs sm:text-[13px] lg:text-sm leading-4 lg:leading-5 font-bold text-[#0B2340] mt-0.5 break-words">
-                  {tHero('stripStatusValue')}
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Monitored River Basins (real dynamic count from API) */}
-            <div className="h-full min-w-0 flex flex-col justify-start lg:flex-row lg:items-center lg:gap-3 px-2.5 py-2 lg:p-0 lg:px-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0">
-              <span className="hidden lg:flex w-9 h-9 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] items-center justify-center shrink-0">
-                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
-                  <path
-                    d="M3 7.5c2-1.8 4-1.8 6 0s4 1.8 6 0 2.5-1.2 2.5-1.2M3 13c2-1.8 4-1.8 6 0s4 1.8 6 0 2.5-1.2 2.5-1.2"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 min-w-0">
-                  <svg viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true" className="lg:hidden text-[#087985] shrink-0">
-                    <path
-                      d="M3 7.5c2-1.8 4-1.8 6 0s4 1.8 6 0 2.5-1.2 2.5-1.2M3 13c2-1.8 4-1.8 6 0s4 1.8 6 0 2.5-1.2 2.5-1.2"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <div className="text-[10px] lg:text-[11px] leading-3.5 lg:leading-4 font-semibold uppercase tracking-wide text-[#64748B] break-words min-w-0">
-                    {tHero('stripRiversLabel')}
-                  </div>
-                </div>
-                <div className="text-xs sm:text-[13px] lg:text-sm leading-4 lg:leading-5 font-bold text-[#0B2340] mt-0.5 tabular-nums break-words">
-                  {riversLoaded
-                    ? tHero('stripRiversValue', { count: activeRiversCount })
-                    : '—'}
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Active Gauging Stations (real dynamic count across all rivers) */}
-            <div className="h-full min-w-0 flex flex-col justify-start lg:flex-row lg:items-center lg:gap-3 px-2.5 py-2 lg:p-0 lg:px-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0">
-              <span className="hidden lg:flex w-9 h-9 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] items-center justify-center shrink-0">
-                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
-                  <path
-                    d="M10 3v14M6 7h8M7 11h6M8 15h4"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 min-w-0">
-                  <svg viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true" className="lg:hidden text-[#087985] shrink-0">
-                    <path
-                      d="M10 3v14M6 7h8M7 11h6M8 15h4"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <div className="text-[10px] lg:text-[11px] leading-3.5 lg:leading-4 font-semibold uppercase tracking-wide text-[#64748B] break-words min-w-0">
-                    {activeStationsCount !== null
-                      ? tHero('stripStationsLabel')
-                      : tHero('stripForecastLabel')}
-                  </div>
-                </div>
-                <div className="text-xs sm:text-[13px] lg:text-sm leading-4 lg:leading-5 font-bold text-[#0B2340] mt-0.5 tabular-nums break-words">
-                  {activeStationsCount !== null
-                    ? tHero('stripStationsValue', { count: activeStationsCount })
-                    : tHero('stripForecastValue')}
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Early Warning Coverage / Languages */}
-            <div className="h-full min-w-0 flex flex-col justify-start lg:flex-row lg:items-center lg:gap-3 px-2.5 py-2 lg:p-0 lg:pl-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0">
-              <span className="hidden lg:flex w-9 h-9 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] items-center justify-center shrink-0">
-                <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
-                  <path
-                    d="M10 2.75l6 2.5v4.5c0 3.7-2.55 6.85-6 7.75-3.45-.9-6-4.05-6-7.75v-4.5l6-2.5z"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 min-w-0">
-                  <svg viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true" className="lg:hidden text-[#087985] shrink-0">
-                    <path
-                      d="M10 2.75l6 2.5v4.5c0 3.7-2.55 6.85-6 7.75-3.45-.9-6-4.05-6-7.75v-4.5l6-2.5z"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <div className="text-[10px] lg:text-[11px] leading-3.5 lg:leading-4 font-semibold uppercase tracking-wide text-[#64748B] break-words min-w-0">
-                    {tHero('stripCoverageLabel')}
-                  </div>
-                </div>
-                <div className="text-xs sm:text-[13px] lg:text-sm leading-4 lg:leading-5 font-bold text-[#0B2340] mt-0.5 break-words">
-                  {tHero('stripCoverageValue')}
-                </div>
-              </div>
-            </div>
-
-            {/* 5. Chatbot Available in Dashboard — Cute animated Flow mascot + compact non-overlapping text */}
-            <div ref={chatbotGuideRef} className="relative col-span-2 lg:col-span-1 h-full min-w-0">
-              <button
-                type="button"
-                onClick={() => setChatbotGuideOpen((v) => !v)}
-                aria-expanded={chatbotGuideOpen}
-                className="w-full h-full min-w-0 flex flex-row items-center justify-center lg:justify-start text-center lg:text-left gap-3 px-3 py-2.5 lg:p-0 lg:pl-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0 hover:bg-[#F0F9FA] lg:hover:bg-transparent transition cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
-              >
-                <span
-                  className="relative flex w-9 h-9 rounded-lg bg-gradient-to-br from-[#087985] to-[#18B6D2] text-white items-center justify-center shrink-0 shadow-[0_3px_10px_rgba(8,121,133,0.24)] fm-bot-bob"
-                  aria-hidden="true"
-                >
-                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
-                    <path
-                      d="M12 2.5C12 2.5 5.5 10 5.5 14.5C5.5 18.09 8.41 21 12 21C15.59 21 18.5 18.09 18.5 14.5C18.5 10 12 2.5 12 2.5Z"
-                      fill="white"
-                      fillOpacity="0.95"
-                    />
-                    <circle cx="9.8" cy="14" r="1.1" fill="#054E56" />
-                    <circle cx="14.2" cy="14" r="1.1" fill="#054E56" />
-                    <path
-                      d="M10 16.5C10.6 17.3 13.4 17.3 14 16.5"
-                      stroke="#054E56"
-                      strokeWidth="1.3"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <span className="absolute -top-1.5 -right-1.5 px-1 py-0.5 rounded-full bg-white border border-[#CBE3EA] shadow-xs flex items-center gap-[2px]">
-                    <span className="w-1 h-1 rounded-full bg-[#087985] fm-bot-dot-1" />
-                    <span className="w-1 h-1 rounded-full bg-[#087985] fm-bot-dot-2" />
-                    <span className="w-1 h-1 rounded-full bg-[#087985] fm-bot-dot-3" />
-                  </span>
-                </span>
-                <div className="min-w-0 lg:flex-1 text-left">
-                  <div className="text-[10px] lg:text-[11px] leading-3.5 lg:leading-4 font-semibold uppercase tracking-wide text-[#64748B] group-hover:text-[#087985] transition truncate">
-                    {tHero('stripChatbotLabel')}
-                  </div>
-                  <div className="text-xs sm:text-[13px] lg:text-sm leading-4 lg:leading-5 font-bold text-[#0B2340] mt-0.5 truncate">
-                    {tHero('stripChatbotValue')}
-                  </div>
-                </div>
-              </button>
-
-              {chatbotGuideOpen && (
-                <div
-                  role="dialog"
-                  aria-label={tHero('stripChatbotLabel')}
-                  className="fm-dropdown-in absolute bottom-full right-0 mb-3 lg:mb-8 w-[min(320px,calc(100vw-1.5rem))] rounded-2xl bg-white border border-[#CBE3EA] shadow-[0_16px_40px_rgba(11,35,64,0.18)] p-4 z-40 space-y-3 text-left"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <span className="w-8 h-8 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] flex items-center justify-center shrink-0 mt-0.5">
-                      <i className="fas fa-comments text-xs" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-xs font-bold text-[#0B2340] leading-snug">
-                        {tHero('chatbotGuideHeadline')}
-                      </p>
-                      <p className="text-[11px] text-[#64748B] leading-relaxed">
-                        {tHero('chatbotGuideDetail')}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setChatbotGuideOpen(false);
-                      handleInterceptHeaderNav();
-                    }}
-                    className="w-full min-h-[38px] px-3.5 py-2 rounded-xl bg-[#087985] hover:bg-[#054E56] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <i className="fas fa-water text-[11px]" aria-hidden="true" />
-                    <span>{tHero('chatbotGuideCta')}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

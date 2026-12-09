@@ -14,6 +14,15 @@ interface StormAudioEngine {
   thunderTimer: ReturnType<typeof setTimeout> | null;
 }
 
+let sharedEngine: StormAudioEngine | null = null;
+let sharedEnabled = true;
+const enabledListeners = new Set<(val: boolean) => void>();
+
+function setSharedEnabled(val: boolean) {
+  sharedEnabled = val;
+  enabledListeners.forEach((cb) => cb(val));
+}
+
 function createPinkNoiseBuffer(ctx: AudioContext, durationSeconds = 4): AudioBuffer {
   const sampleRate = ctx.sampleRate;
   const length = sampleRate * durationSeconds;
@@ -47,13 +56,24 @@ function createPinkNoiseBuffer(ctx: AudioContext, durationSeconds = 4): AudioBuf
 
 export default function AmbientStormAudio({ lightningSignal }: AmbientStormAudioProps) {
   const tHero = useTranslations('hero');
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(sharedEnabled);
   const [volume, setVolume] = useState(0.45);
   const [showVolume, setShowVolume] = useState(false);
 
-  const engineRef = useRef<StormAudioEngine | null>(null);
+  const engineRef = useRef<StormAudioEngine | null>(sharedEngine);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const thunderDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const sync = (val: boolean) => {
+      setEnabled(val);
+      engineRef.current = sharedEngine;
+    };
+    enabledListeners.add(sync);
+    return () => {
+      enabledListeners.delete(sync);
+    };
+  }, []);
 
   const triggerDistantThunder = useCallback(() => {
     const engine = engineRef.current;
@@ -119,8 +139,9 @@ export default function AmbientStormAudio({ lightningSignal }: AmbientStormAudio
       thunderDelayRef.current = null;
     }
 
-    const engine = engineRef.current;
+    const engine = sharedEngine ?? engineRef.current;
     if (!engine) return;
+    sharedEngine = null;
     engineRef.current = null;
 
     if (engine.thunderTimer) {
@@ -128,21 +149,25 @@ export default function AmbientStormAudio({ lightningSignal }: AmbientStormAudio
     }
 
     const { ctx, masterGain } = engine;
+    if (ctx.state === 'closed') return;
+    const safeClose = () => {
+      if (ctx.state !== 'closed') {
+        void ctx.close().catch(() => {});
+      }
+    };
     try {
       const now = ctx.currentTime;
       masterGain.gain.cancelScheduledValues(now);
       masterGain.gain.setValueAtTime(Math.max(masterGain.gain.value, 0.0001), now);
       if (immediate) {
         masterGain.gain.setValueAtTime(0.0001, now);
-        void ctx.close();
+        safeClose();
       } else {
         masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
-        setTimeout(() => {
-          void ctx.close();
-        }, 400);
+        setTimeout(safeClose, 400);
       }
     } catch {
-      void ctx.close().catch(() => {});
+      safeClose();
     }
   }, []);
 
@@ -212,10 +237,35 @@ export default function AmbientStormAudio({ lightningSignal }: AmbientStormAudio
       riverSrc.start(0, 1.3);
       lfo.start();
 
-      engineRef.current = { ctx, masterGain, noiseBuffer, thunderTimer: null };
+      const created: StormAudioEngine = { ctx, masterGain, noiseBuffer, thunderTimer: null };
+      sharedEngine = created;
+      engineRef.current = created;
     },
     []
   );
+
+  // Start audio engine by default on mount and resume on first user gesture if browser suspends autoplay
+  useEffect(() => {
+    if (!enabled) return;
+    if (!sharedEngine) {
+      startEngine(volume);
+    } else {
+      engineRef.current = sharedEngine;
+    }
+    const resumeIfSuspended = () => {
+      const engine = sharedEngine ?? engineRef.current;
+      if (engine && engine.ctx.state === 'suspended') {
+        void engine.ctx.resume().catch(() => {});
+      }
+    };
+    document.addEventListener('pointerdown', resumeIfSuspended, { once: true });
+    document.addEventListener('keydown', resumeIfSuspended, { once: true });
+    return () => {
+      document.removeEventListener('pointerdown', resumeIfSuspended);
+      document.removeEventListener('keydown', resumeIfSuspended);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
 
   // Sync volume slider changes smoothly
   useEffect(() => {
@@ -269,12 +319,12 @@ export default function AmbientStormAudio({ lightningSignal }: AmbientStormAudio
 
   const handleToggle = () => {
     if (enabled) {
-      setEnabled(false);
+      setSharedEnabled(false);
       setShowVolume(false);
       stopEngine(false);
     } else {
       startEngine(volume);
-      setEnabled(true);
+      setSharedEnabled(true);
     }
   };
 
