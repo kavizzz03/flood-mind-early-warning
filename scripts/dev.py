@@ -1,7 +1,9 @@
 """Unified development launcher: starts both Python FastAPI (port 8000) and Next.js (port 3000)."""
 
+import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess
@@ -12,6 +14,30 @@ import time
 ROOT_DIR = Path(__file__).resolve().parents[1]
 BACKEND_DIR = ROOT_DIR / "backend"
 FRONTEND_DIR = ROOT_DIR / "frontend"
+
+
+def _clean_corrupted_next_cache() -> None:
+    """Auto-heal corrupted Next.js .next/dev JSON manifests (e.g. after Ctrl+C/taskkill on Windows)."""
+    next_dir = FRONTEND_DIR / ".next"
+    dev_dir = next_dir / "dev"
+    if not dev_dir.exists():
+        return
+    corrupted = False
+    for json_file in dev_dir.rglob("*.json"):
+        if "cache" in json_file.parts:
+            continue
+        try:
+            with json_file.open("r", encoding="utf-8") as fh:
+                json.load(fh)
+        except Exception:
+            corrupted = True
+            print(f"[LAUNCHER] Detected corrupted Next.js cache manifest ({json_file.name}); clearing .next cache...")
+            break
+    if corrupted:
+        target = str(next_dir.resolve())
+        if os.name == "nt" and not target.startswith("\\\\?\\"):
+            target = "\\\\?\\" + target
+        shutil.rmtree(target, ignore_errors=True)
 
 
 def _stream_output(proc: subprocess.Popen, prefix: str) -> None:
@@ -45,6 +71,8 @@ def main() -> int:
     if not _ensure_port_free("127.0.0.1", 8000):
         return 1
 
+    _clean_corrupted_next_cache()
+
     npm_bin = "npm.cmd" if os.name == "nt" else "npm"
 
     backend_cmd = [
@@ -75,6 +103,8 @@ def main() -> int:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         procs.append(backend_proc)
@@ -85,6 +115,8 @@ def main() -> int:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         procs.append(frontend_proc)

@@ -77,7 +77,9 @@ def test_model_metrics_json_has_all_rivers_and_colombo_tz() -> None:
     assert data["summary"]["kalu"]["stations"] == 5
     assert data["summary"]["nilwala"]["stations"] == 4
     assert data["summary"]["mahaweli"]["stations"] == 5
-    assert data["summary"]["overall"]["accuracy_pct"] >= 80.0
+    assert data["feature_count"] == 39
+    assert data["prediction_mode"] == "direct_level"
+    assert data["summary"]["overall"]["accuracy_pct"] >= 94.0
 
 
 @pytest.mark.parametrize(
@@ -105,10 +107,12 @@ def test_xgboost_model_inference_produces_valid_prediction(model_file: str) -> N
         "previous_level_m": 1.10,
         "water_change": 2.03,
         "water_acceleration": 2.32,
-        "rainfall_mm": 12.5,
-        "rain_sum_24h": 10.2,
-        "rain_sum_48h": 25.4,
-        "rain_sum_72h": 27.8,
+        "local_flood_ratio": 0.63,
+        "local_excess_normal": 0.93,
+        "level_roll_mean_3": 1.87,
+        "level_roll_std_3": 1.10,
+        "level_ema_24h": 2.10,
+        "level_ema_72h": 1.85,
         "level_lag_1": 1.10,
         "level_lag_2": 1.39,
         "level_lag_3": 0.72,
@@ -117,12 +121,32 @@ def test_xgboost_model_inference_produces_valid_prediction(model_file: str) -> N
         "rain_lag_2": 15.2,
         "rain_lag_3": 2.4,
         "rain_lag_4": 0.0,
-        "level_roll_mean_3": 1.87,
-        "level_roll_std_3": 1.10,
+        "rainfall_mm": 12.5,
+        "cum_forecast_rain_local": 22.0,
+        "rain_sum_24h": 10.2,
+        "rain_sum_48h": 25.4,
+        "rain_sum_72h": 27.8,
+        "primary_upstream_level": 3.80,
+        "primary_upstream_ratio": 0.82,
+        "upstream_level_mean": 3.50,
+        "upstream_level_max": 4.20,
+        "upstream_peak_48h": 4.45,
+        "upstream_level_change": 0.45,
+        "upstream_rain_sum": 48.0,
+        "upstream_flood_ratio": 0.85,
+        "upstream_mean_flood_ratio": 0.78,
+        "upstream_excess_above_normal": 0.72,
+        "upstream_near_alert_wave": 0.18,
+        "basin_stage_gradient": 0.22,
+        "upstream_forecast_rain": 52.0,
+        "basin_rain_pressure": 43.0,
+        "month_sin": -0.5,
+        "month_cos": 0.866,
     }
-    df = pd.DataFrame([features])
-    pred_delta = float(model.predict(df)[0])
-    assert math.isfinite(pred_delta)
+    expected_cols = list(getattr(model, "feature_names_in_", list(features.keys())))
+    df = pd.DataFrame([features])[expected_cols]
+    pred_level = float(model.predict(df)[0])
+    assert math.isfinite(pred_level)
 
 
 def test_run_ml_forecast_never_predicts_negative_levels(monkeypatch) -> None:
@@ -168,4 +192,69 @@ def test_run_ml_forecast_never_predicts_negative_levels(monkeypatch) -> None:
     assert res["success"] is True
     assert len(saved_preds) == 4
     for p in saved_preds:
-        assert p["predicted_water_level"] >= 0.05, f"Negative or zero prediction found: {p}"
+        assert p["predicted_water_level"] >= 0.0, f"Negative prediction found: {p}"
+
+
+def test_upstream_rain_and_rise_drives_downstream_prediction_higher(monkeypatch) -> None:
+    """When upper Mahaweli rises with heavy rain while Manampitiya has 0 mm local rain, Manampitiya forecast must rise."""
+    from unittest.mock import MagicMock
+    from app.repositories.firestore_repo import FirestoreRepository
+
+    stations = [
+        {"id": 17, "name": "Nawalapitiya (Mahaweli Ganga)", "river_key": "mahaweli", "latitude": 7.05, "longitude": 80.53, "alert_flood_m": 3.5, "minor_flood_m": 5.0, "major_flood_m": 6.0, "critical_flood_m": 7.5},
+        {"id": 18, "name": "Peradeniya (Mahaweli Ganga)", "river_key": "mahaweli", "latitude": 7.26, "longitude": 80.60, "alert_flood_m": 5.0, "minor_flood_m": 7.0, "major_flood_m": 9.0, "critical_flood_m": 10.5},
+        {"id": 19, "name": "Thaldena (Badulu Oya)", "river_key": "mahaweli", "latitude": 7.08, "longitude": 81.05, "alert_flood_m": 3.0, "minor_flood_m": 4.0, "major_flood_m": 5.0, "critical_flood_m": 6.0},
+        {"id": 20, "name": "Weraganthota (Mahaweli Ganga)", "river_key": "mahaweli", "latitude": 7.31, "longitude": 80.98, "alert_flood_m": 5.0, "minor_flood_m": 6.0, "major_flood_m": 8.0, "critical_flood_m": 9.5},
+        {"id": 21, "name": "Manampitiya (Mahaweli Ganga)", "river_key": "mahaweli", "latitude": 7.91, "longitude": 81.09, "alert_flood_m": 3.0, "minor_flood_m": 4.3, "major_flood_m": 6.0, "critical_flood_m": 7.0},
+    ]
+
+    def run_scenario(upstream_storm: bool) -> float:
+        mock_db = MagicMock()
+        repo = FirestoreRepository(mock_db)
+        if upstream_storm:
+            logs = [
+                {"station_id": 17, "scaled_depth_meters": 2.2, "rainfall": 45.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 17, "scaled_depth_meters": 4.1, "rainfall": 120.0, "recorded_at": "2026-12-08 15:00:00"},
+                {"station_id": 18, "scaled_depth_meters": 4.5, "rainfall": 60.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 18, "scaled_depth_meters": 7.8, "rainfall": 140.0, "recorded_at": "2026-12-08 15:00:00"},
+                {"station_id": 19, "scaled_depth_meters": 1.8, "rainfall": 40.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 19, "scaled_depth_meters": 3.9, "rainfall": 110.0, "recorded_at": "2026-12-08 15:00:00"},
+                {"station_id": 20, "scaled_depth_meters": 2.5, "rainfall": 50.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 20, "scaled_depth_meters": 5.5, "rainfall": 95.0, "recorded_at": "2026-12-08 15:00:00"},
+                # Downstream Manampitiya has 0 mm local rain!
+                {"station_id": 21, "scaled_depth_meters": 2.5, "rainfall": 0.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 21, "scaled_depth_meters": 2.5, "rainfall": 0.0, "recorded_at": "2026-12-08 15:00:00"},
+            ]
+            def weather(lat, lon):
+                # Manampitiya (lat ~7.91) gets 0 mm rain; upper stations get heavy 90 mm rain
+                return ([0.0] * 4, [28.0] * 4, [75] * 4) if lat > 7.6 else ([90.0, 80.0, 60.0, 40.0], [24.0] * 4, [92] * 4)
+        else:
+            logs = [
+                {"station_id": 17, "scaled_depth_meters": 1.0, "rainfall": 0.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 17, "scaled_depth_meters": 1.0, "rainfall": 0.0, "recorded_at": "2026-12-08 15:00:00"},
+                {"station_id": 18, "scaled_depth_meters": 2.0, "rainfall": 0.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 18, "scaled_depth_meters": 2.0, "rainfall": 0.0, "recorded_at": "2026-12-08 15:00:00"},
+                {"station_id": 19, "scaled_depth_meters": 0.6, "rainfall": 0.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 19, "scaled_depth_meters": 0.6, "rainfall": 0.0, "recorded_at": "2026-12-08 15:00:00"},
+                {"station_id": 20, "scaled_depth_meters": 0.5, "rainfall": 0.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 20, "scaled_depth_meters": 0.5, "rainfall": 0.0, "recorded_at": "2026-12-08 15:00:00"},
+                {"station_id": 21, "scaled_depth_meters": 2.5, "rainfall": 0.0, "recorded_at": "2026-12-08 09:00:00"},
+                {"station_id": 21, "scaled_depth_meters": 2.5, "rainfall": 0.0, "recorded_at": "2026-12-08 15:00:00"},
+            ]
+            def weather(lat, lon):
+                return ([0.0] * 4, [29.0] * 4, [72] * 4)
+
+        monkeypatch.setattr(repo, "_get_collection", lambda name: stations if name == "stations" else (logs if name == "water_level_logs" else []))
+        monkeypatch.setattr(repo, "_fetch_station_weather_forecast", weather)
+        saved: list[dict] = []
+        mock_batch = MagicMock()
+        mock_batch.set.side_effect = lambda ref, doc: saved.append(doc) if "predicted_water_level" in doc else None
+        mock_db.batch.return_value = mock_batch
+        repo.run_ml_forecast(river_key="mahaweli", trigger="test")
+        manampitiya_d1 = next(p for p in saved if p["station_id"] == 21 and p["prediction_day"] == 1)
+        return float(manampitiya_d1["predicted_water_level"])
+
+    dry_pred = run_scenario(upstream_storm=False)
+    storm_pred = run_scenario(upstream_storm=True)
+    assert dry_pred >= 0.0
+    assert storm_pred > dry_pred, f"Expected upstream storm to raise Manampitiya forecast ({storm_pred} vs {dry_pred})"

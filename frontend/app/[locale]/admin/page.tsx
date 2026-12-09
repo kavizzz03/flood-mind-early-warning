@@ -178,11 +178,61 @@ function PaginationBar({
   );
 }
 
+type BootStepId = 'session' | 'firebase' | 'basins' | 'ml' | 'pipelines';
+type BootStepStatus = 'pending' | 'active' | 'done' | 'error';
+
+const ADMIN_BOOT_TASKS: Array<{
+  id: BootStepId;
+  title: string;
+  detail: string;
+  icon: string;
+}> = [
+  {
+    id: 'session',
+    title: 'Checking Administrator Session',
+    detail: 'Verifying signed session cookie & 6-hour security policy',
+    icon: 'fa-shield-halved',
+  },
+  {
+    id: 'firebase',
+    title: 'Connecting to Firebase Firestore',
+    detail: 'Establishing live database link, subscriber & mailer status',
+    icon: 'fa-database',
+  },
+  {
+    id: 'basins',
+    title: 'Syncing 4 River Basins & 21 Stations',
+    detail: 'Loading Kelani, Kalu, Nilwala & Mahaweli telemetry feeds',
+    icon: 'fa-water',
+  },
+  {
+    id: 'ml',
+    title: 'Loading Hydrological ML Engine',
+    detail: 'Syncing 84 basin-routed XGBoost models & accuracy metrics',
+    icon: 'fa-microchip',
+  },
+  {
+    id: 'pipelines',
+    title: 'Initializing DMC & NBRO Pipelines',
+    detail: 'Connecting river PDF ingestion, landslide warnings & Percy AI',
+    icon: 'fa-tower-broadcast',
+  },
+];
+
+const INITIAL_BOOT_STEPS: Record<BootStepId, BootStepStatus> = {
+  session: 'active',
+  firebase: 'pending',
+  basins: 'pending',
+  ml: 'pending',
+  pipelines: 'pending',
+};
+
 export default function AdminPortalPage() {
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
   const [sessionRemaining, setSessionRemaining] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [bootSteps, setBootSteps] = useState<Record<BootStepId, BootStepStatus>>(INITIAL_BOOT_STEPS);
   const [refreshing, setRefreshing] = useState(false);
   const [authError, setAuthError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -319,74 +369,106 @@ export default function AdminPortalPage() {
   const [rvLat, setRvLat] = useState('6.9481');
   const [rvLon, setRvLon] = useState('79.9600');
 
-  const refreshAdminData = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const [st, rvs, sta, subs, locs, sched, acc, mStatus, mRecs, wCfg, lsRes, dmcRes] = await Promise.all([
-        api.adminStats(),
-        api.rivers(),
-        api.stations(),
-        api.adminSubscribers(),
-        api.locations().catch(() => KELANI_ZONES),
-        api.adminGetScheduler(),
-        api.predictionAccuracy('all'),
-        api.adminMailStatus().catch(() => null),
-        api.adminMailRecipients().catch(() => []),
-        api.adminGetWeatherProvider().catch(() => null),
-        api.adminListLandslides({ page: 1, page_size: 25 }).catch(() => ({ total: 0, items: [] })),
-        fetch('/api/admin/dmc-ingestion/status', { cache: 'no-store', credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-      ]);
-      setStats(st);
-      setRivers(rvs);
-      setStations(sta);
-      setSubscribers(subs);
-      setLocations(locs.length > 0 ? locs : KELANI_ZONES);
-      setScheduler(sched);
-      setSchedEnabled(sched.enabled);
-      setSchedInterval(sched.interval_key);
-      setSchedRiver(sched.river_key || 'all');
-      setSchedLandslide(sched.include_landslide_sync ?? true);
-      setAccuracyReport(acc);
-      setMailStatus(mStatus);
-      setMailRecipients(mRecs);
-      setWeatherConfig(wCfg);
-      const rawLsItems = Array.isArray(lsRes?.items) ? (lsRes.items as Array<Record<string, unknown>>) : [];
-      const latestReport = rawLsItems[0] || null;
-      const flattenedLandslides: OverviewLandslideItem[] = [];
-      if (latestReport && typeof latestReport === 'object') {
-        const abl = (latestReport.alerts_by_level || {}) as Record<string, Array<Record<string, unknown>>>;
-        const pushEntries = (arr: Array<Record<string, unknown>> | undefined, lvl: 1 | 2 | 3, label: string) => {
-          for (const entry of arr || []) {
-            if (entry?.district) {
-              flattenedLandslides.push({
-                district: String(entry.district),
-                ds_division: String(entry.dsd || ''),
-                level: lvl,
-                risk_label: label,
-                issued_at: String(latestReport.published_iso || ''),
-              });
+  const refreshAdminData = useCallback(
+    async (onStepUpdate?: (step: BootStepId, status: BootStepStatus) => void) => {
+      setRefreshing(true);
+      try {
+        onStepUpdate?.('firebase', 'active');
+        onStepUpdate?.('basins', 'active');
+        onStepUpdate?.('ml', 'active');
+        onStepUpdate?.('pipelines', 'active');
+
+        const firebaseGroup = Promise.all([
+          api.adminStats(),
+          api.adminSubscribers(),
+          api.adminMailStatus().catch(() => null),
+          api.adminMailRecipients().catch(() => []),
+        ]).then((res) => {
+          onStepUpdate?.('firebase', 'done');
+          return res;
+        });
+
+        const basinsGroup = Promise.all([
+          api.rivers(),
+          api.stations(),
+          api.locations().catch(() => KELANI_ZONES),
+        ]).then((res) => {
+          onStepUpdate?.('basins', 'done');
+          return res;
+        });
+
+        const mlGroup = Promise.all([
+          api.adminGetScheduler(),
+          api.predictionAccuracy('all'),
+          api.adminGetWeatherProvider().catch(() => null),
+        ]).then((res) => {
+          onStepUpdate?.('ml', 'done');
+          return res;
+        });
+
+        const pipelinesGroup = Promise.all([
+          api.adminListLandslides({ page: 1, page_size: 25 }).catch(() => ({ total: 0, items: [] })),
+          fetch('/api/admin/ingest-dmc/status', { cache: 'no-store', credentials: 'include' })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+        ]).then((res) => {
+          onStepUpdate?.('pipelines', 'done');
+          return res;
+        });
+
+        const [[st, subs, mStatus, mRecs], [rvs, sta, locs], [sched, acc, wCfg], [lsRes, dmcRes]] =
+          await Promise.all([firebaseGroup, basinsGroup, mlGroup, pipelinesGroup]);
+        setStats(st);
+        setRivers(rvs);
+        setStations(sta);
+        setSubscribers(subs);
+        setLocations(locs.length > 0 ? locs : KELANI_ZONES);
+        setScheduler(sched);
+        setSchedEnabled(sched.enabled);
+        setSchedInterval(sched.interval_key);
+        setSchedRiver(sched.river_key || 'all');
+        setSchedLandslide(sched.include_landslide_sync ?? true);
+        setAccuracyReport(acc);
+        setMailStatus(mStatus);
+        setMailRecipients(mRecs);
+        setWeatherConfig(wCfg);
+        const rawLsItems = Array.isArray(lsRes?.items) ? (lsRes.items as Array<Record<string, unknown>>) : [];
+        const latestReport = rawLsItems[0] || null;
+        const flattenedLandslides: OverviewLandslideItem[] = [];
+        if (latestReport && typeof latestReport === 'object') {
+          const abl = (latestReport.alerts_by_level || {}) as Record<string, Array<Record<string, unknown>>>;
+          const pushEntries = (arr: Array<Record<string, unknown>> | undefined, lvl: 1 | 2 | 3, label: string) => {
+            for (const entry of arr || []) {
+              if (entry?.district) {
+                flattenedLandslides.push({
+                  district: String(entry.district),
+                  ds_division: String(entry.dsd || ''),
+                  level: lvl,
+                  risk_label: label,
+                  issued_at: String(latestReport.published_iso || ''),
+                });
+              }
             }
-          }
-        };
-        pushEntries(abl.level_3_red, 3, 'L3 – High Risk');
-        pushEntries(abl.level_2_amber, 2, 'L2 – Moderate Risk');
-        pushEntries(abl.level_1_yellow, 1, 'L1 – Watch');
+          };
+          pushEntries(abl.level_3_red, 3, 'L3 – High Risk');
+          pushEntries(abl.level_2_amber, 2, 'L2 – Moderate Risk');
+          pushEntries(abl.level_1_yellow, 1, 'L1 – Watch');
+        }
+        const lsSummaryObj = (lsRes as { summary?: { latest_red?: number; latest_amber?: number; latest_yellow?: number } })?.summary;
+        setLandslideOverview({
+          total: Number(lsRes?.total || 0),
+          latestRed: Number(lsSummaryObj?.latest_red || 0),
+          latestAmber: Number(lsSummaryObj?.latest_amber || 0),
+          latestYellow: Number(lsSummaryObj?.latest_yellow || 0),
+          items: flattenedLandslides,
+        });
+        setDmcOverviewStatus(dmcRes);
+      } finally {
+        setRefreshing(false);
       }
-      const lsSummaryObj = (lsRes as { summary?: { latest_red?: number; latest_amber?: number; latest_yellow?: number } })?.summary;
-      setLandslideOverview({
-        total: Number(lsRes?.total || 0),
-        latestRed: Number(lsSummaryObj?.latest_red || 0),
-        latestAmber: Number(lsSummaryObj?.latest_amber || 0),
-        latestYellow: Number(lsSummaryObj?.latest_yellow || 0),
-        items: flattenedLandslides,
-      });
-      setDmcOverviewStatus(dmcRes);
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     const tick = () => {
@@ -409,21 +491,30 @@ export default function AdminPortalPage() {
   }, []);
 
   useEffect(() => {
+    const updateBootStep = (step: BootStepId, status: BootStepStatus) => {
+      setBootSteps((prev) => ({ ...prev, [step]: status }));
+    };
+
+    setBootSteps(INITIAL_BOOT_STEPS);
     api
       .adminMe()
       .then(async (r) => {
+        updateBootStep('session', 'done');
         setAdmin(r.admin);
         if (r.admin) {
           const expMs = r.session_expires_at
             ? r.session_expires_at * 1000
             : Date.now() + (r.session_max_age_seconds ?? 21600) * 1000;
           setSessionExpiresAt(expMs);
-          await refreshAdminData();
+          await refreshAdminData(updateBootStep);
         } else {
           setSessionExpiresAt(null);
         }
       })
-      .catch(() => setAuthError('Cannot reach the Python FastAPI backend on port 8000.'))
+      .catch(() => {
+        updateBootStep('session', 'error');
+        setAuthError('Cannot reach the Python FastAPI backend on port 8000.');
+      })
       .finally(() => setLoading(false));
   }, [refreshAdminData]);
 
@@ -544,7 +635,21 @@ export default function AdminPortalPage() {
           ? res.session_expires_at * 1000
           : Date.now() + (res.session_max_age_seconds ?? 21600) * 1000;
         setSessionExpiresAt(expMs);
-        await refreshAdminData();
+        setBootSteps({
+          session: 'done',
+          firebase: 'active',
+          basins: 'pending',
+          ml: 'pending',
+          pipelines: 'pending',
+        });
+        setLoading(true);
+        try {
+          await refreshAdminData((step, status) => {
+            setBootSteps((prev) => ({ ...prev, [step]: status }));
+          });
+        } finally {
+          setLoading(false);
+        }
       } else {
         setAuthError(res.message || 'Authentication failed.');
       }
@@ -777,10 +882,209 @@ export default function AdminPortalPage() {
   };
 
   if (loading) {
+    const completedCount = ADMIN_BOOT_TASKS.filter((t) => bootSteps[t.id] === 'done').length;
+    const activeCount = ADMIN_BOOT_TASKS.filter((t) => bootSteps[t.id] === 'active').length;
+    const progressPct = Math.min(
+      100,
+      Math.max(12, Math.round(((completedCount + activeCount * 0.35) / ADMIN_BOOT_TASKS.length) * 100)),
+    );
+    const currentActiveTask =
+      ADMIN_BOOT_TASKS.find((t) => bootSteps[t.id] === 'active') ??
+      ADMIN_BOOT_TASKS[Math.min(completedCount, ADMIN_BOOT_TASKS.length - 1)];
+
     return (
-      <div className="min-h-dvh bg-[#F4F7FB] text-slate-600 flex items-center justify-center font-mono text-xs">
-        Checking administrator session...
-      </div>
+      <main className="relative min-h-dvh bg-[#06152B] text-white flex items-center justify-center p-4 sm:p-6 overflow-hidden">
+        {/* Same Login Page River Hero Background & Atmospheric Overlay */}
+        <Image
+          src={heroRiverImg}
+          alt="Sri Lanka River Basin"
+          fill
+          priority
+          className="object-cover object-center opacity-35 scale-105"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#051226]/95 via-[#092140]/85 to-[#0D3559]/80" />
+        <WeatherAtmosphere />
+        <div className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-cyan-500/20 blur-3xl animate-pulse" />
+        <div className="pointer-events-none absolute -bottom-28 -right-24 w-96 h-96 rounded-full bg-blue-600/25 blur-3xl animate-pulse" />
+
+        <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          {/* Left Hero Column — Identical Command Center Branding to Login Page */}
+          <div className="lg:col-span-6 space-y-6 text-center lg:text-left">
+            <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-white/10 border border-white/15 backdrop-blur-md">
+              <FloodMindMark size={28} variant="dark" />
+              <span className="text-xs font-semibold tracking-wider uppercase text-sky-200">
+                FloodMind Sri Lanka &bull; Command Center
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1] text-white">
+                National River Basin{' '}
+                <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-blue-300 bg-clip-text text-transparent">
+                  Early Warning
+                </span>{' '}
+                Operations
+              </h1>
+              <p className="text-sm sm:text-base text-slate-200/85 max-w-xl mx-auto lg:mx-0 leading-relaxed">
+                Initializing secure administrator session, Firebase Firestore telemetry sync, 4-day hydrological XGBoost
+                models, and live DMC &amp; NBRO warning feeds.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl mx-auto lg:mx-0">
+              {[
+                { icon: 'fa-tower-broadcast', label: '21 Live Stations', sub: '4 Major Basins' },
+                { icon: 'fa-robot', label: '84 ML Models', sub: '4-Day Forecast' },
+                { icon: 'fa-envelope-circle-check', label: 'Official Mailer', sub: 'Auth & Alerts' },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md px-3.5 py-3 text-left"
+                >
+                  <i className={`fas ${item.icon} text-sky-300 text-sm mb-1.5 block`} />
+                  <div className="text-xs font-bold text-white">{item.label}</div>
+                  <div className="text-[11px] text-sky-200/75">{item.sub}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right Frosted Initialization Card — Same Glass Surface as Login Card */}
+          <div className="lg:col-span-6">
+            <div className="w-full max-w-md mx-auto rounded-3xl bg-white/95 backdrop-blur-xl border border-white/40 p-6 sm:p-8 shadow-2xl text-[#0F294A] space-y-5">
+              {/* Animated Telemetry Orb + Header */}
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="relative w-12 h-12 shrink-0 flex items-center justify-center">
+                    <span className="absolute inset-0 rounded-2xl bg-cyan-400/30 animate-ping" />
+                    <span className="absolute -inset-1 rounded-[18px] border-2 border-blue-500/30 border-t-blue-600 animate-spin" />
+                    <div className="relative w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-600 text-white flex items-center justify-center shadow-md shadow-blue-600/25">
+                      <i className={`fas ${currentActiveTask.icon} text-base`} />
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-blue-600 font-bold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-pulse" />
+                      <span>System Initialization</span>
+                    </div>
+                    <h2 className="text-lg font-black text-[#0F294A] leading-tight truncate">
+                      {currentActiveTask.title}
+                    </h2>
+                  </div>
+                </div>
+                <div className="shrink-0 text-right">
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-blue-50 border border-blue-100 text-xs font-mono font-extrabold text-blue-700 tabular-nums">
+                    {progressPct}%
+                  </span>
+                </div>
+              </div>
+
+              {/* Animated Progress Bar */}
+              <div className="space-y-1.5">
+                <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-blue-600 via-cyan-500 to-emerald-500 transition-all duration-500 ease-out"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span className="truncate pr-2">{currentActiveTask.detail}</span>
+                  <span className="font-mono shrink-0 tabular-nums">
+                    {completedCount}/{ADMIN_BOOT_TASKS.length} tasks
+                  </span>
+                </div>
+              </div>
+
+              {/* Live Initialization Task Checklist */}
+              <div className="space-y-2" role="status" aria-live="polite">
+                {ADMIN_BOOT_TASKS.map((task) => {
+                  const status = bootSteps[task.id];
+                  const isDone = status === 'done';
+                  const isActive = status === 'active';
+                  const isError = status === 'error';
+
+                  return (
+                    <div
+                      key={task.id}
+                      className={`flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 transition-all duration-300 ${
+                        isDone
+                          ? 'bg-emerald-50/75 border-emerald-200/80'
+                          : isActive
+                            ? 'bg-blue-50/85 border-blue-200 shadow-sm'
+                            : isError
+                              ? 'bg-red-50/80 border-red-200'
+                              : 'bg-slate-50/70 border-slate-200/70 opacity-70'
+                      }`}
+                    >
+                      <div
+                        className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                          isDone
+                            ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25'
+                            : isActive
+                              ? 'bg-white border border-blue-200 text-blue-600'
+                              : isError
+                                ? 'bg-red-500 text-white'
+                                : 'bg-white border border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        {isDone ? (
+                          <i className="fas fa-check text-[11px]" />
+                        ) : isActive ? (
+                          <span className="w-3.5 h-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+                        ) : isError ? (
+                          <i className="fas fa-exclamation text-[11px]" />
+                        ) : (
+                          <i className={`fas ${task.icon} text-[11px]`} />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={`text-xs font-bold leading-snug truncate ${
+                            isDone
+                              ? 'text-emerald-950'
+                              : isActive
+                                ? 'text-[#0F294A]'
+                                : isError
+                                  ? 'text-red-800'
+                                  : 'text-slate-600'
+                          }`}
+                        >
+                          {task.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">{task.detail}</div>
+                      </div>
+
+                      <span
+                        className={`shrink-0 text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                          isDone
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : isActive
+                              ? 'bg-blue-100 text-blue-700 animate-pulse'
+                              : isError
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-slate-200/70 text-slate-500'
+                        }`}
+                      >
+                        {isDone ? 'Ready' : isActive ? 'Syncing' : isError ? 'Error' : 'Queued'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Connection Metadata Footer */}
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>Firebase Firestore &bull; FastAPI</span>
+                </span>
+                <span className="font-mono text-slate-400">Asia/Colombo</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
     );
   }
 

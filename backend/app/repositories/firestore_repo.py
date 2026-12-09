@@ -708,7 +708,8 @@ class FirestoreRepository:
         return result
 
     def run_ml_forecast(self, river_key: Optional[str] = None, trigger: str = "manual") -> Dict[str, Any]:
-        """Run 4-day XGBoost models on latest Firestore logs (Sri Lanka time) for a river or all rivers."""
+        """Run 39-feature basin-structured direct-stage 4-day XGBoost models on latest Firestore logs (Sri Lanka time)."""
+        import math
         import joblib
         import pandas as pd
 
@@ -719,11 +720,82 @@ class FirestoreRepository:
 
         feature_columns = [
             "current_level_m", "previous_level_m", "water_change", "water_acceleration",
-            "rainfall_mm", "rain_sum_24h", "rain_sum_48h", "rain_sum_72h",
+            "local_flood_ratio", "local_excess_normal", "level_roll_mean_3", "level_roll_std_3",
+            "level_ema_24h", "level_ema_72h",
             "level_lag_1", "level_lag_2", "level_lag_3", "level_lag_4",
             "rain_lag_1", "rain_lag_2", "rain_lag_3", "rain_lag_4",
-            "level_roll_mean_3", "level_roll_std_3",
+            "rainfall_mm", "cum_forecast_rain_local",
+            "rain_sum_24h", "rain_sum_48h", "rain_sum_72h",
+            "primary_upstream_level", "primary_upstream_ratio",
+            "upstream_level_mean", "upstream_level_max", "upstream_peak_48h",
+            "upstream_level_change", "upstream_rain_sum",
+            "upstream_flood_ratio", "upstream_mean_flood_ratio",
+            "upstream_excess_above_normal", "upstream_near_alert_wave",
+            "basin_stage_gradient", "upstream_forecast_rain", "basin_rain_pressure",
+            "month_sin", "month_cos",
         ]
+
+        upstream_topology: Dict[str, List[str]] = {
+            "norwood": [],
+            "deraniyagala": [],
+            "holombuwa": [],
+            "kithulgala": ["norwood"],
+            "glencourse": ["kithulgala", "deraniyagala", "holombuwa", "norwood"],
+            "hanwella": ["glencourse", "kithulgala", "deraniyagala", "holombuwa"],
+            "nagalagam_street": ["hanwella", "glencourse"],
+            "rathnapura": [],
+            "magura": [],
+            "kalawellawa": ["magura"],
+            "ellagawa": ["rathnapura"],
+            "putupaula": ["ellagawa", "kalawellawa", "rathnapura", "magura"],
+            "pitabeddara": [],
+            "urawa": [],
+            "panadugama": ["pitabeddara", "urawa"],
+            "thalgahagoda": ["panadugama", "pitabeddara", "urawa"],
+            "nawalapitiya": [],
+            "thaldena": [],
+            "peradeniya": ["nawalapitiya"],
+            "weraganthota": ["peradeniya", "thaldena", "nawalapitiya"],
+            "manampitiya": ["weraganthota", "peradeniya", "thaldena", "nawalapitiya"],
+        }
+
+        primary_upstream: Dict[str, str] = {
+            "kithulgala": "norwood",
+            "glencourse": "kithulgala",
+            "hanwella": "glencourse",
+            "nagalagam_street": "hanwella",
+            "kalawellawa": "magura",
+            "ellagawa": "rathnapura",
+            "putupaula": "ellagawa",
+            "panadugama": "pitabeddara",
+            "thalgahagoda": "panadugama",
+            "peradeniya": "nawalapitiya",
+            "weraganthota": "peradeniya",
+            "manampitiya": "weraganthota",
+        }
+
+        upstream_weights: Dict[str, Dict[str, float]] = {
+            "kithulgala": {"norwood": 1.0},
+            "glencourse": {"kithulgala": 0.40, "deraniyagala": 0.25, "holombuwa": 0.20, "norwood": 0.15},
+            "hanwella": {"glencourse": 0.55, "kithulgala": 0.20, "deraniyagala": 0.15, "holombuwa": 0.10},
+            "nagalagam_street": {"hanwella": 0.70, "glencourse": 0.30},
+            "kalawellawa": {"magura": 1.0},
+            "ellagawa": {"rathnapura": 1.0},
+            "putupaula": {"ellagawa": 0.45, "kalawellawa": 0.30, "rathnapura": 0.15, "magura": 0.10},
+            "panadugama": {"pitabeddara": 0.60, "urawa": 0.40},
+            "thalgahagoda": {"panadugama": 0.60, "pitabeddara": 0.25, "urawa": 0.15},
+            "peradeniya": {"nawalapitiya": 1.0},
+            "weraganthota": {"peradeniya": 0.50, "thaldena": 0.35, "nawalapitiya": 0.15},
+            "manampitiya": {"weraganthota": 0.45, "peradeniya": 0.30, "thaldena": 0.15, "nawalapitiya": 0.10},
+        }
+
+        station_normal_m: Dict[str, float] = {
+            "nagalagam_street": 1.15, "hanwella": 5.50, "glencourse": 12.80,
+            "kithulgala": 2.70, "holombuwa": 2.20, "deraniyagala": 3.10, "norwood": 1.70,
+            "magura": 2.50, "kalawellawa": 4.20, "rathnapura": 2.30, "ellagawa": 6.10, "putupaula": 1.30,
+            "thalgahagoda": 0.55, "panadugama": 3.45, "pitabeddara": 0.85, "urawa": 0.90,
+            "nawalapitiya": 1.40, "peradeniya": 2.70, "thaldena": 0.65, "weraganthota": 0.80, "manampitiya": 1.20,
+        }
 
         river_scope = (river_key or "all").strip().lower()
         if river_scope in ("", "all"):
@@ -740,11 +812,19 @@ class FirestoreRepository:
         now = _now_colombo()
         now_str = now.strftime("%Y-%m-%d %H:%M:%S")
         today = now.date()
+        doy = float(now.timetuple().tm_yday)
+        month_sin = math.sin(2.0 * math.pi * doy / 365.25)
+        month_cos = math.cos(2.0 * math.pi * doy / 365.25)
+
         batch = self.db.batch()
         written = 0
         stations_processed = 0
         new_pred_docs: Dict[str, Dict[str, Any]] = {}
         new_weather_docs: Dict[str, Dict[str, Any]] = {}
+
+        # Pass 1: Collect sanitized non-negative live state & 4-day weather forecasts for every station in scope
+        station_ctx: Dict[str, Dict[str, Any]] = {}
+        ordered_slugs: List[str] = []
 
         for st in stations:
             sid = int(st["id"])
@@ -752,23 +832,57 @@ class FirestoreRepository:
 
             logs = self._station_logs_asc(sid)
             logs.reverse()
-            history = logs[:6]
-            if not history:
+            if not logs:
                 continue
             stations_processed += 1
+
+            # Parse timestamp-aligned 24h / 48h / 72h rolling windows from recent logs
+            recent_logs = logs[:36]
+            parsed_pts: List[Tuple[Optional[datetime], float, float]] = []
+            for h in recent_logs:
+                dt_val: Optional[datetime] = None
+                rec = str(h.get("recorded_at") or "").strip()
+                if rec:
+                    try:
+                        dt_val = datetime.strptime(rec[:19], "%Y-%m-%d %H:%M:%S")
+                    except Exception:
+                        dt_val = None
+                parsed_pts.append((
+                    dt_val,
+                    max(0.0, float(h.get("scaled_depth_meters") or 0.0)),
+                    max(0.0, float(h.get("rainfall") or 0.0)),
+                ))
+
+            history = logs[:6]
             while len(history) < 6:
                 history.append({"scaled_depth_meters": history[-1].get("scaled_depth_meters", 0.0), "rainfall": 0.0})
 
-            levels = [float(h.get("scaled_depth_meters") or 0.0) for h in history]
-            rains = [float(h.get("rainfall") or 0.0) for h in history]
+            # Clamp negative water levels & rainfall to 0.0 (physical non-negative enforcement)
+            levels = [max(0.0, float(h.get("scaled_depth_meters") or 0.0)) for h in history]
+            rains = [max(0.0, float(h.get("rainfall") or 0.0)) for h in history]
 
             curr_level, prev_level = levels[0], levels[1]
             w_change = curr_level - prev_level
             w_accel = w_change - (levels[1] - levels[2])
-            rain_24h, rain_48h, rain_72h = sum(rains[:2]), sum(rains[:4]), sum(rains[:6])
+
+            latest_dt = parsed_pts[0][0]
+            if latest_dt is not None:
+                pts_24h = [p for p in parsed_pts if p[0] is not None and 0.0 <= (latest_dt - p[0]).total_seconds() <= 86400.0]
+                pts_48h = [p for p in parsed_pts if p[0] is not None and 0.0 <= (latest_dt - p[0]).total_seconds() <= 172800.0]
+                pts_72h = [p for p in parsed_pts if p[0] is not None and 0.0 <= (latest_dt - p[0]).total_seconds() <= 259200.0]
+            else:
+                pts_24h, pts_48h, pts_72h = parsed_pts[:4], parsed_pts[:8], parsed_pts[:12]
+
+            rain_24h = sum(p[2] for p in pts_24h) if pts_24h else sum(rains[:2])
+            rain_48h = sum(p[2] for p in pts_48h) if pts_48h else sum(rains[:4])
+            rain_72h = sum(p[2] for p in pts_72h) if pts_72h else sum(rains[:6])
+            level_ema_24h = (sum(p[1] for p in pts_24h) / len(pts_24h)) if pts_24h else curr_level
+            level_ema_72h = (sum(p[1] for p in pts_72h) / len(pts_72h)) if pts_72h else level_ema_24h
+            level_peak_48h = max((p[1] for p in pts_48h), default=curr_level)
+
             roll_mean_3 = sum(levels[:3]) / 3.0
             std_val = float(pd.Series(levels[:3]).std())
-            roll_std_3 = 0.0 if pd.isna(std_val) else std_val
+            roll_std_3 = 0.0 if pd.isna(std_val) else max(0.0, std_val)
 
             rain_forecast = [0.0, 0.0, 0.0, 0.0]
             temp_forecast = [28.0, 28.0, 28.0, 28.0]
@@ -783,52 +897,204 @@ class FirestoreRepository:
             minor = float(st["minor_flood_m"])
             major = float(st["major_flood_m"])
             critical = float(st["critical_flood_m"])
+            alert_ref = max(alert_lvl or minor or 4.0, 1.0)
+            normal_ref = station_normal_m.get(st_clean, max(0.5, alert_ref * 0.45))
 
-            base_curr = max(0.05, curr_level)
-            min_floor = max(0.05, round(base_curr * 0.50, 2))
+            station_ctx[st_clean] = {
+                "st": st,
+                "sid": sid,
+                "slug": st_clean,
+                "levels": levels,
+                "rains": rains,
+                "curr_level": curr_level,
+                "prev_level": prev_level,
+                "w_change": w_change,
+                "w_accel": w_accel,
+                "rain_24h": rain_24h,
+                "rain_48h": rain_48h,
+                "rain_72h": rain_72h,
+                "level_ema_24h": level_ema_24h,
+                "level_ema_72h": level_ema_72h,
+                "level_peak_48h": level_peak_48h,
+                "roll_mean_3": roll_mean_3,
+                "roll_std_3": roll_std_3,
+                "rain_forecast": [max(0.0, float(r)) for r in rain_forecast],
+                "temp_forecast": temp_forecast,
+                "hum_forecast": hum_forecast,
+                "alert_lvl": alert_lvl,
+                "alert_ref": alert_ref,
+                "normal_ref": normal_ref,
+                "minor": minor,
+                "major": major,
+                "critical": critical,
+            }
+            ordered_slugs.append(st_clean)
+
+        # Pass 2: Predict Day 1..4 using 39-feature river-network state & upstream flood-wave routing
+        for st_clean in ordered_slugs:
+            ctx = station_ctx[st_clean]
+            st = ctx["st"]
+            sid = ctx["sid"]
+            levels = ctx["levels"]
+            rains = ctx["rains"]
+            curr_level = ctx["curr_level"]
+            prev_level = ctx["prev_level"]
+            w_change = ctx["w_change"]
+            w_accel = ctx["w_accel"]
+            rain_24h = ctx["rain_24h"]
+            rain_48h = ctx["rain_48h"]
+            rain_72h = ctx["rain_72h"]
+            level_ema_24h = ctx["level_ema_24h"]
+            level_ema_72h = ctx["level_ema_72h"]
+            level_peak_48h = ctx["level_peak_48h"]
+            roll_mean_3 = ctx["roll_mean_3"]
+            roll_std_3 = ctx["roll_std_3"]
+            rain_forecast = ctx["rain_forecast"]
+            temp_forecast = ctx["temp_forecast"]
+            hum_forecast = ctx["hum_forecast"]
+            alert_lvl = ctx["alert_lvl"]
+            alert_ref = ctx["alert_ref"]
+            normal_ref = ctx["normal_ref"]
+            minor = ctx["minor"]
+            major = ctx["major"]
+            critical = ctx["critical"]
+
+            local_flood_ratio = min(3.0, curr_level / alert_ref)
+            local_excess_normal = curr_level - normal_ref
+
+            feeder_slugs = [u for u in upstream_topology.get(st_clean, []) if u in station_ctx]
+            feeders = [station_ctx[u] for u in feeder_slugs]
+            if feeders:
+                w_map = upstream_weights.get(st_clean, {})
+                raw_w = [w_map.get(u, 1.0 / len(feeder_slugs)) for u in feeder_slugs]
+                w_sum = sum(raw_w) or 1.0
+                weights = [w / w_sum for w in raw_w]
+
+                up_lvl_mean = sum(w * f["curr_level"] for w, f in zip(weights, feeders))
+                up_lvl_max = max(f["curr_level"] for f in feeders)
+                up_peak_48h = max(f["level_peak_48h"] for f in feeders)
+                up_lvl_chg = sum(w * f["w_change"] for w, f in zip(weights, feeders))
+                up_rain_sum = sum(f["rain_24h"] for f in feeders)
+                feeder_ratios = [min(3.0, f["curr_level"] / f["alert_ref"]) for f in feeders]
+                feeder_excess = [
+                    max(0.0, min(3.0, (f["curr_level"] - f["normal_ref"]) / max(f["alert_ref"] - f["normal_ref"], 0.5)))
+                    for f in feeders
+                ]
+                up_flood_ratio = max(feeder_ratios)
+                up_mean_flood_ratio = sum(w * r for w, r in zip(weights, feeder_ratios))
+                up_excess_above_normal = sum(w * e for w, e in zip(weights, feeder_excess))
+
+                p_slug = primary_upstream.get(st_clean, feeder_slugs[0])
+                p_ctx = station_ctx.get(p_slug, feeders[0])
+                prim_up_level = p_ctx["curr_level"]
+                prim_up_ratio = min(3.0, p_ctx["curr_level"] / p_ctx["alert_ref"])
+                basin_stage_gradient = up_flood_ratio - local_flood_ratio
+            else:
+                prim_up_level = curr_level
+                prim_up_ratio = local_flood_ratio
+                up_lvl_mean = curr_level
+                up_lvl_max = curr_level
+                up_peak_48h = level_peak_48h
+                up_lvl_chg = w_change
+                up_rain_sum = rain_24h
+                up_flood_ratio = local_flood_ratio
+                up_mean_flood_ratio = local_flood_ratio
+                up_excess_above_normal = max(
+                    0.0, min(3.0, (curr_level - normal_ref) / max(alert_ref - normal_ref, 0.5))
+                )
+                basin_stage_gradient = 0.0
+
+            up_near_alert_wave = (max(0.0, up_flood_ratio - 0.60) ** 1.5) * (1.0 + max(0.0, up_lvl_chg))
+
+            # Strictly non-negative physical floor
+            min_floor = 0.0 if curr_level <= 0.05 else max(0.05, round(curr_level * 0.40, 2))
 
             for day in range(1, 5):
                 f_rain = max(0.0, round(rain_forecast[day - 1], 2))
-                # Physically grounded persistence + rainfall-runoff baseline
-                momentum = max(-0.25, min(0.45, w_change)) * (0.50 ** day)
-                runoff = max(-0.08, (f_rain - 10.0) * 0.011) * (1.0 + 0.15 * (day - 1))
-                physics_level = max(min_floor, base_curr + momentum + runoff)
+                cum_loc_rain = round(sum(rain_forecast[:day]), 2)
+                up_cum_f_rain = (
+                    round(sum(sum(f["rain_forecast"][:day]) for f in feeders), 2)
+                    if feeders
+                    else cum_loc_rain
+                )
+                basin_pressure = round(0.30 * cum_loc_rain + 0.70 * up_cum_f_rain, 2)
+
+                # Hydrological routing physics: local momentum + baseflow recession + upstream flood-wave inflow
+                local_momentum = max(-0.22, min(0.45, w_change)) * (0.50 ** day)
+                local_runoff = max(-0.08, (f_rain - 10.0) * 0.010)
+                if feeders:
+                    up_wave_rise = max(0.0, up_lvl_chg) * 0.45 * (0.75 ** (day - 1))
+                    up_excess_push = max(0.0, up_excess_above_normal - 0.25) * 0.35 * (0.85 ** (day - 1))
+                    up_alert_surge = up_near_alert_wave * 0.55 * (0.82 ** (day - 1))
+                    up_gradient_push = max(0.0, basin_stage_gradient) * 0.40 * (0.85 ** (day - 1))
+                    up_rain_push = max(0.0, up_cum_f_rain - 12.0 * day) * 0.007
+                    upstream_inflow = up_wave_rise + up_excess_push + up_alert_surge + up_gradient_push + up_rain_push
+                else:
+                    upstream_inflow = 0.0
+                physics_level = max(min_floor, curr_level + local_momentum + local_runoff + upstream_inflow)
 
                 model_path = models_dir / f"{st_clean}_day{day}_model.pkl"
                 if model_path.exists():
                     model = joblib.load(model_path)
                     feat = {
-                        "current_level_m": base_curr,
-                        "previous_level_m": max(0.05, prev_level),
+                        "current_level_m": curr_level,
+                        "previous_level_m": prev_level,
                         "water_change": w_change,
                         "water_acceleration": w_accel,
+                        "local_flood_ratio": local_flood_ratio,
+                        "local_excess_normal": local_excess_normal,
+                        "level_roll_mean_3": roll_mean_3,
+                        "level_roll_std_3": roll_std_3,
+                        "level_ema_24h": level_ema_24h,
+                        "level_ema_72h": level_ema_72h,
+                        "level_lag_1": levels[1],
+                        "level_lag_2": levels[2],
+                        "level_lag_3": levels[3],
+                        "level_lag_4": levels[4],
+                        "rain_lag_1": rains[1],
+                        "rain_lag_2": rains[2],
+                        "rain_lag_3": rains[3],
+                        "rain_lag_4": rains[4],
                         "rainfall_mm": f_rain,
+                        "cum_forecast_rain_local": cum_loc_rain,
                         "rain_sum_24h": rain_24h,
                         "rain_sum_48h": rain_48h,
                         "rain_sum_72h": rain_72h,
-                        "level_lag_1": max(0.05, levels[1]),
-                        "level_lag_2": max(0.05, levels[2]),
-                        "level_lag_3": max(0.05, levels[3]),
-                        "level_lag_4": max(0.05, levels[4]),
-                        "rain_lag_1": max(0.0, rains[1]),
-                        "rain_lag_2": max(0.0, rains[2]),
-                        "rain_lag_3": max(0.0, rains[3]),
-                        "rain_lag_4": max(0.0, rains[4]),
-                        "level_roll_mean_3": max(0.05, roll_mean_3),
-                        "level_roll_std_3": max(0.0, roll_std_3),
+                        "primary_upstream_level": prim_up_level,
+                        "primary_upstream_ratio": prim_up_ratio,
+                        "upstream_level_mean": up_lvl_mean,
+                        "upstream_level_max": up_lvl_max,
+                        "upstream_peak_48h": up_peak_48h,
+                        "upstream_level_change": up_lvl_chg,
+                        "upstream_rain_sum": up_rain_sum,
+                        "upstream_flood_ratio": up_flood_ratio,
+                        "upstream_mean_flood_ratio": up_mean_flood_ratio,
+                        "upstream_excess_above_normal": up_excess_above_normal,
+                        "upstream_near_alert_wave": up_near_alert_wave,
+                        "basin_stage_gradient": basin_stage_gradient,
+                        "upstream_forecast_rain": up_cum_f_rain,
+                        "basin_rain_pressure": basin_pressure,
+                        "month_sin": month_sin,
+                        "month_cos": month_cos,
                     }
-                    x_df = pd.DataFrame([feat], columns=feature_columns)
-                    pred_delta = float(model.predict(x_df)[0])
-                    # Constrain daily delta to physically valid Sri Lankan river recession/rise bounds
-                    max_drop = -min(base_curr * 0.35, 0.30 * day)
-                    max_rise = max(0.90 * day, max(0.5, critical - base_curr) * 0.55)
-                    clamped_delta = max(max_drop, min(max_rise, pred_delta))
-                    xgb_level = max(min_floor, base_curr + clamped_delta)
-                    # Calibrated ensemble (70% XGBoost + 30% Hydrological Physics) with strict non-negative floor
-                    pred_level = round(max(min_floor, 0.70 * xgb_level + 0.30 * physics_level), 2)
+                    expected_cols = list(getattr(model, "feature_names_in_", feature_columns))
+                    x_df = pd.DataFrame([feat])[expected_cols]
+                    raw_out = float(model.predict(x_df)[0])
+                    if len(expected_cols) >= 30:
+                        # Direct-stage hydrological XGBoost model
+                        raw_delta = raw_out - curr_level
+                    else:
+                        # Backward compatibility for legacy delta models
+                        raw_delta = raw_out
+                    max_drop = -min(max(0.35, curr_level * 0.55), 0.60 * day)
+                    max_rise = max(1.2 * day, max(0.5, critical - curr_level) * 0.75)
+                    clamped_delta = max(max_drop, min(max_rise, raw_delta))
+                    xgb_level = max(min_floor, curr_level + clamped_delta)
+                    # Calibrated ensemble (78% Basin-Structured Direct XGBoost + 22% Hydrological Wave Physics)
+                    pred_level = round(max(0.0, max(min_floor, 0.78 * xgb_level + 0.22 * physics_level)), 2)
                     model_used = "XGBoost"
                 else:
-                    pred_level = round(max(min_floor, physics_level), 2)
+                    pred_level = round(max(0.0, physics_level), 2)
                     model_used = "XGBoost"
 
                 if pred_level >= critical:

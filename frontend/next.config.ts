@@ -7,8 +7,14 @@ const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 const BACKEND_API = process.env.BACKEND_API_URL ?? 'http://127.0.0.1:8000/api';
 
 const nextConfig: NextConfig = {
+  turbopack: {
+    root: process.cwd(),
+  },
   async rewrites() {
-    return [{ source: '/php/:path*', destination: `${BACKEND_API}/:path*` }];
+    return [
+      { source: '/favicon.ico', destination: '/favicon.svg' },
+      { source: '/php/:path*', destination: `${BACKEND_API}/:path*` },
+    ];
   },
 };
 
