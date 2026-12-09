@@ -17,6 +17,9 @@ import AmbientStormAudio from '@/components/AmbientStormAudio';
 import heroRiverImg from '@/image/hero-river.jpg';
 
 const STORAGE_KEY = 'floodmind_selected_river';
+const CATALOG_UPDATED_STORAGE_KEY = 'floodmind_catalog_updated_at';
+const CATALOG_BROADCAST_CHANNEL = 'floodmind_catalog_updates';
+const OVERVIEW_POLL_INTERVAL_MS = 15_000;
 
 const BASE_RIVERS: RiverInfo[] = RIVERS.map((r, idx) => ({
   id: idx + 1,
@@ -29,24 +32,28 @@ const BASE_RIVERS: RiverInfo[] = RIVERS.map((r, idx) => ({
   is_active: r.isActive,
 }));
 
-function mergeRivers(apiRows: RiverInfo[]): RiverInfo[] {
-  const merged = BASE_RIVERS.map((r) => ({ ...r }));
+const BASE_RIVERS_BY_KEY = new Map(BASE_RIVERS.map((r) => [r.key.toLowerCase(), r]));
+
+/**
+ * Normalize backend rivers as the source of truth while enriching with fallback
+ * Sinhala/Tamil names when the backend document does not supply them.
+ */
+function normalizeBackendRivers(apiRows: RiverInfo[]): RiverInfo[] {
+  const seen = new Set<string>();
+  const normalized: RiverInfo[] = [];
   for (const row of apiRows) {
-    const key = row.key.toLowerCase();
-    const idx = merged.findIndex((item) => item.key.toLowerCase() === key);
-    if (idx >= 0) {
-      merged[idx] = {
-        ...merged[idx],
-        ...row,
-        key,
-        name_si: row.name_si || merged[idx].name_si,
-        name_ta: row.name_ta || merged[idx].name_ta,
-      };
-    } else {
-      merged.push({ ...row, key });
-    }
+    const key = (row.key || '').trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const fallback = BASE_RIVERS_BY_KEY.get(key);
+    normalized.push({
+      ...row,
+      key,
+      name_si: row.name_si || fallback?.name_si,
+      name_ta: row.name_ta || fallback?.name_ta,
+    });
   }
-  return merged;
+  return normalized;
 }
 
 export default function HomePage() {
@@ -70,70 +77,103 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true;
+    let inFlight = false;
 
-    const loadOverview = (isInitial: boolean) => {
-      api
-        .rivers()
-        .then((rows) => {
-          if (!active) return;
-          const list = rows.length > 0 ? mergeRivers(rows) : BASE_RIVERS;
+    const loadOverview = async (isInitial: boolean) => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        // Fetch rivers and all stations across all rivers together so footer counts stay synced with backend
+        const [riversResult, stationsResult] = await Promise.allSettled([
+          api.rivers(),
+          api.stations(),
+        ]);
+
+        if (!active) return;
+
+        if (riversResult.status === 'fulfilled') {
+          const list = normalizeBackendRivers(riversResult.value);
           setRivers(list);
           setRiversLoaded(true);
 
-          if (isInitial) {
-            const saved =
-              typeof window !== 'undefined'
-                ? (window.localStorage.getItem(STORAGE_KEY) || '').toLowerCase()
-                : '';
-            if (saved && list.some((r) => r.key.toLowerCase() === saved)) {
-              setRiver(saved);
-            } else if (list.some((r) => r.key.toLowerCase() === 'kelani')) {
-              setRiver('kelani');
-            } else if (list.length > 0) {
-              setRiver(list[0].key);
+          setRiver((current) => {
+            if (isInitial) {
+              const saved =
+                typeof window !== 'undefined'
+                  ? (window.localStorage.getItem(STORAGE_KEY) || '').toLowerCase()
+                  : '';
+              if (saved && list.some((r) => r.key === saved)) return saved;
+              if (list.some((r) => r.key === 'kelani')) return 'kelani';
+              return list[0]?.key || '';
             }
-          }
-        })
-        .catch(() => {
-          if (!active || !isInitial) return;
+            if (current && list.some((r) => r.key === current)) return current;
+            if (list.some((r) => r.key === 'kelani')) return 'kelani';
+            return list[0]?.key || '';
+          });
+        } else if (isInitial) {
           setRivers(BASE_RIVERS);
           setRiver('kelani');
           setRiversLoaded(true);
-        });
+        }
 
-      // Fetch all stations across all rivers (no river filter) so newly added rivers' stations are counted live
-      api
-        .stations()
-        .then((rows) => {
-          if (active && Array.isArray(rows)) setStations(rows);
-        })
-        .catch(() => {
-          if (active && isInitial) setStations(null);
-        });
+        if (stationsResult.status === 'fulfilled' && Array.isArray(stationsResult.value)) {
+          setStations(stationsResult.value);
+        } else if (isInitial) {
+          setStations(null);
+        }
+      } finally {
+        inFlight = false;
+      }
     };
 
-    loadOverview(true);
+    void loadOverview(true);
 
-    // Keep monitored rivers and active station count synced with backend updates
+    // Keep monitored rivers and active station count automatically synced with backend updates
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        loadOverview(false);
+        void loadOverview(false);
       }
-    }, 30_000);
+    }, OVERVIEW_POLL_INTERVAL_MS);
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        loadOverview(false);
+        void loadOverview(false);
       }
     };
+    const handleOnline = () => {
+      void loadOverview(false);
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === CATALOG_UPDATED_STORAGE_KEY) {
+        void loadOverview(false);
+      }
+    };
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(CATALOG_BROADCAST_CHANNEL);
+        channel.onmessage = () => {
+          void loadOverview(false);
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('storage', handleStorage);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
       active = false;
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('storage', handleStorage);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      channel?.close();
     };
   }, []);
 
@@ -265,18 +305,18 @@ export default function HomePage() {
           <WeatherAtmosphere onLightningFlash={handleLightningFlash} />
         </div>
 
-        {/* Desktop-only (>=1024px): Earliest Minimal Top Navigation Bar */}
-        <header className="hidden lg:block relative z-30 w-full border-b border-white/10 bg-[#0B2340]/45 backdrop-blur-md pt-[env(safe-area-inset-top)]">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 sm:min-h-[72px] py-1 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Desktop-only (>=1024px): Rounded Minimal Top Navigation Bar */}
+        <header className="hidden lg:block relative z-30 w-full pt-[calc(1rem+env(safe-area-inset-top))] px-6 lg:px-8">
+          <div className="max-w-7xl mx-auto px-5 lg:px-6 min-h-[64px] py-1.5 rounded-full border border-white/15 bg-[#0B2340]/55 backdrop-blur-md shadow-[0_12px_32px_-12px_rgba(4,12,28,0.55)] flex items-center justify-between gap-4">
             <Link
               href="/"
               locale={locale}
-              className="inline-flex items-center min-h-[44px] shrink-0 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
+              className="inline-flex items-center min-h-[44px] shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
             >
               <FloodMindLogo variant="dark" size="responsive" />
             </Link>
 
-            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <div className="flex items-center gap-2.5 shrink-0">
               <AmbientStormAudio lightningSignal={lightningSignal} />
               <LanguageSwitcher variant="dark" compactMobile />
             </div>
@@ -567,7 +607,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => setChatbotGuideOpen((v) => !v)}
                 aria-expanded={chatbotGuideOpen}
-                className="w-full h-full min-w-0 text-left flex flex-row items-center gap-3 px-2.5 py-2 lg:p-0 lg:pl-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0 hover:bg-[#F0F9FA] lg:hover:bg-transparent transition cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+                className="w-full h-full min-w-0 flex flex-row items-center justify-center lg:justify-start text-center lg:text-left gap-3 px-3 py-2.5 lg:p-0 lg:pl-5 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-[#E2E8F0] lg:border-0 hover:bg-[#F0F9FA] lg:hover:bg-transparent transition cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
               >
                 <span
                   className="relative flex w-9 h-9 rounded-lg bg-gradient-to-br from-[#087985] to-[#18B6D2] text-white items-center justify-center shrink-0 shadow-[0_3px_10px_rgba(8,121,133,0.24)] fm-bot-bob"
@@ -594,7 +634,7 @@ export default function HomePage() {
                     <span className="w-1 h-1 rounded-full bg-[#087985] fm-bot-dot-3" />
                   </span>
                 </span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 lg:flex-1 text-left">
                   <div className="text-[10px] lg:text-[11px] leading-3.5 lg:leading-4 font-semibold uppercase tracking-wide text-[#64748B] group-hover:text-[#087985] transition truncate">
                     {tHero('stripChatbotLabel')}
                   </div>
@@ -608,7 +648,7 @@ export default function HomePage() {
                 <div
                   role="dialog"
                   aria-label={tHero('stripChatbotLabel')}
-                  className="fm-dropdown-in absolute bottom-full right-0 mb-3 w-[min(320px,calc(100vw-1.5rem))] rounded-2xl bg-white border border-[#CBE3EA] shadow-[0_16px_40px_rgba(11,35,64,0.18)] p-4 z-40 space-y-3 text-left"
+                  className="fm-dropdown-in absolute bottom-full right-0 mb-3 lg:mb-8 w-[min(320px,calc(100vw-1.5rem))] rounded-2xl bg-white border border-[#CBE3EA] shadow-[0_16px_40px_rgba(11,35,64,0.18)] p-4 z-40 space-y-3 text-left"
                 >
                   <div className="flex items-start gap-2.5">
                     <span className="w-8 h-8 rounded-lg bg-[#E6F4F7] border border-[#C5E2EA] text-[#087985] flex items-center justify-center shrink-0 mt-0.5">

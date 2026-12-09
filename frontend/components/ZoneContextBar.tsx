@@ -32,7 +32,7 @@ interface ZoneContextBarProps {
 }
 
 const lightSelectClass =
-  'w-full bg-white border border-[#BFE0E8] rounded-xl px-3 min-h-[48px] py-2 text-base sm:text-xs font-medium text-[#111827] focus:outline-none focus:border-[#0E5A64] focus:ring-2 focus:ring-[#0E5A64]/15 transition cursor-pointer disabled:opacity-50 disabled:bg-[#F2F8FA]';
+  'w-full min-w-0 max-w-full truncate bg-white border border-[#BFE0E8] rounded-xl px-3 min-h-[48px] py-2 text-base sm:text-xs font-medium text-[#111827] focus:outline-none focus:border-[#0E5A64] focus:ring-2 focus:ring-[#0E5A64]/15 transition cursor-pointer disabled:opacity-50 disabled:bg-[#F2F8FA]';
 
 export default function ZoneContextBar({
   rivers,
@@ -78,13 +78,13 @@ export default function ZoneContextBar({
           {/* Left: Selected River + Active Zone / Station */}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0 flex-1">
             {/* River Switcher Pill */}
-            <label className="inline-flex items-center gap-1.5 bg-[#F4FAFC] border border-[#CBE3EA] hover:border-[#087985] hover:bg-[#EAF6F9] rounded-full px-3 min-h-[36px] py-1 text-xs font-bold text-[#0B2340] transition cursor-pointer shrink-0">
-              <i className="fas fa-water text-xs text-[#087985]" aria-hidden="true" />
+            <label className="inline-flex items-center gap-1.5 bg-[#F4FAFC] border border-[#CBE3EA] hover:border-[#087985] hover:bg-[#EAF6F9] rounded-full px-3 min-h-[36px] py-1 text-xs font-bold text-[#0B2340] transition cursor-pointer min-w-0 max-w-full shrink-0">
+              <i className="fas fa-water text-xs text-[#087985] shrink-0" aria-hidden="true" />
               <select
                 aria-label={tRiver('selectBasinAria')}
                 value={selectedRiverId}
                 onChange={(e) => onRiverChange(e.target.value)}
-                className="bg-transparent text-sm sm:text-xs font-bold text-[#0B2340] focus:outline-none cursor-pointer pr-1"
+                className="bg-transparent min-w-0 max-w-full truncate text-base sm:text-xs font-bold text-[#0B2340] focus:outline-none cursor-pointer pr-1"
               >
                 {rivers.map((r) => (
                   <option key={r.id} value={r.id} className="text-[#111827] bg-white">

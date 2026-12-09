@@ -61,6 +61,7 @@ async function proxyRequest(
       const respHeaders = new Headers();
       const contentType = upstream.headers.get('content-type');
       if (contentType) respHeaders.set('content-type', contentType);
+      respHeaders.set('cache-control', 'no-store, max-age=0');
 
       const getSetCookie = (upstream.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie;
       if (typeof getSetCookie === 'function') {

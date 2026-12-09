@@ -138,6 +138,13 @@ html[lang="si"] button,
 html[lang="ta"] button,
 html[lang="si"] a,
 html[lang="ta"] a,
+select {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+}
+
 html[lang="si"] select,
 html[lang="ta"] select {
   line-height: 1.35;

@@ -44,8 +44,10 @@ export default function ZoneSelects({
   const authorities = uniq(locations.filter((l) => l.district === value.district).map((l) => l.local_authority));
   const gns = uniq(locations.filter((l) => l.district === value.district && l.local_authority === value.local_authority).map((l) => l.gn_zone));
 
+  const normalizedSelectClass = `${selectClass} min-w-0 max-w-full truncate`;
+
   const districtSelect = (
-    <select className={selectClass} required={required} disabled={disabled || !districts.length} value={value.district}
+    <select className={normalizedSelectClass} required={required} disabled={disabled || !districts.length} value={value.district}
       aria-label={fieldLabels?.[0] ?? labels[0]}
       onChange={(e) => onChange({ district: e.target.value, local_authority: '', gn_zone: '' })}>
       <option value="">{labels[0]}</option>
@@ -54,7 +56,7 @@ export default function ZoneSelects({
   );
 
   const authoritySelect = (
-    <select className={selectClass} required={required} disabled={disabled || !value.district} value={value.local_authority}
+    <select className={normalizedSelectClass} required={required} disabled={disabled || !value.district} value={value.local_authority}
       aria-label={fieldLabels?.[1] ?? labels[1]}
       onChange={(e) => onChange({ ...value, local_authority: e.target.value, gn_zone: '' })}>
       <option value="">{labels[1]}</option>
@@ -63,7 +65,7 @@ export default function ZoneSelects({
   );
 
   const gnSelect = (
-    <select className={selectClass} required={required} disabled={disabled || !value.local_authority} value={value.gn_zone}
+    <select className={normalizedSelectClass} required={required} disabled={disabled || !value.local_authority} value={value.gn_zone}
       aria-label={fieldLabels?.[2] ?? labels[2]}
       onChange={(e) => onChange({ ...value, gn_zone: e.target.value })}>
       <option value="">{labels[2]}</option>
@@ -74,15 +76,15 @@ export default function ZoneSelects({
   if (fieldLabels) {
     return (
       <>
-        <div>
+        <div className="min-w-0">
           <label className={labelClass}>{fieldLabels[0]}</label>
           {districtSelect}
         </div>
-        <div>
+        <div className="min-w-0">
           <label className={labelClass}>{fieldLabels[1]}</label>
           {authoritySelect}
         </div>
-        <div>
+        <div className="min-w-0">
           <label className={labelClass}>{fieldLabels[2]}</label>
           {gnSelect}
         </div>
