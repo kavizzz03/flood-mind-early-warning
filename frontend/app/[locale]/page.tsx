@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useLocale, useTranslations } from 'next-intl';
-import { useRouter } from '@/i18n/navigation';
+import { Link, useRouter } from '@/i18n/navigation';
 import { api } from '@/lib/api';
 import { getLocalizedRiverName } from '@/i18n/format';
 import type { RiverInfo, StationInfo } from '@/lib/types';
 import { RIVERS } from '@/components/RiverContext';
 import AppHeader from '@/components/AppHeader';
+import FloodMindLogo from '@/components/FloodMindLogo';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
 import SriLankaRiverMap from '@/components/SriLankaRiverMap';
 import WeatherAtmosphere from '@/components/WeatherAtmosphere';
 import AmbientStormAudio from '@/components/AmbientStormAudio';
@@ -220,17 +222,19 @@ export default function HomePage() {
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#F7F8F5] text-[#0B2340] overflow-x-hidden">
-      {/* Shared Floating Rounded Navigation Header (chatbot & notifications disabled on Homepage) */}
-      <AppHeader
-        selectedRiverId={river}
-        riverName={selectedRiverObj ? riverLabel(selectedRiverObj) : undefined}
-        overlayHero
-        suppressDiscovery
-        hideNotifications
-        hideChatbot
-        fadeOnScroll
-        onBeforeNavigate={handleInterceptHeaderNav}
-      />
+      {/* Mobile-only (<1024px): New Floating Rounded Navigation Header + Drawer */}
+      <div className="lg:hidden">
+        <AppHeader
+          selectedRiverId={river}
+          riverName={selectedRiverObj ? riverLabel(selectedRiverObj) : undefined}
+          overlayHero
+          suppressDiscovery
+          hideNotifications
+          hideChatbot
+          fadeOnScroll
+          onBeforeNavigate={handleInterceptHeaderNav}
+        />
+      </div>
 
       {/* Full-width Hero Section with Clean Self-Contained River Background & Unified Dark Navy Overlay */}
       <section className="relative isolate flex-1 flex flex-col justify-between overflow-hidden bg-[#0B2340]">
@@ -261,12 +265,30 @@ export default function HomePage() {
           <WeatherAtmosphere onLightningFlash={handleLightningFlash} />
         </div>
 
+        {/* Desktop-only (>=1024px): Earliest Minimal Top Navigation Bar */}
+        <header className="hidden lg:block relative z-30 w-full border-b border-white/10 bg-[#0B2340]/45 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-16 sm:min-h-[72px] py-1 flex items-center justify-between gap-2 sm:gap-4">
+            <Link
+              href="/"
+              locale={locale}
+              className="inline-flex items-center min-h-[44px] shrink-0 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#18B6D2]"
+            >
+              <FloodMindLogo variant="dark" size="responsive" />
+            </Link>
+
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              <AmbientStormAudio lightningSignal={lightningSignal} />
+              <LanguageSwitcher variant="dark" compactMobile />
+            </div>
+          </div>
+        </header>
+
         {/* Main Hero Grid: Left Editorial Content & Unified River Control + Desktop-Only Sri Lanka Map */}
-        <main className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-10 sm:pt-28 sm:pb-12 lg:pt-28 lg:pb-14 flex-1 flex items-start lg:items-center">
+        <main className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-10 sm:pt-28 sm:pb-12 lg:pt-12 lg:pb-14 flex-1 flex items-start lg:items-center">
           <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             {/* Left Column: Headline, Supporting Copy, Unified River Selector + Single Primary CTA */}
             <div className="lg:col-span-7 text-left space-y-5 sm:space-y-6 min-w-0">
-              {/* Live status eyebrow + ambient rain audio toggle */}
+              {/* Live status eyebrow + mobile ambient rain audio toggle */}
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#087985]/30 border border-[#18B6D2]/35 backdrop-blur-sm max-w-full">
                   <span className="w-2 h-2 rounded-full bg-[#18B6D2] animate-pulse shrink-0" />
@@ -274,7 +296,9 @@ export default function HomePage() {
                     {tHero('liveBadge')}
                   </span>
                 </div>
-                <AmbientStormAudio lightningSignal={lightningSignal} />
+                <div className="lg:hidden">
+                  <AmbientStormAudio lightningSignal={lightningSignal} />
+                </div>
               </div>
 
               {/* Headline & Supporting Copy with stable cross-locale typography and spacing */}
