@@ -1,0 +1,1742 @@
+[
+  {
+    "analyzed_at": "2026-12-06 23:08:30",
+    "timezone": "Asia/Colombo",
+    "pdf_filename": "Landslide_EW_Report_at_1645hrs_on_2026__1796557732.pdf",
+    "pdf_url": "https://www.dmc.gov.lk/images/dmcreports/Landslide_EW_Report_at_1645hrs_on_2026__1796557732.pdf",
+    "title": "Landslide EW Report",
+    "published_date": "2026-12-06",
+    "published_time": "16:45",
+    "published_iso": "2026-12-06 16:45",
+    "page_count": 4,
+    "is_active": true,
+    "source_type": "dmc_auto",
+    "metadata": {
+      "first_warning_issued_date": "24-11-2026",
+      "message_id": "LEWM-06-12-2026-1600-02",
+      "update": "2nd update",
+      "validity_period_raw": "From 16:00 hrs on 06.12.2026 To 16:00 hrs on 07.12.2026",
+      "validity_from": "16:00 hrs on 06.12.2026",
+      "validity_to": "16:00 hrs on 07.12.2026",
+      "previous_message_id": "LEWM-05-12-2026-2200-01",
+      "issued_datetime": "06-12-2026, 16:00 hrs",
+      "issuing_authority": "Landslide Research and Risk Management Division, National Building Research Institute",
+      "special_attention_areas": "Steep slopes, valleys, man-made cut slopes, roads located in hazardous areas, and people living in or adjacent to these areas within the relevant Divisional Secretariat (DS) divisions."
+    },
+    "summary": {
+      "total_affected_districts": 6,
+      "total_affected_dsds": 28,
+      "level_3_red_count": 3,
+      "level_2_amber_count": 14,
+      "level_1_yellow_count": 11,
+      "newly_added_count": 7,
+      "escalated_count": 11,
+      "downgraded_count": 0
+    },
+    "districts": [
+      {
+        "district": "Badulla",
+        "level_1_yellow": [
+          {
+            "dsd": "Soranathota",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          },
+          {
+            "dsd": "Lunugala",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Kandaketiya",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Uva Paranagama",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Meegahakiwula",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Rideemaliyadda",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_3_red": []
+      },
+      {
+        "district": "Kandy",
+        "level_1_yellow": [
+          {
+            "dsd": "Medadumbara",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Kundasale",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Harispattuwa",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          },
+          {
+            "dsd": "Gangawata Korale",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          },
+          {
+            "dsd": "Yatinuwara",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Pathadumbara",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          },
+          {
+            "dsd": "Udunuwara",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          },
+          {
+            "dsd": "Akurana",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          },
+          {
+            "dsd": "Ududumbara",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Minipe",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Panvila",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_3_red": []
+      },
+      {
+        "district": "Kegalle",
+        "level_1_yellow": [
+          {
+            "dsd": "Mawanella",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Kurunegala",
+        "level_1_yellow": [
+          {
+            "dsd": "Polpithigama",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Matale",
+        "level_1_yellow": [
+          {
+            "dsd": "Laggala Pallegama",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Ukuwela",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Rattota",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          }
+        ],
+        "level_3_red": []
+      },
+      {
+        "district": "Nuwara Eliya",
+        "level_1_yellow": [
+          {
+            "dsd": "Kotmale",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Nuwara Eliya",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Hanguranketha",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          }
+        ],
+        "level_3_red": [
+          {
+            "dsd": "Mathurata",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Nildandahinna",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Walapane",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          }
+        ]
+      }
+    ],
+    "alerts_by_level": {
+      "level_3_red": [
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Mathurata",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nildandahinna",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Walapane",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        }
+      ],
+      "level_2_amber": [
+        {
+          "district": "Badulla",
+          "dsd": "Kandaketiya",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Uva Paranagama",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Meegahakiwula",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Rideemaliyadda",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Pathadumbara",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Udunuwara",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Akurana",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Ududumbara",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Minipe",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Panvila",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Ukuwela",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Rattota",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nuwara Eliya",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Hanguranketha",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        }
+      ],
+      "level_1_yellow": [
+        {
+          "district": "Badulla",
+          "dsd": "Soranathota",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Lunugala",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Medadumbara",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Kundasale",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Harispattuwa",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Gangawata Korale",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Yatinuwara",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Mawanella",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kurunegala",
+          "dsd": "Polpithigama",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Laggala Pallegama",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Kotmale",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        }
+      ]
+    },
+    "highlights": {
+      "newly_added": [
+        {
+          "district": "Badulla",
+          "dsd": "Soranathota",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Lunugala",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Harispattuwa",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Gangawata Korale",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Yatinuwara",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Mawanella",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Kotmale",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        }
+      ],
+      "escalated": [
+        {
+          "district": "Badulla",
+          "dsd": "Uva Paranagama",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Pathadumbara",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Udunuwara",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Akurana",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Minipe",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Ukuwela",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Rattota",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Mathurata",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 3 (Red - Evacuation)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nildandahinna",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 3 (Red - Evacuation)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Walapane",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 3 (Red - Evacuation)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Hanguranketha",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        }
+      ],
+      "downgraded": []
+    },
+    "doc_id": "Landslide_EW_Report_at_1645hrs_on_2026__17965577_4a741cd47531a038"
+  },
+  {
+    "analyzed_at": "2026-12-06 23:08:32",
+    "timezone": "Asia/Colombo",
+    "pdf_filename": "Landslide_EW_Report_at_2200hrs_on_2026__1796490517.pdf",
+    "pdf_url": "https://www.dmc.gov.lk/images/dmcreports/Landslide_EW_Report_at_2200hrs_on_2026__1796490517.pdf",
+    "title": "Landslide EW Report",
+    "published_date": "2026-12-05",
+    "published_time": "22:00",
+    "published_iso": "2026-12-05 22:00",
+    "page_count": 5,
+    "is_active": true,
+    "source_type": "dmc_auto",
+    "metadata": {
+      "first_warning_issued_date": "05-12-2026",
+      "message_id": "LEWM-05-12-2026-2200-01",
+      "update": "1st update",
+      "validity_period_raw": "From 22:00 hrs on 05.12.2026 To 22:00 hrs on 06.12.2026",
+      "validity_from": "22:00 hrs on 05.12.2026",
+      "validity_to": "22:00 hrs on 06.12.2026",
+      "previous_message_id": "LEWM-05-12-2026-1600-00",
+      "issued_datetime": "05-12-2026, 22:00 hrs",
+      "issuing_authority": "Landslide Research and Risk Management Division, National Building Research Organisation",
+      "special_attention_areas": "Steep slopes, valleys, man-made cut slopes, roads located in hazardous areas, and people living in or adjacent to these areas within the relevant Divisional Secretariat (DS) divisions."
+    },
+    "summary": {
+      "total_affected_districts": 5,
+      "total_affected_dsds": 17,
+      "level_3_red_count": 0,
+      "level_2_amber_count": 9,
+      "level_1_yellow_count": 8,
+      "newly_added_count": 8,
+      "escalated_count": 9,
+      "downgraded_count": 0
+    },
+    "districts": [
+      {
+        "district": "Badulla",
+        "level_1_yellow": [
+          {
+            "dsd": "Uva Paranagama",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Rideemaliyadda",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          },
+          {
+            "dsd": "Meegahakiwula",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Kandaketiya",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          }
+        ],
+        "level_3_red": []
+      },
+      {
+        "district": "Kandy",
+        "level_1_yellow": [
+          {
+            "dsd": "Minipe",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          },
+          {
+            "dsd": "Medadumbara",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          },
+          {
+            "dsd": "Kundasale",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Ududumbara",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Panvila",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          }
+        ],
+        "level_3_red": []
+      },
+      {
+        "district": "Kurunegala",
+        "level_1_yellow": [
+          {
+            "dsd": "Polpithigama",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Matale",
+        "level_1_yellow": [
+          {
+            "dsd": "Ukuwela",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          },
+          {
+            "dsd": "Rattota",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          },
+          {
+            "dsd": "Laggala Pallegama",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Nuwara Eliya",
+        "level_1_yellow": [],
+        "level_2_amber": [
+          {
+            "dsd": "Walapane",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          },
+          {
+            "dsd": "Nuwara Eliya",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          },
+          {
+            "dsd": "Mathurata",
+            "marker": "↑↑",
+            "change_code": "shifted_two_levels_up",
+            "change_description": "Shifted two levels up"
+          },
+          {
+            "dsd": "Nildandahinna",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          }
+        ],
+        "level_3_red": []
+      }
+    ],
+    "alerts_by_level": {
+      "level_3_red": [],
+      "level_2_amber": [
+        {
+          "district": "Badulla",
+          "dsd": "Rideemaliyadda",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Meegahakiwula",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Kandaketiya",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Ududumbara",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Panvila",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Walapane",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nuwara Eliya",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Mathurata",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nildandahinna",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        }
+      ],
+      "level_1_yellow": [
+        {
+          "district": "Badulla",
+          "dsd": "Uva Paranagama",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Minipe",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Medadumbara",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Kundasale",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Kurunegala",
+          "dsd": "Polpithigama",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Ukuwela",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Rattota",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Laggala Pallegama",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        }
+      ]
+    },
+    "highlights": {
+      "newly_added": [
+        {
+          "district": "Badulla",
+          "dsd": "Uva Paranagama",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Minipe",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Medadumbara",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Kundasale",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Kurunegala",
+          "dsd": "Polpithigama",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Ukuwela",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Rattota",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Laggala Pallegama",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 1 (Yellow - Watch)"
+        }
+      ],
+      "escalated": [
+        {
+          "district": "Badulla",
+          "dsd": "Rideemaliyadda",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Meegahakiwula",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Kandaketiya",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Ududumbara",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Panvila",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Walapane",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nuwara Eliya",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Mathurata",
+          "marker": "↑↑",
+          "change_code": "shifted_two_levels_up",
+          "change_description": "Shifted two levels up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nildandahinna",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        }
+      ],
+      "downgraded": []
+    },
+    "doc_id": "Landslide_EW_Report_at_2200hrs_on_2026__17964905_610e2c226d6a09d6"
+  },
+  {
+    "analyzed_at": "2026-12-06 23:08:35",
+    "timezone": "Asia/Colombo",
+    "pdf_filename": "LEWM_05-12-2026_16_00__1796473627.pdf",
+    "pdf_url": "https://www.dmc.gov.lk/images/dmcreports/LEWM_05-12-2026_16_00__1796473627.pdf",
+    "title": "Landslide EW Report",
+    "published_date": "2026-12-05",
+    "published_time": "16:30",
+    "published_iso": "2026-12-05 16:30",
+    "page_count": 4,
+    "is_active": true,
+    "source_type": "dmc_auto",
+    "metadata": {
+      "first_warning_issued_date": "05-12-2026",
+      "message_id": "LEWM-05-12-2026-1600-00",
+      "update": "-",
+      "validity_period_raw": "From 16:00 hrs on 05.12.2026 To 16:00 hrs on 06.12.2026",
+      "validity_from": "16:00 hrs on 05.12.2026",
+      "validity_to": "16:00 hrs on 06.12.2026",
+      "previous_message_id": "-",
+      "issued_datetime": "05-12-2026, 16:00 hrs",
+      "issuing_authority": "Landslide Research and Risk Management Division, National Building Research Institute",
+      "special_attention_areas": "Steep slopes, valleys, man-made cut slopes, roads located in hazardous areas, and people living in or adjacent to these areas within the relevant Divisional Secretariat (DS) divisions."
+    },
+    "summary": {
+      "total_affected_districts": 3,
+      "total_affected_dsds": 5,
+      "level_3_red_count": 0,
+      "level_2_amber_count": 0,
+      "level_1_yellow_count": 5,
+      "newly_added_count": 0,
+      "escalated_count": 0,
+      "downgraded_count": 0
+    },
+    "districts": [
+      {
+        "district": "Badulla",
+        "level_1_yellow": [
+          {
+            "dsd": "Kandaketiya",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Meegahakiwula",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Kandy",
+        "level_1_yellow": [
+          {
+            "dsd": "Panvila",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Ududumbara",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Nuwara Eliya",
+        "level_1_yellow": [
+          {
+            "dsd": "Nildandahinna",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      }
+    ],
+    "alerts_by_level": {
+      "level_3_red": [],
+      "level_2_amber": [],
+      "level_1_yellow": [
+        {
+          "district": "Badulla",
+          "dsd": "Kandaketiya",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Meegahakiwula",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Panvila",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Ududumbara",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nildandahinna",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        }
+      ]
+    },
+    "highlights": {
+      "newly_added": [],
+      "escalated": [],
+      "downgraded": []
+    },
+    "doc_id": "LEWM_05-12-2026_16_00__1796473627_b8d5ac556892ae23"
+  },
+  {
+    "analyzed_at": "2026-12-06 23:09:01",
+    "timezone": "Asia/Colombo",
+    "pdf_filename": "Landslide_EW_Report_at_2100hrs_on_2026__1795795928.pdf",
+    "pdf_url": "https://www.dmc.gov.lk/images/dmcreports/Landslide_EW_Report_at_2100hrs_on_2026__1795795928.pdf",
+    "title": "Landslide Early Warning",
+    "published_date": "2026-11-27",
+    "published_time": "21:00",
+    "published_iso": "2026-11-27 21:00",
+    "page_count": 5,
+    "is_active": true,
+    "source_type": "dmc_auto",
+    "metadata": {
+      "first_warning_issued_date": "24-11-2026",
+      "message_id": "LEWM-27-11-2026-2100-04",
+      "update": "4th update",
+      "validity_period_raw": "From 21:00 hrs on 27.11.2026 To 21:00 hrs on 28.11.2026",
+      "validity_from": "21:00 hrs on 27.11.2026",
+      "validity_to": "21:00 hrs on 28.11.2026",
+      "previous_message_id": "LEWM-27-11-2026-1600-03",
+      "issued_datetime": "27-11-2026, 21:00 hrs",
+      "issuing_authority": "Landslide Research and Risk Management Division, National Building Research Institute",
+      "special_attention_areas": "Steep slopes, valleys, man-made cut slopes, roads located in hazardous areas, and people living in or adjacent to these areas within the relevant Divisional Secretariat (DS) divisions."
+    },
+    "summary": {
+      "total_affected_districts": 7,
+      "total_affected_dsds": 32,
+      "level_3_red_count": 0,
+      "level_2_amber_count": 4,
+      "level_1_yellow_count": 28,
+      "newly_added_count": 1,
+      "escalated_count": 3,
+      "downgraded_count": 0
+    },
+    "districts": [
+      {
+        "district": "Badulla",
+        "level_1_yellow": [
+          {
+            "dsd": "Haldummulla",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Passara",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Kalutara",
+        "level_1_yellow": [
+          {
+            "dsd": "Bulathsinhala",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Palindanuwara",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Kandy",
+        "level_1_yellow": [
+          {
+            "dsd": "Udunuwara",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Thumpane",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Yatinuwara",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Hatharaliyadda",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Ganga Ihala Korale",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Doluwa",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Udapalatha",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Udadumbara",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          }
+        ],
+        "level_3_red": []
+      },
+      {
+        "district": "Kegalle",
+        "level_1_yellow": [
+          {
+            "dsd": "Ruwanwella",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Kegalle",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Rambukkana",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Mawanella",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Yatiyanthota",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Bulathkohupitiya",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Galigamuwa",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Aranayaka",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Dehiowita",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Matale",
+        "level_1_yellow": [
+          {
+            "dsd": "Rattota",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      },
+      {
+        "district": "Nuwara Eliya",
+        "level_1_yellow": [
+          {
+            "dsd": "Ambagamuwa Korale",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Kotmale East",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Norwood",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Thalawakele",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Kothmale West Divisional Secretariat",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [
+          {
+            "dsd": "Walapane",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Nildandahinna",
+            "marker": "↑",
+            "change_code": "shifted_one_level_up",
+            "change_description": "Shifted one level up"
+          },
+          {
+            "dsd": "Hanguranketha",
+            "marker": "*",
+            "change_code": "newly_added",
+            "change_description": "Newly added with the last update"
+          }
+        ],
+        "level_3_red": []
+      },
+      {
+        "district": "Ratnapura",
+        "level_1_yellow": [
+          {
+            "dsd": "Kiriella",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          },
+          {
+            "dsd": "Kuruwita",
+            "marker": "",
+            "change_code": "unchanged",
+            "change_description": "Unchanged"
+          }
+        ],
+        "level_2_amber": [],
+        "level_3_red": []
+      }
+    ],
+    "alerts_by_level": {
+      "level_3_red": [],
+      "level_2_amber": [
+        {
+          "district": "Kandy",
+          "dsd": "Udadumbara",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Walapane",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nildandahinna",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Hanguranketha",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update"
+        }
+      ],
+      "level_1_yellow": [
+        {
+          "district": "Badulla",
+          "dsd": "Haldummulla",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Badulla",
+          "dsd": "Passara",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kalutara",
+          "dsd": "Bulathsinhala",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kalutara",
+          "dsd": "Palindanuwara",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Udunuwara",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Thumpane",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Yatinuwara",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Hatharaliyadda",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Ganga Ihala Korale",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Doluwa",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kandy",
+          "dsd": "Udapalatha",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Ruwanwella",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Kegalle",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Rambukkana",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Mawanella",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Yatiyanthota",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Bulathkohupitiya",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Galigamuwa",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Aranayaka",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Kegalle",
+          "dsd": "Dehiowita",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Matale",
+          "dsd": "Rattota",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Ambagamuwa Korale",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Kotmale East",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Norwood",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Thalawakele",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Kothmale West Divisional Secretariat",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Ratnapura",
+          "dsd": "Kiriella",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        },
+        {
+          "district": "Ratnapura",
+          "dsd": "Kuruwita",
+          "marker": "",
+          "change_code": "unchanged",
+          "change_description": "Unchanged"
+        }
+      ]
+    },
+    "highlights": {
+      "newly_added": [
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Hanguranketha",
+          "marker": "*",
+          "change_code": "newly_added",
+          "change_description": "Newly added with the last update",
+          "level": "Level 2 (Amber - Alert)"
+        }
+      ],
+      "escalated": [
+        {
+          "district": "Kandy",
+          "dsd": "Udadumbara",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Walapane",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        },
+        {
+          "district": "Nuwara Eliya",
+          "dsd": "Nildandahinna",
+          "marker": "↑",
+          "change_code": "shifted_one_level_up",
+          "change_description": "Shifted one level up",
+          "level": "Level 2 (Amber - Alert)"
+        }
+      ],
+      "downgraded": []
+    },
+    "doc_id": "Landslide_EW_Report_at_2100hrs_on_2026__17957959_f13c35a4ffd591bf"
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "name": "floodmind",
+  "version": "2.0.0",
+  "private": true,
+  "description": "FloodMind — Automated Flood Detection & Early Warning System for Sri Lanka's Main Rivers by Team Fable Four (DevFest AI Kasthiram 2026)",
+  "author": "Team Fable Four (Kavindu Bogahawatte, Sachini Kavindya, Ridmi Van Cuylenburg, Dineth Nethsara)",
+  "license": "MIT",
+  "scripts": {
+    "dev": "python scripts/dev.py",
+    "dev:backend": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir backend",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "migrate:firestore": "python backend/scripts/migrate_mysql_to_firebase.py",
+    "emulators": "npx --yes firebase-tools@latest emulators:start --only firestore --project demo-floodmind --import .emulator-data --export-on-exit .emulator-data",
+    "seed:emulator": "python backend/scripts/seed_firestore_emulator.py",
+    "test": "python -m pytest backend/tests -v && node --test frontend/tests/alert_and_zone.test.mjs",
+    "test:backend": "python -m pytest backend/tests -v",
+    "test:frontend": "node --test frontend/tests/alert_and_zone.test.mjs",
+    "i18n:sync-alerts": "node scripts/sync-alerts.mjs",
+    "i18n:translate": "node --experimental-strip-types scripts/translate.ts",
+    "i18n:validate": "node --experimental-strip-types scripts/validate-translations.ts",
+    "i18n:apply-feedback": "node --experimental-strip-types scripts/apply-feedback.ts",
+    "migrate:language": "python backend/scripts/migrate_add_subscriber_language.py"
+  }
+}
