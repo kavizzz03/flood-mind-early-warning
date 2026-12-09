@@ -952,8 +952,8 @@ function DashboardContent() {
           </div>
 
           {/* Row 3: Water Level Trends | Basin Critical Threshold Mapping */}
-          <div id="basin-mapping" className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch scroll-mt-20">
-            <LazySection minHeight={380} className="h-full">
+          <div id="basin-mapping" className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-stretch scroll-mt-20 min-w-0">
+            <LazySection minHeight={240} className="h-full min-w-0 w-full">
               <PastTrendCard
                 key={`trend-${selectedRiverId}-${assignedStationId ?? 'none'}`}
                 riverName={activeRiver.name}
@@ -969,7 +969,7 @@ function DashboardContent() {
               />
             </LazySection>
 
-            <LazySection minHeight={380} className="h-full">
+            <LazySection minHeight={240} className="h-full min-w-0 w-full">
               <BasinMappingCard
                 key={`basin-${selectedRiverId}`}
                 riverKey={selectedRiverId}

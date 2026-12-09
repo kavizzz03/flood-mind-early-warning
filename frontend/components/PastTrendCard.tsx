@@ -117,7 +117,7 @@ export default function PastTrendCard({
           openModal();
         }
       }}
-      className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-5 space-y-3 h-full min-h-[380px] flex flex-col cursor-pointer hover:border-[#0E5A64]/50 transition focus:outline-none focus:ring-2 focus:ring-[#0E5A64]"
+      className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 space-y-2.5 sm:space-y-3 h-full min-h-[250px] sm:min-h-[380px] w-full min-w-0 overflow-hidden flex flex-col cursor-pointer hover:border-[#0E5A64]/50 transition focus:outline-none focus:ring-2 focus:ring-[#0E5A64]"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -135,7 +135,7 @@ export default function PastTrendCard({
       </div>
 
       {loading ? (
-        <div className="flex-1 rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] animate-pulse min-h-[260px]" />
+        <div className="flex-1 rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] animate-pulse min-h-[175px] sm:min-h-[260px]" />
       ) : visibleHistory.length > 0 ? (
         <WaterLevelTrendChart
           stationId={stationId}
@@ -147,7 +147,7 @@ export default function PastTrendCard({
           minorFloodM={minorFloodM}
           majorFloodM={majorFloodM}
           criticalFloodM={criticalFloodM}
-          heightClass="h-[235px]"
+          heightClass="h-[180px] sm:h-[235px]"
         />
       ) : (
         <div className="flex-1 rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-4 flex items-center justify-center text-xs text-[#6B7280] text-center">

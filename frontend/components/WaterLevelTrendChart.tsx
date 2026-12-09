@@ -349,7 +349,7 @@ export default function WaterLevelTrendChart({
   const unitM = tCommon('unitMeters');
 
   return (
-    <div className="space-y-2.5 flex-1 flex flex-col">
+    <div className="space-y-2.5 flex-1 flex flex-col min-w-0 w-full">
       {/* Compact Chart Legend */}
       <div
         className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#475569]"
@@ -443,15 +443,15 @@ export default function WaterLevelTrendChart({
 
       {/* Controls: Pan Buttons, Latest, Quick Ranges, and Span Zoom Slider */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs"
+        className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 pt-1 text-xs min-w-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             onClick={() => setEndMs(windowEndMs - spanMs * 0.25)}
             aria-label={tTools('panEarlier')}
-            className="min-w-[38px] min-h-[38px] px-2.5 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] text-[#0B2340] hover:bg-[#F1F5F9] transition cursor-pointer"
+            className="min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] px-2 sm:px-2.5 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] text-[#0B2340] hover:bg-[#F1F5F9] transition cursor-pointer"
           >
             ‹
           </button>
@@ -460,7 +460,7 @@ export default function WaterLevelTrendChart({
             onClick={() => setEndMs(windowEndMs + spanMs * 0.25)}
             disabled={isAtLatest}
             aria-label={tTools('panNewer')}
-            className="min-w-[38px] min-h-[38px] px-2.5 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] text-[#0B2340] hover:bg-[#F1F5F9] disabled:opacity-40 transition cursor-pointer"
+            className="min-w-[32px] min-h-[32px] sm:min-w-[38px] sm:min-h-[38px] px-2 sm:px-2.5 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] text-[#0B2340] hover:bg-[#F1F5F9] disabled:opacity-40 transition cursor-pointer"
           >
             ›
           </button>
@@ -468,7 +468,7 @@ export default function WaterLevelTrendChart({
             type="button"
             onClick={() => setEndMs(latestMs)}
             disabled={isAtLatest}
-            className="min-h-[38px] px-3 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] text-[#087985] font-semibold hover:bg-[#F1F5F9] disabled:opacity-40 transition cursor-pointer"
+            className="min-h-[32px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] text-[#087985] font-semibold hover:bg-[#F1F5F9] disabled:opacity-40 transition cursor-pointer"
           >
             {tTools('latest')}
           </button>
@@ -483,7 +483,7 @@ export default function WaterLevelTrendChart({
                   key={d}
                   type="button"
                   onClick={() => setSpanMs(d * DAY_MS)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${active ? 'bg-[#087985] text-white' : 'text-[#475569] hover:text-[#0B2340]'
+                  className={`px-1.5 sm:px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${active ? 'bg-[#087985] text-white' : 'text-[#475569] hover:text-[#0B2340]'
                     }`}
                 >
                   {d === 1 ? tTools('range24h') : `${d}D`}

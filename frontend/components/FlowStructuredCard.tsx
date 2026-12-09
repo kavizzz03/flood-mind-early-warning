@@ -338,24 +338,24 @@ export default function FlowStructuredCard({
     const meta = NAV_META[card.page];
     const t = meta[lang] ?? meta.en;
     return (
-      <div className="w-full rounded-xl bg-white border border-[#DCE6EC] p-3 flex items-center justify-between gap-2.5 shadow-[0_1px_3px_rgba(11,35,64,0.04)]">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-lg bg-[#EAF5F6] text-[#087985] flex items-center justify-center text-xs shrink-0 mt-0.5">
+      <div className="w-full rounded-xl bg-white border border-[#DCE6EC] p-3 flex flex-wrap items-center justify-between gap-2.5 min-w-0">
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          <span className="w-7 h-7 rounded-lg bg-[#EAF5F6] text-[#087985] flex items-center justify-center text-xs shrink-0 mt-0.5">
             <i className={`fas ${meta.icon}`} aria-hidden="true" />
           </span>
-          <div className="min-w-0">
-            <div className="text-xs font-bold text-[#0B2340] leading-tight truncate">{t.title}</div>
-            <p className="text-[11px] text-[#5B7083] leading-snug mt-0.5 line-clamp-2">{t.desc}</p>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-[#0B2340] leading-snug break-words">{t.title}</div>
+            <p className="text-[11px] text-[#5B7083] leading-snug mt-0.5 break-words">{t.desc}</p>
           </div>
         </div>
         <Link
           href={card.href}
           locale={lang}
           onClick={onNavigate}
-          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#087985] hover:bg-[#054E56] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
+          className="shrink-0 max-w-full px-2.5 py-1.5 rounded-lg bg-[#087985] hover:bg-[#054E56] text-white text-[11px] font-semibold inline-flex items-center gap-1 transition leading-snug"
         >
-          <span>{t.cta}</span>
-          <i className="fas fa-arrow-right text-[9px]" aria-hidden="true" />
+          <span className="break-words">{t.cta}</span>
+          <i className="fas fa-arrow-right text-[9px] shrink-0" aria-hidden="true" />
         </Link>
       </div>
     );
@@ -408,14 +408,14 @@ export default function FlowStructuredCard({
           <i className="fas fa-phone-volume text-[#B91C1C]" aria-hidden="true" />
           <span>{copy.emergencyHeading}</span>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-1.5">
           {items.map((it) => (
             <a
               key={it.code}
               href={`tel:${it.code}`}
-              className={`px-2.5 py-2 rounded-lg border flex items-center justify-between gap-1.5 text-[11px] font-bold transition hover:brightness-95 ${it.accent}`}
+              className={`px-2.5 py-2 rounded-lg border flex items-center justify-between gap-1.5 text-[11px] font-bold transition hover:brightness-95 min-w-0 ${it.accent}`}
             >
-              <span className="truncate">{it.label}</span>
+              <span className="min-w-0 break-words leading-snug">{it.label}</span>
               <span className="font-mono text-xs font-extrabold shrink-0">{it.code}</span>
             </a>
           ))}

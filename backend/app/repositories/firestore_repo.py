@@ -14,8 +14,13 @@ from google.cloud.firestore_v1 import Client as FirestoreClient
 
 from app.core.config import BASE_DIR, get_settings
 
-# 45-second in-memory collection read cache so 30s UI polling doesn't exhaust Firebase Spark 50k/day reads
+# 45-second in-memory collection read cache so 30s UI polling doesn't exhaust Firebase Spark 50k/day reads.
+# Small metadata collections (rivers, stations) use a shorter TTL so backend updates reflect quickly on the home footer.
 _CACHE_TTL_SECONDS = 45.0
+_COLLECTION_TTL_OVERRIDES: Dict[str, float] = {
+    "rivers": 15.0,
+    "stations": 15.0,
+}
 _COLLECTION_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
 _SEED_TABLES: Optional[Dict[str, List[Dict[str, Any]]]] = None
 
@@ -173,7 +178,8 @@ class FirestoreRepository:
         """Read a Firestore collection with short-TTL caching and Spark 429 quota fallback."""
         now_ts = time.monotonic()
         cached = _COLLECTION_CACHE.get(name)
-        if cached and (now_ts - cached[0]) < _CACHE_TTL_SECONDS:
+        ttl = _COLLECTION_TTL_OVERRIDES.get(name, _CACHE_TTL_SECONDS)
+        if cached and (now_ts - cached[0]) < ttl:
             return cached[1]
 
         try:
@@ -319,7 +325,19 @@ class FirestoreRepository:
     # Stations & Telemetry Logs
     # ------------------------------------------------------------------
     def list_stations_with_latest(self, river_key: Optional[str] = None) -> List[Dict[str, Any]]:
-        stations = self._filter_stations_by_river(self._get_collection("stations"), river_key)
+        raw_stations = [s for s in self._get_collection("stations") if bool(s.get("is_active", True))]
+        if not river_key:
+            inactive_river_keys = {
+                str(r.get("key") or "").strip().lower()
+                for r in self._get_collection("rivers")
+                if not bool(r.get("is_active", True))
+            }
+            if inactive_river_keys:
+                raw_stations = [
+                    s for s in raw_stations
+                    if str(s.get("river_key") or "kelani").strip().lower() not in inactive_river_keys
+                ]
+        stations = self._filter_stations_by_river(raw_stations, river_key)
         stations.sort(key=lambda s: int(s.get("id", 0)))
 
         latest_by_station: Dict[int, Dict[str, Any]] = {}

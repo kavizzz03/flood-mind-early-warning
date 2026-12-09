@@ -366,11 +366,11 @@ export default function GNZoneMap({
           <h3 className="text-base font-extrabold text-[#0F294A]">GN Zone Map</h3>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 text-xs w-full sm:w-auto min-w-0">
           <select
             value={riverFilter}
             onChange={(e) => onRiverFilterChange(e.target.value)}
-            className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 font-semibold text-[#0F294A] focus:outline-none focus:border-blue-600"
+            className="w-full sm:w-auto min-w-0 max-w-full truncate bg-white border border-slate-200 rounded-xl px-3 min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-base sm:text-xs font-semibold text-[#0F294A] focus:outline-none focus:border-blue-600"
           >
             <option value="all">River: All Rivers</option>
             {rivers.map((r) => (
@@ -383,7 +383,7 @@ export default function GNZoneMap({
           <select
             value={districtFilter}
             onChange={(e) => onDistrictFilterChange(e.target.value)}
-            className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 font-semibold text-[#0F294A] focus:outline-none focus:border-blue-600"
+            className="w-full sm:w-auto min-w-0 max-w-full truncate bg-white border border-slate-200 rounded-xl px-3 min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-base sm:text-xs font-semibold text-[#0F294A] focus:outline-none focus:border-blue-600"
           >
             <option value="">District: All Districts</option>
             {districts.map((d) => (

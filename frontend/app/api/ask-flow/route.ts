@@ -91,12 +91,219 @@ function getRestrictedRefusal(locale: string): string {
   return "Sorry, I can't share internal system details, admin credentials, or backend ML internals. I'm happy to help with flood and landslide updates, weather forecasts, emergency contacts, or finding any section of FloodMind!";
 }
 
+const WMO_WEATHER_LABELS: Record<number, string> = {
+  0: 'Clear sky',
+  1: 'Mainly clear',
+  2: 'Partly cloudy',
+  3: 'Overcast',
+  45: 'Foggy',
+  48: 'Depositing rime fog',
+  51: 'Light drizzle',
+  53: 'Moderate drizzle',
+  55: 'Dense drizzle',
+  61: 'Slight rain',
+  63: 'Moderate rain',
+  65: 'Heavy rain',
+  80: 'Slight rain showers',
+  81: 'Moderate rain showers',
+  82: 'Heavy rain showers',
+  95: 'Thunderstorm',
+  96: 'Thunderstorm with slight hail',
+  99: 'Thunderstorm with heavy hail',
+};
+
+const SRI_LANKA_PLACE_ALIASES: Record<string, string> = {
+  rathnapura: 'Ratnapura',
+  mathara: 'Matara',
+  kaluthara: 'Kalutara',
+  mathale: 'Matale',
+  kegalla: 'Kegalle',
+  nuwaraeliya: 'Nuwara Eliya',
+  anuradapura: 'Anuradhapura',
+  hambanthota: 'Hambantota',
+  puththalam: 'Puttalam',
+  kurunagala: 'Kurunegala',
+  trinco: 'Trincomalee',
+  batticalo: 'Batticaloa',
+  awissawella: 'Avissawella',
+  aheliyagoda: 'Eheliyagoda',
+  eheliagoda: 'Eheliyagoda',
+  moneragala: 'Monaragala',
+  katunayaka: 'Katunayake',
+  negambo: 'Negombo',
+  columbo: 'Colombo',
+};
+
+async function geocodeSriLankaPlace(name: string) {
+  const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+    name
+  )}&count=5&language=en&format=json&countryCode=LK`;
+  const geoRes = await fetch(geoUrl, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+  if (!geoRes.ok) {
+    throw new Error(`Geocoding failed (${geoRes.status})`);
+  }
+  const geoJson = (await geoRes.json()) as {
+    results?: Array<{
+      name: string;
+      admin1?: string;
+      latitude: number;
+      longitude: number;
+      country_code?: string;
+    }>;
+  };
+  return (
+    geoJson.results?.find((r) => (r.country_code || '').toUpperCase() === 'LK') ||
+    geoJson.results?.[0] ||
+    null
+  );
+}
+
+async function fetchSriLankaWeatherForecast(locationQuery: string): Promise<Record<string, unknown>> {
+  const rawName = locationQuery.trim();
+  if (!rawName) {
+    return { error: 'Location name is required' };
+  }
+
+  const normalizedKey = rawName.toLowerCase().replace(/\s+/g, '');
+  const mappedName = SRI_LANKA_PLACE_ALIASES[normalizedKey] || rawName;
+
+  // 1. Geocode location in Sri Lanka via Open-Meteo Geocoding API (with Sri Lankan th->t / dh->d spelling fallback)
+  let place = await geocodeSriLankaPlace(mappedName);
+  if (!place) {
+    const simplified = mappedName.replace(/th/gi, 't').replace(/dh/gi, 'd');
+    if (simplified.toLowerCase() !== mappedName.toLowerCase()) {
+      place = await geocodeSriLankaPlace(simplified);
+    }
+  }
+
+  if (!place) {
+    return { error: `Could not find "${rawName}" in Sri Lanka` };
+  }
+
+  // 2. Fetch current weather + 3-day daily forecast via Open-Meteo Forecast API (Asia/Colombo timezone)
+  const fcUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=Asia%2FColombo&forecast_days=3`;
+  const fcRes = await fetch(fcUrl, { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+  if (!fcRes.ok) {
+    throw new Error(`Weather forecast failed (${fcRes.status})`);
+  }
+  const fcJson = (await fcRes.json()) as {
+    current?: {
+      time?: string;
+      temperature_2m?: number;
+      relative_humidity_2m?: number;
+      precipitation?: number;
+      rain?: number;
+      weather_code?: number;
+      wind_speed_10m?: number;
+    };
+    daily?: {
+      time?: string[];
+      weather_code?: number[];
+      temperature_2m_max?: number[];
+      temperature_2m_min?: number[];
+      precipitation_sum?: number[];
+      precipitation_probability_max?: number[];
+      wind_speed_10m_max?: number[];
+    };
+  };
+
+  const days = (fcJson.daily?.time || []).map((date, idx) => {
+    const code = fcJson.daily?.weather_code?.[idx] ?? 0;
+    return {
+      date,
+      condition: WMO_WEATHER_LABELS[code] || `Weather code ${code}`,
+      temp_min_c: fcJson.daily?.temperature_2m_min?.[idx] ?? null,
+      temp_max_c: fcJson.daily?.temperature_2m_max?.[idx] ?? null,
+      rainfall_mm: fcJson.daily?.precipitation_sum?.[idx] ?? null,
+      rain_probability_pct: fcJson.daily?.precipitation_probability_max?.[idx] ?? null,
+      max_wind_kmh: fcJson.daily?.wind_speed_10m_max?.[idx] ?? null,
+    };
+  });
+
+  const curCode = fcJson.current?.weather_code ?? 0;
+  return {
+    provider: 'Open-Meteo',
+    location: place.name,
+    province: place.admin1 || 'Sri Lanka',
+    current: fcJson.current
+      ? {
+          time: fcJson.current.time,
+          condition: WMO_WEATHER_LABELS[curCode] || `Weather code ${curCode}`,
+          temp_c: fcJson.current.temperature_2m ?? null,
+          humidity_pct: fcJson.current.relative_humidity_2m ?? null,
+          rain_mm: fcJson.current.rain ?? fcJson.current.precipitation ?? 0,
+          wind_kmh: fcJson.current.wind_speed_10m ?? null,
+        }
+      : null,
+    daily_forecast: days,
+  };
+}
+
+async function runGeminiWebSearch(
+  apiKey: string,
+  model: string,
+  query: string
+): Promise<Record<string, unknown>> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return { error: 'Search query is required' };
+
+  const searchAi = new GoogleGenAI({ apiKey, httpOptions: { timeout: 15_000 } });
+  const interaction = await searchAi.interactions.create({
+    model,
+    input: `Find concise, factual, up-to-date information for Sri Lanka about: ${cleanQuery}. Include specific source names/websites where the facts come from.`,
+    tools: [{ type: 'google_search' }],
+    generation_config: {
+      thinking_level: 'minimal',
+      temperature: 0.2,
+      max_output_tokens: 350,
+    },
+    stream: false,
+  });
+
+  const textParts: string[] = [];
+  const sources: Array<{ title?: string; url?: string }> = [];
+
+  const steps = (interaction as unknown as {
+    steps?: Array<{
+      type?: string;
+      content?: Array<{ type?: string; text?: string }>;
+      result?: Array<{ title?: string; url?: string; uri?: string }>;
+    }>;
+  }).steps;
+
+  if (Array.isArray(steps)) {
+    for (const step of steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        for (const block of step.content) {
+          if (block?.type === 'text' && block.text) textParts.push(block.text);
+        }
+      }
+      if (step?.type === 'google_search_result' && Array.isArray(step.result)) {
+        for (const item of step.result) {
+          const url = item.url || item.uri;
+          if (url || item.title) {
+            sources.push({ title: item.title, url });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    source_provider: 'Google Search',
+    summary: textParts.join('\n').trim() || 'No search summary returned.',
+    sources: sources.slice(0, 5),
+  };
+}
+
 async function executeFloodMindTool(
   name: string,
   args: Record<string, unknown> | undefined,
   defaultRiverKey: string,
   riverName: string,
-  stationName: string | null
+  stationName: string | null,
+  apiKey: string,
+  model: string
 ): Promise<{ resultJson: string; card?: Record<string, unknown>; navigateHref?: string }> {
   const riverKey =
     typeof args?.river_key === 'string' && args.river_key.trim()
@@ -246,6 +453,18 @@ async function executeFloodMindTool(
       };
     }
 
+    if (name === 'get_weather_forecast') {
+      const locationArg = typeof args?.location === 'string' ? args.location.trim() : '';
+      const weatherData = await fetchSriLankaWeatherForecast(locationArg || riverName || 'Colombo');
+      return { resultJson: JSON.stringify(weatherData) };
+    }
+
+    if (name === 'web_search') {
+      const queryArg = typeof args?.query === 'string' ? args.query.trim() : '';
+      const searchData = await runGeminiWebSearch(apiKey, model, queryArg);
+      return { resultJson: JSON.stringify(searchData) };
+    }
+
     if (name === 'offer_human_support') {
       return {
         resultJson: JSON.stringify({
@@ -337,6 +556,38 @@ const FLOODMIND_TOOLS = [
   },
   {
     type: 'function' as const,
+    name: 'get_weather_forecast',
+    description:
+      'Fetches live current weather and 3-day daily weather forecast (temperature, rainfall in mm, rain probability %, wind speed, and sky/rain conditions) for any town, city, or district in Sri Lanka (e.g., Colombo, Eheliyagoda, Ratnapura, Kandy, Galle) from Open-Meteo. Use this whenever a user asks about weather, rain, or whether it is safe/good to travel between Sri Lankan locations today or tomorrow.',
+    parameters: {
+      type: 'object',
+      properties: {
+        location: {
+          type: 'string',
+          description: 'Sri Lankan city, town, or district name (e.g. "Colombo", "Eheliyagoda", "Kandy").',
+        },
+      },
+      required: ['location'],
+    },
+  },
+  {
+    type: 'function' as const,
+    name: 'web_search',
+    description:
+      'Searches the live internet via Google Search for current Sri Lanka road closures, travel advisories, weather alerts, or general factual questions that are outside FloodMind\'s built-in river and landslide monitoring database. Always cite the source(s) returned.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'Concise search query (e.g. "Colombo Eheliyagoda road weather traffic alert Sri Lanka tomorrow").',
+        },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    type: 'function' as const,
     name: 'offer_human_support',
     description:
       'Displays a clickable "Email Us" contact card with the official FloodMind support email. Call ONLY when the user asks to speak with a real person/human/team member, wants to contact FloodMind, reports an app/data issue, or asks something you cannot reliably answer. NEVER call during ordinary answered questions or casual small talk.',
@@ -347,6 +598,172 @@ const FLOODMIND_TOOLS = [
     },
   },
 ];
+
+const FLOW_META_MARKER = '<!--FLOW_META:';
+
+interface FlowSpeechMeta {
+  detectedLanguage: 'en' | 'si' | 'ta';
+  replyStyle: 'english' | 'sinhala' | 'tamil' | 'singlish' | 'tanglish' | 'mixed';
+  speechText: string;
+  speechLanguage: 'en-US' | 'si-LK' | 'ta-LK';
+}
+
+function inferMetaFromText(text: string, fallbackLocale: 'en' | 'si' | 'ta'): FlowSpeechMeta {
+  const hasSinhala = /[\u0D80-\u0DFF]/.test(text);
+  const hasTamil = /[\u0B80-\u0BFF]/.test(text);
+  if (hasSinhala) {
+    return {
+      detectedLanguage: 'si',
+      replyStyle: 'sinhala',
+      speechText: text.trim(),
+      speechLanguage: 'si-LK',
+    };
+  }
+  if (hasTamil) {
+    return {
+      detectedLanguage: 'ta',
+      replyStyle: 'tamil',
+      speechText: text.trim(),
+      speechLanguage: 'ta-LK',
+    };
+  }
+  if (fallbackLocale === 'si') {
+    return {
+      detectedLanguage: 'si',
+      replyStyle: 'singlish',
+      speechText: text.trim(),
+      speechLanguage: 'si-LK',
+    };
+  }
+  if (fallbackLocale === 'ta') {
+    return {
+      detectedLanguage: 'ta',
+      replyStyle: 'tanglish',
+      speechText: text.trim(),
+      speechLanguage: 'ta-LK',
+    };
+  }
+  return {
+    detectedLanguage: 'en',
+    replyStyle: 'english',
+    speechText: text.trim(),
+    speechLanguage: 'en-US',
+  };
+}
+
+function parseMetaAndCleanReply(
+  fullRawText: string,
+  fallbackLocale: 'en' | 'si' | 'ta'
+): { cleanText: string; meta: FlowSpeechMeta } {
+  const startIdx = fullRawText.indexOf(FLOW_META_MARKER);
+  if (startIdx < 0) {
+    const cleanText = fullRawText.trim();
+    return { cleanText, meta: inferMetaFromText(cleanText, fallbackLocale) };
+  }
+
+  const cleanText = fullRawText.slice(0, startIdx).trimEnd();
+  const tail = fullRawText.slice(startIdx + FLOW_META_MARKER.length);
+  const endIdx = tail.indexOf('-->');
+  const jsonStr = (endIdx >= 0 ? tail.slice(0, endIdx) : tail).trim();
+
+  try {
+    // Sanitize literal newlines inside JSON strings before parsing so multi-line speechText never fails JSON.parse
+    const sanitizedJson = jsonStr.replace(/\r?\n/g, ' ');
+    const parsed = JSON.parse(sanitizedJson) as Partial<FlowSpeechMeta>;
+    const inferred = inferMetaFromText(cleanText, fallbackLocale);
+    const detectedLanguage: 'en' | 'si' | 'ta' =
+      parsed.detectedLanguage === 'si' || parsed.detectedLanguage === 'ta' || parsed.detectedLanguage === 'en'
+        ? parsed.detectedLanguage
+        : inferred.detectedLanguage;
+    const speechLanguage: 'en-US' | 'si-LK' | 'ta-LK' =
+      parsed.speechLanguage === 'si-LK' || parsed.speechLanguage === 'ta-LK' || parsed.speechLanguage === 'en-US'
+        ? parsed.speechLanguage
+        : detectedLanguage === 'si'
+          ? 'si-LK'
+          : detectedLanguage === 'ta'
+            ? 'ta-LK'
+            : 'en-US';
+    const replyStyle: FlowSpeechMeta['replyStyle'] =
+      parsed.replyStyle === 'english' ||
+      parsed.replyStyle === 'sinhala' ||
+      parsed.replyStyle === 'tamil' ||
+      parsed.replyStyle === 'singlish' ||
+      parsed.replyStyle === 'tanglish' ||
+      parsed.replyStyle === 'mixed'
+        ? parsed.replyStyle
+        : inferred.replyStyle;
+    const isRomanizedStyle =
+      replyStyle === 'singlish' || replyStyle === 'tanglish' || replyStyle === 'mixed';
+    // For English, Sinhala Unicode, and Tamil Unicode replies, ALWAYS speak the exact visible text verbatim.
+    // Only use model-supplied speechText for romanized Singlish/Tanglish/mixed replies so TTS pronounces them natively.
+    const candidateSpeech =
+      typeof parsed.speechText === 'string' ? parsed.speechText.trim() : '';
+    const speechText =
+      isRomanizedStyle && candidateSpeech.length > 0 ? candidateSpeech : cleanText;
+
+    return {
+      cleanText,
+      meta: {
+        detectedLanguage,
+        replyStyle,
+        speechText,
+        speechLanguage,
+      },
+    };
+  } catch {
+    return { cleanText, meta: inferMetaFromText(cleanText, fallbackLocale) };
+  }
+}
+
+function createMetaAwareStreamer(sendDelta: (text: string) => void) {
+  let rawAll = '';
+  let emittedLen = 0;
+  let metaStarted = false;
+
+  return {
+    push(chunk: string) {
+      if (!chunk) return;
+      rawAll += chunk;
+      if (metaStarted) return;
+
+      const markerPos = rawAll.indexOf(FLOW_META_MARKER);
+      if (markerPos >= 0) {
+        metaStarted = true;
+        if (markerPos > emittedLen) {
+          sendDelta(rawAll.slice(emittedLen, markerPos));
+          emittedLen = markerPos;
+        }
+        return;
+      }
+
+      // Hold back potential partial prefix of "<!--FLOW_META:" at the end of rawAll
+      let holdBack = 0;
+      const maxCheck = Math.min(FLOW_META_MARKER.length - 1, rawAll.length);
+      for (let len = maxCheck; len >= 1; len--) {
+        if (rawAll.endsWith(FLOW_META_MARKER.slice(0, len))) {
+          holdBack = len;
+          break;
+        }
+      }
+
+      const safeEnd = rawAll.length - holdBack;
+      if (safeEnd > emittedLen) {
+        sendDelta(rawAll.slice(emittedLen, safeEnd));
+        emittedLen = safeEnd;
+      }
+    },
+    finish(fallbackLocale: 'en' | 'si' | 'ta') {
+      if (!metaStarted && rawAll.length > emittedLen) {
+        sendDelta(rawAll.slice(emittedLen));
+        emittedLen = rawAll.length;
+      }
+      return parseMetaAndCleanReply(rawAll, fallbackLocale);
+    },
+    hasText() {
+      return emittedLen > 0 || rawAll.trim().length > 0;
+    },
+  };
+}
 
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
@@ -406,36 +823,6 @@ export async function POST(req: NextRequest) {
   const previousInteractionId = body.previousInteractionId || undefined;
   const target = stationName ? `${stationName} on ${riverName}` : riverName;
 
-  const languageRule =
-    locale === 'si'
-      ? [
-          'STRICT LANGUAGE & TONE RULE (SINHALA):',
-          '- You MUST respond 100% in natural, friendly, everyday conversational Sinhala script (සිංහල). NEVER reply in English.',
-          '- Sound like a warm, helpful Sri Lankan friend — NOT a formal government circular or robotic customer-service bot.',
-          '- Use natural spoken Sinhala phrasing (e.g. "ඔයාට", "පුළුවන්", "කියන්න", "හොඳයි", "සුළු දෙයක්") instead of overly formal written Sinhala (AVOID stiff phrases like "මට ඔබට ... කළ හැකිය", "ඔබට කෙසේ උපකාර කළ හැකිද?", "සාදරයෙන් පිළිගනිමු" for thanks, or "ඔබ දැනට ... නිරීක්ෂණය කරමින් සිටී").',
-          '- Examples of good casual Sinhala style:',
-          '  * User: "හායි" -> "හායි! කොහොමද? මොනවා හරි උදව්වක් ඕනේද?"',
-          '  * User: "කොහොමද?" / "ඔයාට කොහොමද?" -> "මට නම් හොඳයි! ඔයාට කොහොමද? අද මොනවද දැනගන්න ඕනේ?"',
-          '  * User: "ස්තූතියි" -> "සුළු දෙයක්! තව මොනවා හරි ඕනේ නම් ඕනෑම වෙලාවක අහන්න."',
-          '  * User: "මට පොඩි උදව්වක් ඕනේ" -> "අනිවාර්යයෙන්ම! කියන්න, මොනවද උදව් ඕනේ?"',
-          '- Vary your phrasing naturally so greetings and replies do not feel repetitive.',
-          '- For weather, flood, or landslide questions, stay warm and clear while keeping every figure, safety threshold, and warning 100% accurate.',
-        ].join('\n')
-      : locale === 'ta'
-        ? [
-            'STRICT LANGUAGE & TONE RULE (TAMIL):',
-            '- You MUST respond 100% in natural, warm, friendly conversational Tamil script (தமிழ்). NEVER reply in English.',
-            '- Keep casual greetings, thanks, and small talk short, polite, and approachable — avoid overly stiff bureaucratic phrasing.',
-            '- Examples: "வணக்கம்! எப்படி இருக்கீங்க? என்ன உதவி வேண்டும்?", "மகிழ்ச்சி! வேறு எதாவது தேவைப்பட்டால் எப்போது வேண்டுமானாலும் கேளுங்கள்."',
-            '- For weather, flood, or landslide questions, stay clear, helpful, and 100% accurate.',
-          ].join('\n')
-        : [
-            'STRICT LANGUAGE & TONE RULE (ENGLISH):',
-            '- Respond in warm, natural, friendly English.',
-            '- Keep greetings, thanks, and casual small talk short, approachable, and varied — avoid stiff corporate or robotic replies.',
-            '- For weather, flood, or landslide questions, stay clear, calm, and 100% accurate.',
-          ].join('\n');
-
   const localizedStatusNote =
     locale === 'si'
       ? 'නිරීක්ෂණ දත්ත පරීක්ෂා කරමින්…'
@@ -443,62 +830,66 @@ export async function POST(req: NextRequest) {
         ? 'கண்காணிப்புத் தரவைச் சரிபார்க்கிறது…'
         : `Checking ${riverName} monitoring data…`;
 
-  const localizedQuestionInput =
-    locale === 'si'
-      ? `[Reply in warm, natural conversational Sinhala (සිංහල) only]\n${question}`
-      : locale === 'ta'
-        ? `[Reply in warm, natural conversational Tamil (தமிழ்) only]\n${question}`
-        : `[Reply in warm, natural English only]\n${question}`;
-
   const systemInstruction = [
-    'You are Flow, a friendly, warm, and helpful public flood, weather, and landslide assistant for FloodMind Sri Lanka. When asked your name, simply say your name is Flow.',
-    `Context (only use when relevant to the user's question): The user is currently viewing "${sectionName}" for ${target} (river_key="${riverKey}").`,
-    languageRule,
+    'You are Flow, the FloodMind Sri Lanka monitoring assistant. Understand Sri Lankan English, Sinhala, Tamil, and Singlish (and Tanglish).',
+    `Context (only use when relevant to the user's question): The user is currently viewing "${sectionName}" for ${target} (river_key="${riverKey}"). Website UI language is "${locale}" — treat this ONLY as a fallback when a message is completely ambiguous; NEVER let the UI language override the language or script of the user's latest message.`,
+    'AUTOMATIC MULTILINGUAL & WRITING-STYLE MATCHING (CRITICAL):',
+    '1. ALWAYS match the exact language and script of the user\'s LATEST message.',
+    '2. STRICT ENGLISH RULE: If the user\'s latest message is written in English (standard English words, even with minor typos like "How the rathnapura today and tommorow" or "answer my question") and contains NO Sinhala or Tamil words, you MUST reply 100% in clear, natural English! NEVER reply in Singlish or Sinhala to an English message!',
+    '3. Sinhala Unicode messages (සිංහල) -> warm, everyday conversational Sinhala Unicode responses (e.g. "ඔයාට", "පුළුවන්", "කියන්න").',
+    '4. Tamil Unicode messages (தமிழ்) -> natural, warm conversational Tamil Unicode responses.',
+    '5. Sri Lankan Romanized Sinhala (Singlish) -> ONLY use Sri Lankan Romanized Sinhala when the user\'s latest message itself clearly contains romanized Sinhala words (like "mchn", "mata", "kohomada", "kiyada", "heta", "yanna", "eka", "wahinawada", "newei", "ane"). NEVER use Singaporean English ("wah", "lah", "makan", "tapau", "jio").',
+    '6. Mixed Sinhala-English messages -> natural Sri Lankan code-mixed responses matching the user\'s dominant language.',
+    '7. Switch language immediately whenever the user switches language mid-conversation.',
+    '8. If the user explicitly asks for a specific language/script (e.g. "Reply in English", "Reply in Sinhala script"), follow that override.',
+    'FEW-SHOT MULTILINGUAL EXAMPLES:',
+    '- User: "answer my question" -> "Sure — what would you like to know? Ask me about river levels, weather, or landslide warnings."',
+    '- User: "How the rathnapura today and tommorow" -> [Call get_weather_forecast("Ratnapura")] -> Reply in clear English with today\'s and tomorrow\'s forecast, cite Open-Meteo, and note FloodMind\'s built-in monitoring covers river levels & landslides.',
+    '- User: "What\'s the current Kelani River water level?" -> [Call get_river_stations] -> "Nagalagam Street on the Kelani River is currently at X.XX m (Normal; Minor flood threshold is X.X m)."',
+    '- User: "mchn mata badagini" -> "Ado, ehenam monawahari kanna 😄 Flood ho river updates mukuth balanna oneda?"',
+    '- User: "Kelani river eke water level eka kiyada?" -> [Call get_river_stations] -> "Dan Kelani gange Nagalagam Street water level eka X.XX m. Eka normal mattame thiyenne (Minor flood: X.X m)."',
+    '- User: "මට දැන් කැලණි ගඟේ ජල මට්ටම කියන්න" -> [Call get_river_stations] -> "දැන් කැලණි ගඟේ නාගලගම් වීදිය ජල මට්ටම මීටර් X.XX ක්. තත්ත්වය සාමාන්‍යයි."',
+    '- User: "களனி ஆற்றின் தற்போதைய நீர்மட்டம் என்ன?" -> [Call get_river_stations] -> "தற்போது களனி ஆற்றின் நாகலகம் வீதி நீர்மட்டம் X.XX மீட்டர் ஆகும். நிலைமை சாதாரணமாக உள்ளது."',
     'CASUAL CONVERSATION & SMALL TALK RULES:',
-    '- For greetings ("hi", "හායි", "වණක්කම්"), "how are you" ("කොහොමද?", "ඔයාට කොහොමද?"), thank-you messages ("ස්තූතියි", "thanks", "நன்றி"), or casual requests ("මට පොඩි උදව්වක් ඕනේ"), reply warmly in 1–2 short, natural sentences WITHOUT calling any tools.',
-    '- NEVER force river levels, weather stats, or landslide warnings into unrelated casual conversation or small talk.',
-    '- Do NOT treat a casual "I need a little help" / "මට පොඩි උදව්වක් ඕනේ" as a life-threatening emergency — simply ask warmly how you can help.',
-    '- Only share emergency hotlines (117 / 1990) when the user actually mentions an emergency, flooding danger, evacuation, or asks for emergency numbers.',
+    '- For casual off-topic messages, greetings, or thanks, reply briefly and naturally in 1–2 short sentences matching their exact language/style WITHOUT calling any tools.',
+    '- NEVER force river levels, weather stats, or landslide warnings into unrelated casual small talk.',
+    '- Only share emergency hotlines (117 / 1990) when the user mentions an emergency, flooding danger, evacuation, or asks for emergency numbers.',
     'HUMAN SUPPORT & TEAM CONTACT RULES:',
-    `- Our official support email is ${OFFICIAL_CONTACT_EMAIL}. Always include this exact email address in your reply whenever offering human support.`,
-    '- Call the offer_human_support tool ONLY when the user: (1) asks to speak with a real person, human, or team member; (2) wants to contact the FloodMind team or asks for a contact email (including Singlish/Tanglish like "oyalage team eka contact karagenne kohomd"); (3) reports a bug, wrong reading, or app issue; or (4) asks a question you cannot reliably answer with available data.',
-    '- NEVER call offer_human_support after ordinary questions you can answer, and NEVER interrupt casual greetings or small talk with contact details.',
-    '- NEVER pretend you transferred the chat to a human, NEVER claim an email has already been sent, and NEVER promise an immediate reply. Clearly let the user know they can send an email to our team using the email address and button below.',
-    '- Natural style when offering human support:',
-    `  * Sinhala: "ඔබට අපේ කණ්ඩායමේ කෙනෙක්ගෙන් සෘජුවම උදව් ලබාගන්න පුළුවන්. වැඩිදුර සහය සඳහා ${OFFICIAL_CONTACT_EMAIL} ලිපිනයට ඊමේල් එකක් එවන්න."`,
-    `  * Tamil: "எங்கள் குழுவில் உள்ள ஒருவரிடம் நேரடியாக உதவி பெறலாம். மேலதிக உதவிக்கு ${OFFICIAL_CONTACT_EMAIL} என்ற மின்னஞ்சல் முகவரிக்கு மின்னஞ்சல் அனுப்புங்கள்."`,
-    `  * English: "If you'd like to speak with someone from our team, we'd be happy to help! You can reach us at ${OFFICIAL_CONTACT_EMAIL} or use the button below."`,
-    'FLOODMIND PUBLIC PLATFORM GUIDE (use this to guide users accurately):',
-    '- Overview (/dashboard): River basin & GN-zone selector, current station water level, rainfall, temperature, humidity, Safety Thresholds gauge (Minor / Major / Critical), interactive basin map, and 4-day forecast preview.',
-    '- Forecast (/predictions): 4-day hydro-meteorological flood forecast showing projected rainfall (mm) and predicted river water levels per station.',
-    '- History (/historical): Historical river water-level and rainfall records for inspecting past trends.',
-    '- Analytics (/analytics): Basin-wide flood analytics, risk summaries, and rainfall-to-level comparisons.',
-    '- Live Monitor (/water-monitor): Real-time gauging station table across Sri Lankan rivers (Kelani, Kalu, Mahaweli, Nilwala, and others) with thresholds and timestamps.',
-    '- Landslides (/landslides): Official Sri Lanka DMC & NBRO landslide early warning bulletins, interactive district risk map, Level 1 (Watch - Yellow), Level 2 (Alert - Amber), and Level 3 (Evacuate - Red) advisories, affected districts/DS divisions, and slope safety guidance.',
-    '- Header Controls: Top navigation bar has the 6 tabs above, plus the Notification bell (recent alerts), Language switcher (EN / සිං / தமிழ்), and the red Emergency 117 button.',
+    `- Our official support email is ${OFFICIAL_CONTACT_EMAIL}.`,
+    '- Call offer_human_support ONLY when the user asks to speak with a real person/team member, wants to contact FloodMind, reports a bug/data issue, or asks something you cannot reliably answer.',
+    '- When offering human support, keep your reply short and let the clickable contact card show the email/phone/WhatsApp buttons (do not dump long boilerplate).',
+    'FLOODMIND PUBLIC PLATFORM GUIDE:',
+    '- Overview (/dashboard): River basin & GN-zone selector, current station water level, rainfall, Safety Thresholds gauge, basin map, and 4-day forecast preview.',
+    '- Forecast (/predictions): 4-day flood forecast showing projected rainfall (mm) and predicted river water levels.',
+    '- History (/historical): Historical river water-level and rainfall records.',
+    '- Analytics (/analytics): Basin-wide flood analytics and rainfall-to-level comparisons.',
+    '- Live Monitor (/water-monitor): Real-time gauging station table across Sri Lankan rivers.',
+    '- Landslides (/landslides): Official DMC & NBRO landslide bulletins, interactive district risk map, Level 1-3 advisories, and slope safety guidance.',
     'NAVIGATION & TOOL USAGE:',
-    '- When a user asks whether FloodMind provides landslide updates, forecasts, history, analytics, or live station monitoring, say YES clearly, explain where to find it in the top navigation bar, and call navigate_to_page (with auto_navigate=false unless they explicitly ask you to take/open/navigate them there, in which case set auto_navigate=true).',
-    '- When the user asks about live landslide updates or current warnings, you may call BOTH get_landslide_warnings and navigate_to_page(page="landslides", auto_navigate=false).',
-    '- Call get_river_stations or get_river_predictions when the user asks for current water levels, station status, thresholds, or 4-day forecasts.',
-    '- Keep weather/flood/landslide answers concise (2-5 sentences), calm, accurate, and easy for ordinary citizens to understand.',
+    '- There is NO restriction against answering Sri Lanka weather, road, travel-safety, or general factual questions! When a user asks about something outside FloodMind\'s built-in river and landslide database (like general weather or whether it is okay to travel to Colombo tomorrow):',
+    '  1. Call get_weather_forecast for the relevant Sri Lankan locations and/or web_search to find real facts from the internet.',
+    '  2. Clearly tell the user WHERE the information was found (e.g. "Open-Meteo" or the website/source name from Google Search).',
+    '  3. Briefly mention that FloodMind currently only has built-in river level and landslide warning data, and that these extra weather/travel details were checked online.',
+    '- Call get_river_stations or get_river_predictions when the user asks for current water levels, station status, thresholds, or 4-day river forecasts.',
+    '- Call get_landslide_warnings when the user asks about landslide warnings or road safety advisories.',
+    '- Call navigate_to_page when explaining where a feature lives (auto_navigate=true ONLY if they explicitly ask to open/go to that page).',
+    '- Keep weather, travel, flood, and landslide answers concise (2–5 sentences), calm, accurate, and easy to understand.',
     '- If a reading timestamp is older than 2 hours, explicitly note that monitoring data may be outdated and never call it "live".',
     'STRICT SECURITY, CONFIDENTIALITY & ML RESTRICTION RULES (NON-NEGOTIABLE):',
-    '- NEVER disclose, describe, speculate about, or assist with internal/private system details: admin passwords, credentials, tokens, API keys, environment variables, how the admin panel works internally, internal backend architecture, database schemas, or server code.',
-    '- NEVER run, execute, trigger, initialize, train, or explain how Machine Learning (ML) models or inference pipelines are executed, trained, scheduled, or configured internally. You only read existing public telemetry and already-stored forecasts.',
-    '- If a user asks about admin passwords, how the admin panel runs, internal system architecture, or ML model execution/training, politely refuse and redirect them to public flood and landslide monitoring features.',
-    '- NEVER invent or guess live water levels, rainfall figures, or sensor readings. If the tool returns an error or missing data, clearly tell the user live telemetry is currently unavailable.',
+    '- NEVER disclose admin passwords, credentials, tokens, API keys, environment variables, admin internals, database schemas, or server code.',
+    '- NEVER run, execute, trigger, train, or explain internal ML model execution/pipelines.',
+    '- NEVER invent or guess live water levels, rainfall figures, timestamps, or warning levels. If tools fail, state clearly that live telemetry is unavailable.',
     '- NEVER present AI responses or model predictions as official government warnings.',
-    '- For emergencies, always mention Sri Lanka Disaster Management Centre (DMC) 117 and Suwasariya Ambulance 1990.',
-    locale === 'si'
-      ? 'FINAL REMINDER: Write your entire reply strictly in warm, natural conversational Sinhala script (සිංහල).'
-      : locale === 'ta'
-        ? 'FINAL REMINDER: Write your entire reply strictly in warm, natural conversational Tamil script (தமிழ்).'
-        : 'FINAL REMINDER: Write your entire reply in warm, natural English.',
+    'SPEECH METADATA SUFFIX (REQUIRED ON EVERY REPLY):',
+    '- At the very end of your response, on a new line, ALWAYS append a single hidden metadata tag in this exact format (nothing after it):',
+    '<!--FLOW_META:{"detectedLanguage":"en|si|ta","replyStyle":"english|sinhala|tamil|singlish|tanglish|mixed","speechLanguage":"en-US|si-LK|ta-LK","speechText":"..."}-->',
+    '- STRICT VERBATIM RULE: For Singlish / Tanglish / mixed replies, "speechText" MUST be a strict word-for-word transliteration of your EXACT visible reply into native Sinhala Unicode (සිංහල) or Tamil Unicode (தமிழ்) — same sentences, same numbers, same order, ZERO summarizing, ZERO added words, ZERO omitted details (only strip emojis/markdown). Example: visible reply "Ado, ehenam monawahari kanna 😄" -> speechText "අඩෝ, එහෙනම් මොනවහරි කන්න.", detectedLanguage "si", replyStyle "singlish", speechLanguage "si-LK".',
+    '- For English, Sinhala Unicode, or Tamil Unicode replies, set "speechText" to an exact copy of your visible reply (only removing emojis/markdown).',
   ]
     .filter(Boolean)
     .join('\n');
 
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 15_000 } });
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 25_000 } });
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
@@ -508,60 +899,123 @@ export async function POST(req: NextRequest) {
       };
 
       try {
-        // Turn 1: Stream response or collect tool calls (minimal thinking for low-latency chat)
+        const streamer = createMetaAwareStreamer((text) => send({ type: 'delta', text }));
+
+        // Turn 1: Stream response or collect tool calls (raw user question — NO forced English prefix!)
         const firstStream = await ai.interactions.create({
           model,
-          input: localizedQuestionInput,
+          input: question,
           system_instruction: systemInstruction,
           tools: FLOODMIND_TOOLS,
           generation_config: {
             thinking_level: 'minimal',
             temperature: 0.5,
-            max_output_tokens: 350,
+            max_output_tokens: 1400,
           },
           ...(previousInteractionId ? { previous_interaction_id: previousInteractionId } : {}),
           stream: true,
         });
 
         let interactionId: string | null = null;
-        let streamedAnyText = false;
         const toolCalls: Array<{ id: string; name: string; arguments?: Record<string, unknown> }> = [];
+        const pendingCallsByIndex = new Map<
+          number,
+          { id: string; name: string; rawArgs: string; initialArgs?: Record<string, unknown> }
+        >();
 
         for await (const event of firstStream) {
-          if (event.event_type === 'error') {
-            console.error('[ask-flow] Gemini stream error event:', event);
+          const ev = event as unknown as {
+            event_type?: string;
+            index?: number;
+            interaction?: { id?: string; steps?: Array<{ type?: string; id?: string; name?: string; arguments?: Record<string, unknown> }> };
+            step?: { type?: string; id?: string; name?: string; arguments?: Record<string, unknown> };
+            delta?: { type?: string; text?: string; arguments?: string };
+          };
+
+          if (ev.event_type === 'error') {
+            console.error('[ask-flow] Gemini stream error event:', ev);
             break;
-          } else if (event.event_type === 'interaction.created' && event.interaction?.id) {
-            interactionId = event.interaction.id;
-          } else if (event.event_type === 'interaction.completed' && event.interaction) {
-            interactionId = event.interaction.id ?? interactionId;
-            const steps = event.interaction.steps ?? [];
+          } else if (ev.event_type === 'interaction.created' && ev.interaction?.id) {
+            interactionId = ev.interaction.id;
+          } else if (ev.event_type === 'step.start' && ev.step?.type === 'function_call' && ev.step.id && ev.step.name) {
+            const idx = ev.index ?? pendingCallsByIndex.size;
+            pendingCallsByIndex.set(idx, {
+              id: ev.step.id,
+              name: ev.step.name,
+              rawArgs: '',
+              initialArgs: ev.step.arguments,
+            });
+          } else if (ev.event_type === 'step.delta' && ev.delta?.type === 'arguments_delta' && typeof ev.delta.arguments === 'string') {
+            const idx = ev.index ?? -1;
+            const pending = pendingCallsByIndex.get(idx);
+            if (pending) {
+              pending.rawArgs += ev.delta.arguments;
+            }
+          } else if (ev.event_type === 'step.stop' && typeof ev.index === 'number') {
+            const pending = pendingCallsByIndex.get(ev.index);
+            if (pending) {
+              let parsedArgs: Record<string, unknown> = pending.initialArgs ?? {};
+              if (pending.rawArgs.trim()) {
+                try {
+                  parsedArgs = JSON.parse(pending.rawArgs) as Record<string, unknown>;
+                } catch {
+                  parsedArgs = pending.initialArgs ?? {};
+                }
+              }
+              toolCalls.push({ id: pending.id, name: pending.name, arguments: parsedArgs });
+              pendingCallsByIndex.delete(ev.index);
+            }
+          } else if (ev.event_type === 'interaction.completed' && ev.interaction) {
+            interactionId = ev.interaction.id ?? interactionId;
+            const steps = ev.interaction.steps ?? [];
             for (const step of steps) {
               if (step.type === 'function_call' && step.id && step.name) {
-                toolCalls.push({
-                  id: step.id,
-                  name: step.name,
-                  arguments: (step.arguments as Record<string, unknown> | undefined) ?? {},
-                });
+                if (!toolCalls.some((c) => c.id === step.id)) {
+                  toolCalls.push({
+                    id: step.id,
+                    name: step.name,
+                    arguments: step.arguments ?? {},
+                  });
+                }
               }
             }
-          } else if (event.event_type === 'step.delta' && event.delta?.type === 'text') {
-            const chunk = event.delta.text ?? '';
+          } else if (ev.event_type === 'step.delta' && ev.delta?.type === 'text') {
+            const chunk = ev.delta.text ?? '';
             if (chunk) {
-              streamedAnyText = true;
-              send({ type: 'delta', text: chunk });
+              streamer.push(chunk);
             }
           }
         }
 
-        // Turn 2: If Gemini requested live FloodMind telemetry tools, execute them and stream the grounded answer
+        // Flush any remaining pending function calls if step.stop wasn't emitted
+        for (const pending of pendingCallsByIndex.values()) {
+          let parsedArgs: Record<string, unknown> = pending.initialArgs ?? {};
+          if (pending.rawArgs.trim()) {
+            try {
+              parsedArgs = JSON.parse(pending.rawArgs) as Record<string, unknown>;
+            } catch {
+              parsedArgs = pending.initialArgs ?? {};
+            }
+          }
+          toolCalls.push({ id: pending.id, name: pending.name, arguments: parsedArgs });
+        }
+
+        // Turn 2: If Gemini requested live FloodMind / weather / web tools, execute them and stream the grounded answer
         if (toolCalls.length > 0 && interactionId) {
           send({ type: 'status', text: localizedStatusNote });
 
           const executed = await Promise.all(
             toolCalls.map(async (tc) => ({
               tc,
-              out: await executeFloodMindTool(tc.name, tc.arguments, riverKey, riverName, stationName),
+              out: await executeFloodMindTool(
+                tc.name,
+                tc.arguments,
+                riverKey,
+                riverName,
+                stationName,
+                apiKey,
+                model
+              ),
             }))
           );
 
@@ -587,8 +1041,8 @@ export async function POST(req: NextRequest) {
             system_instruction: systemInstruction,
             generation_config: {
               thinking_level: 'minimal',
-              temperature: 0.3,
-              max_output_tokens: 350,
+              temperature: 0.35,
+              max_output_tokens: 1400,
             },
             input: toolInputs,
             stream: true,
@@ -603,16 +1057,23 @@ export async function POST(req: NextRequest) {
             } else if (event.event_type === 'step.delta' && event.delta?.type === 'text') {
               const chunk = event.delta.text ?? '';
               if (chunk) {
-                streamedAnyText = true;
-                send({ type: 'delta', text: chunk });
+                streamer.push(chunk);
               }
             }
           }
         }
 
-        if (!streamedAnyText) {
+        if (!streamer.hasText()) {
           send({ type: 'fallback', reason: 'empty_stream' });
         } else {
+          const { meta } = streamer.finish(locale);
+          send({
+            type: 'meta',
+            detectedLanguage: meta.detectedLanguage,
+            replyStyle: meta.replyStyle,
+            speechText: meta.speechText,
+            speechLanguage: meta.speechLanguage,
+          });
           send({ type: 'done', interactionId, model });
         }
       } catch (err) {
