@@ -750,20 +750,20 @@ export default function AppHeader({
               </svg>
             )}
 
-            {/* Group 1: Brand Logo (wordmark visible on mobile, icon-only on desktop) */}
+            {/* Group 1: Brand Logo with FloodMind wordmark */}
             <div className="relative z-10 flex-none flex items-center min-w-0">
               <Link
                 href={rq ? `/?${rq}` : '/'}
                 locale={locale}
                 aria-label={t('homeLogoAria')}
                 title={t('homeLogoTooltip')}
-                className="h-10 px-1 sm:px-1.5 flex items-center justify-center shrink-0 rounded-full hover:bg-[#E6F4F7]/90 active:scale-[0.97] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#054E56]"
+                className="h-10 px-1.5 sm:px-2 flex items-center justify-center shrink-0 rounded-full hover:bg-[#E6F4F7]/90 active:scale-[0.97] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#054E56]"
               >
                 <FloodMindLogo
                   variant="light"
                   size="sm"
                   showWordmark
-                  wordmarkClassName="lg:hidden text-[15px] min-[375px]:text-[16px]"
+                  wordmarkClassName="text-[15px] min-[375px]:text-[16px] lg:text-[17px]"
                   className="shrink-0"
                 />
               </Link>
