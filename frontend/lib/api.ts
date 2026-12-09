@@ -62,8 +62,20 @@ export const api = {
     get<MatrixStation[]>(`historical-matrix?range=${range}${river ? `&river=${encodeURIComponent(river)}` : ''}`),
   predictions: (river = '') =>
     get<StationPredictionNode[]>(river ? `predictions?river=${encodeURIComponent(river)}` : 'predictions'),
-  runPredictions: (riverKey = 'all') =>
-    send<MLRunResult>('POST', 'predictions/run', { river_key: riverKey }),
+  runPredictions: (
+    riverKey = 'all',
+    opts?: {
+      send_alert_emails?: boolean;
+      alert_email_scope?: 'all' | 'selected';
+      alert_email_rivers?: string[];
+    }
+  ) =>
+    send<MLRunResult>('POST', 'predictions/run', {
+      river_key: riverKey,
+      send_alert_emails: Boolean(opts?.send_alert_emails),
+      alert_email_scope: opts?.alert_email_scope ?? 'all',
+      alert_email_rivers: opts?.alert_email_rivers ?? [],
+    }),
   predictionAccuracy: (river = '') =>
     get<PredictionAccuracyReport>(river ? `predictions/accuracy?river=${encodeURIComponent(river)}` : 'predictions/accuracy'),
   me: () => get<{ profile: Profile | null }>('auth'),
@@ -92,6 +104,9 @@ export const api = {
     interval_key: string;
     river_key: string;
     include_landslide_sync?: boolean;
+    auto_send_alert_emails?: boolean;
+    alert_email_scope?: 'all' | 'selected';
+    alert_email_rivers?: string[];
   }) =>
     send<MLSchedulerStatus>('POST', 'admin/ml-scheduler', payload),
   adminGetWeatherProvider: () => get<WeatherProviderConfig>('admin/weather-provider'),

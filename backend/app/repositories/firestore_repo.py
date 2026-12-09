@@ -362,7 +362,7 @@ class FirestoreRepository:
                 "minor_flood_m": _fmt_decimal(s.get("minor_flood_m", 0), 2) or "0.00",
                 "major_flood_m": _fmt_decimal(s.get("major_flood_m", 0), 2) or "0.00",
                 "critical_flood_m": _fmt_decimal(s.get("critical_flood_m", 0), 2) or "0.00",
-                "current_water_level": _fmt_decimal(latest.get("scaled_depth_meters", 0), 2) if latest else "0.00",
+                "current_water_level": _fmt_decimal(max(0.0, float(latest.get("scaled_depth_meters") or 0.0)), 2) if latest else "0.00",
                 "alert_status": latest.get("alert_status") if latest else None,
                 "recorded_at": latest.get("recorded_at") if latest else None,
             })
@@ -389,12 +389,12 @@ class FirestoreRepository:
             logs.reverse()
             if logs:
                 current = {
-                    "scaled_depth_meters": _fmt_decimal(logs[0].get("scaled_depth_meters", 0), 2),
+                    "scaled_depth_meters": _fmt_decimal(max(0.0, float(logs[0].get("scaled_depth_meters") or 0.0)), 2),
                     "recorded_at": logs[0].get("recorded_at"),
                 }
             if len(logs) > 1:
                 previous = {
-                    "scaled_depth_meters": _fmt_decimal(logs[1].get("scaled_depth_meters", 0), 2),
+                    "scaled_depth_meters": _fmt_decimal(max(0.0, float(logs[1].get("scaled_depth_meters") or 0.0)), 2),
                     "recorded_at": logs[1].get("recorded_at"),
                 }
 
@@ -594,7 +594,7 @@ class FirestoreRepository:
         if not station:
             raise ValueError(f"Unknown station_id: {sid}")
 
-        depth = float(payload["scaled_depth_meters"])
+        depth = max(0.0, float(payload["scaled_depth_meters"]))
         status = payload.get("alert_status")
         if not status:
             alert_lvl = station.get("alert_flood_m")
@@ -612,12 +612,12 @@ class FirestoreRepository:
         recorded_at = payload.get("recorded_at") or _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
         record = {
             "station_id": sid,
-            "raw_sensor_cm": float(payload["raw_sensor_cm"]),
+            "raw_sensor_cm": max(0.0, float(payload["raw_sensor_cm"])),
             "scaled_depth_meters": depth,
             "alert_status": status,
             "temperature": payload.get("temperature"),
             "humidity": payload.get("humidity"),
-            "rainfall": payload.get("rainfall"),
+            "rainfall": max(0.0, float(payload["rainfall"])) if payload.get("rainfall") is not None else None,
             "recorded_at": recorded_at,
         }
         doc_ref = self.db.collection("water_level_logs").document()
@@ -660,12 +660,12 @@ class FirestoreRepository:
             latest = latest_log_by_station.get(sid)
             cur_obj = (
                 {
-                    "scaled_depth_meters": float(latest.get("scaled_depth_meters") or 0.0),
-                    "raw_sensor_cm": float(latest.get("raw_sensor_cm") or 0.0),
+                    "scaled_depth_meters": max(0.0, float(latest.get("scaled_depth_meters") or 0.0)),
+                    "raw_sensor_cm": max(0.0, float(latest.get("raw_sensor_cm") or 0.0)),
                     "alert_status": str(latest.get("alert_status") or "NORMAL"),
                     "temperature": float(latest["temperature"]) if latest.get("temperature") is not None else None,
                     "humidity": int(latest["humidity"]) if latest.get("humidity") is not None else None,
-                    "rainfall": float(latest.get("rainfall") or 0.0),
+                    "rainfall": max(0.0, float(latest.get("rainfall") or 0.0)),
                     "recorded_at": str(latest.get("recorded_at") or "N/A"),
                 }
                 if latest
@@ -684,7 +684,7 @@ class FirestoreRepository:
                 {
                     "prediction_date": str(p.get("prediction_date", "")),
                     "prediction_day": int(p.get("prediction_day", 1)),
-                    "predicted_water_level": round(max(0.05, float(p.get("predicted_water_level") or 0.0)), 2),
+                    "predicted_water_level": round(max(0.0, float(p.get("predicted_water_level") or 0.0)), 2),
                     "predicted_rainfall": max(0.0, float(p.get("predicted_rainfall") or 0.0)),
                     "flood_status": str(p.get("flood_status") or "Normal"),
                     "model_name": str(p.get("model_name") or "XGBoost"),
@@ -707,8 +707,15 @@ class FirestoreRepository:
             })
         return result
 
-    def run_ml_forecast(self, river_key: Optional[str] = None, trigger: str = "manual") -> Dict[str, Any]:
-        """Run 39-feature basin-structured direct-stage 4-day XGBoost models on latest Firestore logs (Sri Lanka time)."""
+    def run_ml_forecast(
+        self,
+        river_key: Optional[str] = None,
+        trigger: str = "manual",
+        send_alert_emails: bool = False,
+        alert_email_scope: str = "all",
+        alert_email_rivers: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Run 42-feature basin-structured adaptive XGBoost models on latest Firestore logs (Sri Lanka time)."""
         import math
         import joblib
         import pandas as pd
@@ -720,20 +727,41 @@ class FirestoreRepository:
 
         feature_columns = [
             "current_level_m", "previous_level_m", "water_change", "water_acceleration",
-            "local_flood_ratio", "local_excess_normal", "level_roll_mean_3", "level_roll_std_3",
+            "local_flood_ratio", "local_excess_normal", "level_recession_expected",
+            "level_roll_mean_3", "level_roll_std_3",
             "level_ema_24h", "level_ema_72h",
             "level_lag_1", "level_lag_2", "level_lag_3", "level_lag_4",
             "rain_lag_1", "rain_lag_2", "rain_lag_3", "rain_lag_4",
             "rainfall_mm", "cum_forecast_rain_local",
-            "rain_sum_24h", "rain_sum_48h", "rain_sum_72h",
+            "rain_sum_24h", "rain_sum_48h", "rain_sum_72h", "rain_intensity_ratio",
             "primary_upstream_level", "primary_upstream_ratio",
             "upstream_level_mean", "upstream_level_max", "upstream_peak_48h",
             "upstream_level_change", "upstream_rain_sum",
             "upstream_flood_ratio", "upstream_mean_flood_ratio",
             "upstream_excess_above_normal", "upstream_near_alert_wave",
-            "basin_stage_gradient", "upstream_forecast_rain", "basin_rain_pressure",
+            "basin_stage_gradient", "upstream_surge_to_downstream",
+            "upstream_forecast_rain", "basin_rain_pressure",
             "month_sin", "month_cos",
         ]
+
+        # Read per-(station, day) target mode ('direct_level' vs 'delta_level') from model_metrics.json
+        model_modes: Dict[Tuple[str, int], str] = {}
+        metrics_file = models_dir / "model_metrics.json"
+        if metrics_file.exists():
+            try:
+                metrics_meta = json.loads(metrics_file.read_text(encoding="utf-8"))
+                for s_slug, s_info in (metrics_meta.get("stations") or {}).items():
+                    for d_key, d_info in (s_info.get("horizons") or {}).items():
+                        if d_key.startswith("day_"):
+                            try:
+                                d_num = int(d_key.split("_", 1)[1])
+                                model_modes[(str(s_slug), d_num)] = str(
+                                    d_info.get("prediction_mode") or "direct_level"
+                                )
+                            except Exception:
+                                pass
+            except Exception:
+                pass
 
         upstream_topology: Dict[str, List[str]] = {
             "norwood": [],
@@ -1005,6 +1033,8 @@ class FirestoreRepository:
                 basin_stage_gradient = 0.0
 
             up_near_alert_wave = (max(0.0, up_flood_ratio - 0.60) ** 1.5) * (1.0 + max(0.0, up_lvl_chg))
+            up_surge_to_down = max(0.0, up_excess_above_normal) * (1.0 + max(0.0, basin_stage_gradient))
+            rain_intensity_ratio = max(0.0, min(1.0, rain_24h / max(rain_72h, 1.0)))
 
             # Strictly non-negative physical floor
             min_floor = 0.0 if curr_level <= 0.05 else max(0.05, round(curr_level * 0.40, 2))
@@ -1018,6 +1048,7 @@ class FirestoreRepository:
                     else cum_loc_rain
                 )
                 basin_pressure = round(0.30 * cum_loc_rain + 0.70 * up_cum_f_rain, 2)
+                level_recession_expected = max(0.0, normal_ref + (curr_level - normal_ref) * math.exp(-day / 2.5))
 
                 # Hydrological routing physics: local momentum + baseflow recession + upstream flood-wave inflow
                 local_momentum = max(-0.22, min(0.45, w_change)) * (0.50 ** day)
@@ -1043,6 +1074,7 @@ class FirestoreRepository:
                         "water_acceleration": w_accel,
                         "local_flood_ratio": local_flood_ratio,
                         "local_excess_normal": local_excess_normal,
+                        "level_recession_expected": level_recession_expected,
                         "level_roll_mean_3": roll_mean_3,
                         "level_roll_std_3": roll_std_3,
                         "level_ema_24h": level_ema_24h,
@@ -1060,6 +1092,7 @@ class FirestoreRepository:
                         "rain_sum_24h": rain_24h,
                         "rain_sum_48h": rain_48h,
                         "rain_sum_72h": rain_72h,
+                        "rain_intensity_ratio": rain_intensity_ratio,
                         "primary_upstream_level": prim_up_level,
                         "primary_upstream_ratio": prim_up_ratio,
                         "upstream_level_mean": up_lvl_mean,
@@ -1072,6 +1105,7 @@ class FirestoreRepository:
                         "upstream_excess_above_normal": up_excess_above_normal,
                         "upstream_near_alert_wave": up_near_alert_wave,
                         "basin_stage_gradient": basin_stage_gradient,
+                        "upstream_surge_to_downstream": up_surge_to_down,
                         "upstream_forecast_rain": up_cum_f_rain,
                         "basin_rain_pressure": basin_pressure,
                         "month_sin": month_sin,
@@ -1080,18 +1114,20 @@ class FirestoreRepository:
                     expected_cols = list(getattr(model, "feature_names_in_", feature_columns))
                     x_df = pd.DataFrame([feat])[expected_cols]
                     raw_out = float(model.predict(x_df)[0])
-                    if len(expected_cols) >= 30:
-                        # Direct-stage hydrological XGBoost model
-                        raw_delta = raw_out - curr_level
+                    mode = model_modes.get(
+                        (st_clean, day),
+                        "direct_level" if len(expected_cols) >= 30 else "delta_level",
+                    )
+                    if mode == "direct_level":
+                        raw_delta = max(0.0, raw_out) - curr_level
                     else:
-                        # Backward compatibility for legacy delta models
                         raw_delta = raw_out
                     max_drop = -min(max(0.35, curr_level * 0.55), 0.60 * day)
                     max_rise = max(1.2 * day, max(0.5, critical - curr_level) * 0.75)
                     clamped_delta = max(max_drop, min(max_rise, raw_delta))
                     xgb_level = max(min_floor, curr_level + clamped_delta)
-                    # Calibrated ensemble (78% Basin-Structured Direct XGBoost + 22% Hydrological Wave Physics)
-                    pred_level = round(max(0.0, max(min_floor, 0.78 * xgb_level + 0.22 * physics_level)), 2)
+                    # Calibrated ensemble (80% Adaptive Basin-Structured XGBoost + 20% Hydrological Wave Physics)
+                    pred_level = round(max(0.0, max(min_floor, 0.80 * xgb_level + 0.20 * physics_level)), 2)
                     model_used = "XGBoost"
                 else:
                     pred_level = round(max(0.0, physics_level), 2)
@@ -1156,11 +1192,46 @@ class FirestoreRepository:
                 ] + list(new_weather_docs.values())
                 _COLLECTION_CACHE["weather_forecast_logs"] = (time.monotonic(), merged_wx)
 
+        alert_mail_summary: Dict[str, Any]
+        if send_alert_emails and written > 0:
+            try:
+                alert_mail_summary = self.dispatch_predicted_flood_alert_emails(
+                    prediction_docs=new_pred_docs,
+                    stations=stations,
+                    email_river_scope=alert_email_scope,
+                    email_rivers=alert_email_rivers,
+                )
+            except Exception as exc:
+                alert_mail_summary = {
+                    "enabled": True,
+                    "scope": (alert_email_scope or "all").strip().lower(),
+                    "rivers": [str(r).strip().lower() for r in (alert_email_rivers or []) if str(r).strip()],
+                    "risk_stations": 0,
+                    "risk_station_names": [],
+                    "matched_subscribers": 0,
+                    "sent": 0,
+                    "failed": 0,
+                    "message": f"Auto-alert mail error: {exc}",
+                }
+        else:
+            alert_mail_summary = {
+                "enabled": bool(send_alert_emails),
+                "scope": (alert_email_scope or "all").strip().lower(),
+                "rivers": [str(r).strip().lower() for r in (alert_email_rivers or []) if str(r).strip()],
+                "risk_stations": 0,
+                "risk_station_names": [],
+                "matched_subscribers": 0,
+                "sent": 0,
+                "failed": 0,
+                "message": "Auto-alert emails disabled for this ML run." if not send_alert_emails else "No predictions generated.",
+            }
+
         self._record_scheduler_run(
             river_scope=river_scope,
             trigger=trigger,
             predictions_generated=written,
             executed_at=now_str,
+            alert_mail=alert_mail_summary if send_alert_emails else None,
         )
         return {
             "success": True,
@@ -1169,6 +1240,224 @@ class FirestoreRepository:
             "predictions_generated": written,
             "generated_at": now_str,
             "timezone": "Asia/Colombo",
+            "alert_mail": alert_mail_summary,
+        }
+
+    def dispatch_predicted_flood_alert_emails(
+        self,
+        prediction_docs: Dict[str, Dict[str, Any]],
+        stations: List[Dict[str, Any]],
+        email_river_scope: str = "all",
+        email_rivers: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Automatically email registered subscribers in station areas with Alert/Minor/Major/Critical ML forecasts."""
+        from app.core.mailer import render_station_alert_email, send_smtp_messages
+
+        scope = (email_river_scope or "all").strip().lower()
+        if scope not in ("all", "selected"):
+            scope = "all"
+        selected_rivers = sorted({str(r).strip().lower() for r in (email_rivers or []) if str(r).strip()})
+        if scope == "selected" and not selected_rivers:
+            return {
+                "enabled": True,
+                "scope": "selected",
+                "rivers": [],
+                "risk_stations": 0,
+                "risk_station_names": [],
+                "matched_subscribers": 0,
+                "sent": 0,
+                "failed": 0,
+                "message": "Auto-alert mail skipped: no rivers selected.",
+            }
+
+        severity_rank = {
+            "critical flood": 4,
+            "critical": 4,
+            "major flood": 3,
+            "major": 3,
+            "minor flood": 2,
+            "minor": 2,
+            "alert": 1,
+        }
+
+        station_by_id: Dict[int, Dict[str, Any]] = {int(s["id"]): s for s in stations if s.get("id") is not None}
+        preds_by_station: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+        for doc in prediction_docs.values():
+            sid = int(doc.get("station_id", 0) or 0)
+            if sid in station_by_id:
+                preds_by_station[sid].append(doc)
+
+        risk_stations: List[Dict[str, Any]] = []
+        for sid, st in station_by_id.items():
+            rk = str(st.get("river_key") or "kelani").strip().lower()
+            if scope == "selected" and rk not in selected_rivers:
+                continue
+
+            st_preds = preds_by_station.get(sid, [])
+            best_pred: Optional[Dict[str, Any]] = None
+            best_rank = 0
+            for p in st_preds:
+                status_low = str(p.get("flood_status") or "Normal").strip().lower()
+                rank = severity_rank.get(status_low, 0)
+                if rank <= 0:
+                    continue
+                if rank > best_rank or (
+                    rank == best_rank
+                    and best_pred is not None
+                    and float(p.get("predicted_water_level") or 0.0) > float(best_pred.get("predicted_water_level") or 0.0)
+                ):
+                    best_rank = rank
+                    best_pred = p
+
+            if best_pred is None:
+                continue
+
+            status_label = str(best_pred.get("flood_status") or "Alert")
+            level_m = max(0.0, float(best_pred.get("predicted_water_level") or 0.0))
+            if best_rank == 4:
+                thr_m = float(st.get("critical_flood_m") or 0.0)
+            elif best_rank == 3:
+                thr_m = float(st.get("major_flood_m") or 0.0)
+            elif best_rank == 2:
+                thr_m = float(st.get("minor_flood_m") or 0.0)
+            else:
+                thr_m = float(st.get("alert_flood_m") or st.get("minor_flood_m") or 0.0)
+
+            risk_stations.append(
+                {
+                    "station_id": sid,
+                    "station_name": str(st.get("name") or f"Station {sid}"),
+                    "river_key": rk,
+                    "severity_rank": best_rank,
+                    "flood_status": status_label,
+                    "predicted_level_m": level_m,
+                    "threshold_m": thr_m,
+                    "prediction_day": int(best_pred.get("prediction_day") or 1),
+                    "prediction_date": str(best_pred.get("prediction_date") or ""),
+                }
+            )
+
+        risk_stations.sort(key=lambda r: (-r["severity_rank"], -r["predicted_level_m"]))
+        risk_station_names = [
+            f"{r['station_name']} ({r['flood_status']} · {r['predicted_level_m']:.2f}m Day {r['prediction_day']})"
+            for r in risk_stations
+        ]
+
+        if not risk_stations:
+            return {
+                "enabled": True,
+                "scope": scope,
+                "rivers": selected_rivers if scope == "selected" else sorted({str(s.get("river_key") or "kelani").lower() for s in stations}),
+                "risk_stations": 0,
+                "risk_station_names": [],
+                "matched_subscribers": 0,
+                "sent": 0,
+                "failed": 0,
+                "message": "No stations in the selected scope reached Alert, Minor, Major, or Critical flood risk.",
+            }
+
+        # Map each gauging station to its administrative GN zones / local authorities / districts
+        locations = self._get_collection("administrative_zones")
+        station_zones: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+        for loc in locations:
+            z_sid = loc.get("station_id")
+            if z_sid is not None:
+                station_zones[int(z_sid)].append(loc)
+
+        subscribers = self.list_subscribers()
+        targets: List[Dict[str, Any]] = []
+        seen_emails: set[str] = set()
+
+        for r_st in risk_stations:
+            sid = r_st["station_id"]
+            rk = r_st["river_key"]
+            zones = station_zones.get(sid, [])
+            gn_set = {str(z.get("gn_zone") or "").strip().lower() for z in zones if z.get("gn_zone")}
+            la_set = {str(z.get("local_authority") or "").strip().lower() for z in zones if z.get("local_authority")}
+            dist_set = {str(z.get("district") or "").strip().lower() for z in zones if z.get("district")}
+
+            for sub in subscribers:
+                email_addr = str(sub.get("email") or "").strip()
+                if not email_addr or "@" not in email_addr or email_addr.lower() in seen_emails:
+                    continue
+                sub_gn = str(sub.get("gn_zone") or "").strip().lower()
+                sub_la = str(sub.get("local_authority") or "").strip().lower()
+                sub_dist = str(sub.get("district") or "").strip().lower()
+                sub_river = str(sub.get("river_key") or "").strip().lower()
+
+                zone_matched = (
+                    (sub_gn and sub_gn in gn_set)
+                    or (sub_la and sub_la in la_set)
+                    or (sub_dist and sub_dist in dist_set)
+                )
+                river_only_matched = (not sub_gn and not sub_la and not sub_dist and sub_river == rk)
+
+                if zone_matched or river_only_matched:
+                    seen_emails.add(email_addr.lower())
+                    targets.append(
+                        {
+                            "email": email_addr,
+                            "name": str(sub.get("full_name") or "Subscriber"),
+                            "language": str(sub.get("language") or "en"),
+                            "station_name": r_st["station_name"],
+                            "flood_status": r_st["flood_status"],
+                            "predicted_level_m": r_st["predicted_level_m"],
+                            "threshold_m": r_st["threshold_m"],
+                            "prediction_day": r_st["prediction_day"],
+                            "prediction_date": r_st["prediction_date"],
+                        }
+                    )
+
+        if not targets:
+            return {
+                "enabled": True,
+                "scope": scope,
+                "rivers": selected_rivers if scope == "selected" else sorted({r["river_key"] for r in risk_stations}),
+                "risk_stations": len(risk_stations),
+                "risk_station_names": risk_station_names,
+                "matched_subscribers": 0,
+                "sent": 0,
+                "failed": 0,
+                "message": f"{len(risk_stations)} risk station(s) detected, but no registered users matched those station areas.",
+            }
+
+        def build_forecast_alert(rec: Dict[str, Any], lang_code: str) -> Tuple[str, str]:
+            subj, body = render_station_alert_email(
+                lang_code,
+                str(rec.get("flood_status") or "Alert"),
+                str(rec.get("station_name") or ""),
+                float(rec.get("predicted_level_m") or 0.0),
+                float(rec.get("threshold_m") or 0.0),
+            )
+            p_day = int(rec.get("prediction_day") or 1)
+            p_date = str(rec.get("prediction_date") or "")
+            forecast_note = (
+                f"\n\n4-Day ML Forecast Detail: Day {p_day} ({p_date}) — "
+                f"Predicted peak water level {float(rec.get('predicted_level_m') or 0.0):.2f} m "
+                f"({rec.get('flood_status')}). Please monitor official DMC advisories and prepare early."
+            )
+            return f"[ML Forecast Alert] {subj}", f"{body}{forecast_note}"
+
+        mail_res = send_smtp_messages(
+            targets,
+            build_forecast_alert,
+            header_title="Automated ML Flood Risk Early Warning",
+        )
+        sent_cnt = int(mail_res.get("sent") or 0)
+        failed_cnt = int(mail_res.get("failed") or 0)
+        return {
+            "enabled": True,
+            "scope": scope,
+            "rivers": selected_rivers if scope == "selected" else sorted({r["river_key"] for r in risk_stations}),
+            "risk_stations": len(risk_stations),
+            "risk_station_names": risk_station_names,
+            "matched_subscribers": len(targets),
+            "sent": sent_cnt,
+            "failed": failed_cnt,
+            "message": str(
+                mail_res.get("message")
+                or f"Dispatched {sent_cnt} alert email(s) for {len(risk_stations)} risk station(s)."
+            ),
         }
 
     # ------------------------------------------------------------------
@@ -1503,6 +1792,7 @@ class FirestoreRepository:
         trigger: str,
         predictions_generated: int,
         executed_at: str,
+        alert_mail: Optional[Dict[str, Any]] = None,
     ) -> None:
         state = self._load_scheduler_state()
         interval_key = str(state.get("interval_key") or "6h")
@@ -1513,6 +1803,8 @@ class FirestoreRepository:
         state["last_run_at"] = executed_at
         state["last_run_status"] = "success" if predictions_generated > 0 else "no_data"
         state["last_predictions_generated"] = int(predictions_generated)
+        if alert_mail is not None:
+            state["last_alert_mail"] = alert_mail
         if state.get("enabled"):
             exec_dt = _parse_dt(executed_at) or _now_colombo()
             state["next_run_at"] = (exec_dt + timedelta(minutes=mins)).strftime("%Y-%m-%d %H:%M:%S")
@@ -1686,6 +1978,10 @@ class FirestoreRepository:
             "interval_minutes": mins,
             "river_key": str(state.get("river_key") or "all").lower(),
             "include_landslide_sync": bool(state.get("include_landslide_sync", True)),
+            "auto_send_alert_emails": bool(state.get("auto_send_alert_emails", False)),
+            "alert_email_scope": str(state.get("alert_email_scope") or "all").lower(),
+            "alert_email_rivers": list(state.get("alert_email_rivers") or []),
+            "last_alert_mail": state.get("last_alert_mail"),
             "timezone": "Asia/Colombo",
             "current_sl_time": now_sl,
             "last_run_at": state.get("last_run_at"),
@@ -1701,6 +1997,9 @@ class FirestoreRepository:
         interval_key: str,
         river_key: str,
         include_landslide_sync: bool = True,
+        auto_send_alert_emails: bool = False,
+        alert_email_scope: str = "all",
+        alert_email_rivers: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         ikey = interval_key.strip().lower()
         if ikey not in SCHEDULER_INTERVALS:
@@ -1708,6 +2007,16 @@ class FirestoreRepository:
         rkey = (river_key or "all").strip().lower()
         if rkey not in ("all", "kelani", "kalu", "nilwala", "mahaweli"):
             rkey = "all"
+        email_scope = (alert_email_scope or "all").strip().lower()
+        if email_scope not in ("all", "selected"):
+            email_scope = "all"
+        clean_rivers = sorted(
+            {
+                str(r).strip().lower()
+                for r in (alert_email_rivers or [])
+                if str(r).strip().lower() in ("kelani", "kalu", "nilwala", "mahaweli")
+            }
+        )
 
         state = self._load_scheduler_state()
         _, mins = SCHEDULER_INTERVALS[ikey]
@@ -1716,6 +2025,9 @@ class FirestoreRepository:
         state["interval_key"] = ikey
         state["river_key"] = rkey
         state["include_landslide_sync"] = bool(include_landslide_sync)
+        state["auto_send_alert_emails"] = bool(auto_send_alert_emails)
+        state["alert_email_scope"] = email_scope
+        state["alert_email_rivers"] = clean_rivers
         state["next_run_at"] = (now + timedelta(minutes=mins)).strftime("%Y-%m-%d %H:%M:%S") if enabled else None
         self._save_scheduler_state(state)
         return self.get_ml_scheduler_status()
@@ -1728,7 +2040,13 @@ class FirestoreRepository:
         next_dt = _parse_dt(state.get("next_run_at"))
         now = _now_colombo()
         if next_dt is None or now >= next_dt:
-            res = self.run_ml_forecast(river_key=str(state.get("river_key") or "all"), trigger="auto_scheduler")
+            res = self.run_ml_forecast(
+                river_key=str(state.get("river_key") or "all"),
+                trigger="auto_scheduler",
+                send_alert_emails=bool(state.get("auto_send_alert_emails", False)),
+                alert_email_scope=str(state.get("alert_email_scope") or "all"),
+                alert_email_rivers=list(state.get("alert_email_rivers") or []),
+            )
             if state.get("include_landslide_sync", True):
                 try:
                     res["landslide_sync"] = self.sync_landslide_reports(limit=3, only_new=True)

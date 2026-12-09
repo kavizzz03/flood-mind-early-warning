@@ -77,9 +77,23 @@ def test_model_metrics_json_has_all_rivers_and_colombo_tz() -> None:
     assert data["summary"]["kalu"]["stations"] == 5
     assert data["summary"]["nilwala"]["stations"] == 4
     assert data["summary"]["mahaweli"]["stations"] == 5
-    assert data["feature_count"] == 39
-    assert data["prediction_mode"] == "direct_level"
-    assert data["summary"]["overall"]["accuracy_pct"] >= 94.0
+    assert data["feature_count"] == 42
+    assert data["prediction_mode"] == "adaptive_dual_stage"
+    assert data["episode_clean_lags"] is True
+    assert data["non_negative_enforced"] is True
+    assert data["summary"]["overall"]["accuracy_pct"] >= 94.5
+    for rk in ("kelani", "kalu", "nilwala", "mahaweli"):
+        assert data["summary"][rk]["avg_r2"] > 0.0, f"Expected positive avg_r2 for {rk}"
+
+
+def test_all_river_datasets_have_zero_negative_water_levels() -> None:
+    pd = pytest.importorskip("pandas")
+    for fname in ("river_data.csv", "kalu_river_data.csv", "nilwala_river_data.csv", "mahaweli_river_data.csv"):
+        df = pd.read_csv(DATASETS_DIR / fname)
+        df.columns = df.columns.str.strip()
+        for col in ("current_level_m", "previous_level_m", "rainfall_mm"):
+            vals = pd.to_numeric(df[col], errors="coerce").dropna()
+            assert (vals >= 0.0).all(), f"Negative values found in {fname}:{col}"
 
 
 @pytest.mark.parametrize(
@@ -109,6 +123,7 @@ def test_xgboost_model_inference_produces_valid_prediction(model_file: str) -> N
         "water_acceleration": 2.32,
         "local_flood_ratio": 0.63,
         "local_excess_normal": 0.93,
+        "level_recession_expected": 2.65,
         "level_roll_mean_3": 1.87,
         "level_roll_std_3": 1.10,
         "level_ema_24h": 2.10,
@@ -126,6 +141,7 @@ def test_xgboost_model_inference_produces_valid_prediction(model_file: str) -> N
         "rain_sum_24h": 10.2,
         "rain_sum_48h": 25.4,
         "rain_sum_72h": 27.8,
+        "rain_intensity_ratio": 0.37,
         "primary_upstream_level": 3.80,
         "primary_upstream_ratio": 0.82,
         "upstream_level_mean": 3.50,
@@ -138,6 +154,7 @@ def test_xgboost_model_inference_produces_valid_prediction(model_file: str) -> N
         "upstream_excess_above_normal": 0.72,
         "upstream_near_alert_wave": 0.18,
         "basin_stage_gradient": 0.22,
+        "upstream_surge_to_downstream": 0.88,
         "upstream_forecast_rain": 52.0,
         "basin_rain_pressure": 43.0,
         "month_sin": -0.5,
@@ -258,3 +275,74 @@ def test_upstream_rain_and_rise_drives_downstream_prediction_higher(monkeypatch)
     storm_pred = run_scenario(upstream_storm=True)
     assert dry_pred >= 0.0
     assert storm_pred > dry_pred, f"Expected upstream storm to raise Manampitiya forecast ({storm_pred} vs {dry_pred})"
+
+
+def test_ml_prediction_auto_alert_emails_respect_toggle_and_river_scope(monkeypatch) -> None:
+    """Verify auto-alert emails trigger after ML predictions for Alert/Minor/Major risk and obey All vs Selected river scope."""
+    from unittest.mock import MagicMock
+    from app.repositories.firestore_repo import FirestoreRepository
+
+    stations = [
+        {"id": 2, "name": "Hanwella", "river_key": "kelani", "alert_flood_m": 6.5, "minor_flood_m": 7.5, "major_flood_m": 9.5, "critical_flood_m": 11.0},
+        {"id": 21, "name": "Manampitiya", "river_key": "mahaweli", "alert_flood_m": 3.0, "minor_flood_m": 4.3, "major_flood_m": 6.0, "critical_flood_m": 7.0},
+        {"id": 12, "name": "Putupaula", "river_key": "kalu", "alert_flood_m": 3.0, "minor_flood_m": 4.0, "major_flood_m": 5.0, "critical_flood_m": 6.0},
+    ]
+    zones = [
+        {"station_id": 2, "river_key": "kelani", "district": "Colombo", "local_authority": "Seethawaka", "gn_zone": "Hanwella"},
+        {"station_id": 21, "river_key": "mahaweli", "district": "Polonnaruwa", "local_authority": "Dimbulagala", "gn_zone": "Manampitiya"},
+        {"station_id": 12, "river_key": "kalu", "district": "Kalutara", "local_authority": "Kalutara PS", "gn_zone": "Putupaula"},
+    ]
+    subscribers = [
+        {"full_name": "Kelani User", "email": "kelani@example.com", "district": "Colombo", "local_authority": "Seethawaka", "gn_zone": "Hanwella", "language": "si"},
+        {"full_name": "Mahaweli User", "email": "mahaweli@example.com", "district": "Polonnaruwa", "local_authority": "Dimbulagala", "gn_zone": "Manampitiya", "language": "ta"},
+        {"full_name": "Kalu Safe User", "email": "kalu@example.com", "district": "Kalutara", "local_authority": "Kalutara PS", "gn_zone": "Putupaula", "language": "en"},
+    ]
+    prediction_docs = {
+        "live_2_day1": {"station_id": 2, "prediction_day": 1, "prediction_date": "2026-12-11", "predicted_water_level": 8.10, "flood_status": "Minor Flood"},
+        "live_21_day2": {"station_id": 21, "prediction_day": 2, "prediction_date": "2026-12-12", "predicted_water_level": 6.40, "flood_status": "Major Flood"},
+        "live_12_day1": {"station_id": 12, "prediction_day": 1, "prediction_date": "2026-12-11", "predicted_water_level": 1.10, "flood_status": "Normal"},
+    }
+
+    mock_db = MagicMock()
+    repo = FirestoreRepository(mock_db)
+    monkeypatch.setattr(repo, "_get_collection", lambda name: zones if name == "administrative_zones" else [])
+    monkeypatch.setattr(repo, "list_subscribers", lambda: subscribers)
+
+    captured_batches: list[list[dict]] = []
+
+    def fake_send_smtp(recipients, build_fn, header_title=""):
+        captured_batches.append(list(recipients))
+        for r in recipients:
+            subj, body = build_fn(r, r.get("language", "en"))
+            assert "[ML Forecast Alert]" in subj and "4-Day ML Forecast Detail" in body
+        return {"success": True, "sent": len(recipients), "failed": 0, "message": f"Sent {len(recipients)}"}
+
+    monkeypatch.setattr("app.core.mailer.send_smtp_messages", fake_send_smtp)
+
+    # 1. All Rivers -> notifies Kelani (Minor) + Mahaweli (Major), skips Kalu (Normal)
+    res_all = repo.dispatch_predicted_flood_alert_emails(prediction_docs, stations, email_river_scope="all")
+    assert res_all["risk_stations"] == 2
+    assert res_all["sent"] == 2
+    assert {r["email"] for r in captured_batches[-1]} == {"kelani@example.com", "mahaweli@example.com"}
+
+    # 2. Selected Rivers Only (Mahaweli) -> notifies ONLY Mahaweli user
+    res_sel = repo.dispatch_predicted_flood_alert_emails(
+        prediction_docs, stations, email_river_scope="selected", email_rivers=["mahaweli"]
+    )
+    assert res_sel["risk_stations"] == 1
+    assert res_sel["sent"] == 1
+    assert [r["email"] for r in captured_batches[-1]] == ["mahaweli@example.com"]
+
+    # 3. Scheduler config persists auto_send_alert_emails + scope + selected rivers
+    updated = repo.update_ml_scheduler(
+        enabled=True,
+        interval_key="6h",
+        river_key="all",
+        include_landslide_sync=True,
+        auto_send_alert_emails=True,
+        alert_email_scope="selected",
+        alert_email_rivers=["kelani", "mahaweli"],
+    )
+    assert updated["auto_send_alert_emails"] is True
+    assert updated["alert_email_scope"] == "selected"
+    assert updated["alert_email_rivers"] == ["kelani", "mahaweli"]

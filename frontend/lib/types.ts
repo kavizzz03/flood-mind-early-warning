@@ -149,6 +149,18 @@ export interface AdminStats {
   total_logs: number;
 }
 
+export interface MLAlertMailSummary {
+  enabled: boolean;
+  scope: 'all' | 'selected' | string;
+  rivers: string[];
+  risk_stations: number;
+  risk_station_names: string[];
+  matched_subscribers: number;
+  sent: number;
+  failed: number;
+  message: string;
+}
+
 export interface MLRunResult {
   success: boolean;
   river_key: string;
@@ -156,6 +168,7 @@ export interface MLRunResult {
   predictions_generated: number;
   generated_at: string;
   timezone: string;
+  alert_mail?: MLAlertMailSummary | null;
 }
 
 export interface MLSchedulerLogItem {
@@ -173,6 +186,10 @@ export interface MLSchedulerStatus {
   interval_minutes: number;
   river_key: string;
   include_landslide_sync?: boolean;
+  auto_send_alert_emails?: boolean;
+  alert_email_scope?: 'all' | 'selected' | string;
+  alert_email_rivers?: string[];
+  last_alert_mail?: MLAlertMailSummary | null;
   timezone: string;
   current_sl_time: string;
   last_run_at: string | null;

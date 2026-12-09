@@ -258,11 +258,17 @@ export default function AdminPortalPage() {
   // ML Runner & Scheduler form state
   const [mlRunRiver, setMlRunRiver] = useState('all');
   const [mlRunLandslide, setMlRunLandslide] = useState(true);
+  const [mlSendAlertEmails, setMlSendAlertEmails] = useState(false);
+  const [mlAlertEmailScope, setMlAlertEmailScope] = useState<'all' | 'selected'>('all');
+  const [mlAlertEmailRivers, setMlAlertEmailRivers] = useState<string[]>(['kelani', 'kalu', 'nilwala', 'mahaweli']);
   const [mlRunning, setMlRunning] = useState(false);
   const [schedEnabled, setSchedEnabled] = useState(false);
   const [schedInterval, setSchedInterval] = useState('6h');
   const [schedRiver, setSchedRiver] = useState('all');
   const [schedLandslide, setSchedLandslide] = useState(true);
+  const [schedSendAlertEmails, setSchedSendAlertEmails] = useState(false);
+  const [schedAlertEmailScope, setSchedAlertEmailScope] = useState<'all' | 'selected'>('all');
+  const [schedAlertEmailRivers, setSchedAlertEmailRivers] = useState<string[]>(['kelani', 'kalu', 'nilwala', 'mahaweli']);
   const [schedSaving, setSchedSaving] = useState(false);
   const [accRiverFilter, setAccRiverFilter] = useState('all');
   const [chartRiverFilter, setChartRiverFilter] = useState('kelani');
@@ -428,6 +434,11 @@ export default function AdminPortalPage() {
         setSchedInterval(sched.interval_key);
         setSchedRiver(sched.river_key || 'all');
         setSchedLandslide(sched.include_landslide_sync ?? true);
+        setSchedSendAlertEmails(Boolean(sched.auto_send_alert_emails));
+        setSchedAlertEmailScope(sched.alert_email_scope === 'selected' ? 'selected' : 'all');
+        if (Array.isArray(sched.alert_email_rivers) && sched.alert_email_rivers.length > 0) {
+          setSchedAlertEmailRivers(sched.alert_email_rivers);
+        }
         setAccuracyReport(acc);
         setMailStatus(mStatus);
         setMailRecipients(mRecs);
@@ -2616,6 +2627,13 @@ export default function AdminPortalPage() {
             };
 
             const saveSchedulerState = async (enabledVal: boolean) => {
+              if (schedSendAlertEmails && schedAlertEmailScope === 'selected' && schedAlertEmailRivers.length === 0) {
+                setNotice({
+                  text: 'Please select at least one river for scheduled Auto-Alert Emails, or switch to All Rivers.',
+                  ok: false,
+                });
+                return;
+              }
               setSchedSaving(true);
               setNotice(null);
               try {
@@ -2624,17 +2642,37 @@ export default function AdminPortalPage() {
                   interval_key: schedInterval,
                   river_key: schedRiver,
                   include_landslide_sync: schedLandslide,
+                  auto_send_alert_emails: schedSendAlertEmails,
+                  alert_email_scope: schedAlertEmailScope,
+                  alert_email_rivers: schedAlertEmailRivers,
                 });
                 setScheduler(updated);
                 setSchedEnabled(updated.enabled);
+                const mailBadge = updated.auto_send_alert_emails
+                  ? updated.alert_email_scope === 'selected'
+                    ? ` + Auto-Alert Mail (${(updated.alert_email_rivers || []).map((r) => r.toUpperCase()).join(', ')})`
+                    : ' + Auto-Alert Mail (ALL RIVERS)'
+                  : '';
                 setNotice({
-                  text: `Scheduler saved: ${updated.enabled ? 'ENABLED' : 'PAUSED'} (${updated.interval_label}, ${updated.river_key.toUpperCase()}${updated.include_landslide_sync ? ' + DMC Landslide Auto-Sync' : ''}) in ${updated.timezone}.`,
+                  text: `Scheduler saved: ${updated.enabled ? 'ENABLED' : 'PAUSED'} (${updated.interval_label}, ${updated.river_key.toUpperCase()}${updated.include_landslide_sync ? ' + DMC Landslide Auto-Sync' : ''}${mailBadge}) in ${updated.timezone}.`,
                   ok: true,
                 });
               } catch {
                 setNotice({ text: 'Failed to update ML scheduler.', ok: false });
               } finally {
                 setSchedSaving(false);
+              }
+            };
+
+            const toggleRiverSelection = (
+              riverKey: string,
+              current: string[],
+              setter: (next: string[]) => void,
+            ) => {
+              if (current.includes(riverKey)) {
+                setter(current.filter((r) => r !== riverKey));
+              } else {
+                setter([...current, riverKey]);
               }
             };
 
@@ -2918,10 +2956,93 @@ export default function AdminPortalPage() {
                         </label>
                       )}
 
+                      {mlRunRiver !== 'landslide_only' && (
+                        <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2.5">
+                          <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={mlSendAlertEmails}
+                              onChange={(e) => setMlSendAlertEmails(e.target.checked)}
+                              className="w-4 h-4 mt-0.5 accent-rose-600 cursor-pointer shrink-0"
+                            />
+                            <span>
+                              <strong>Auto-Send Flood Risk Alert Emails</strong> after storing predictions — automatically notifies registered users in station areas reaching{' '}
+                              <span className="font-semibold text-rose-700">Alert, Minor, Major, or Critical</span> risk.
+                            </span>
+                          </label>
+
+                          {mlSendAlertEmails && (
+                            <div className="pl-6 space-y-2 pt-1 border-t border-rose-200/70">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setMlAlertEmailScope('all')}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                                    mlAlertEmailScope === 'all'
+                                      ? 'bg-rose-600 border-rose-600 text-white'
+                                      : 'bg-white border-rose-200 text-slate-700 hover:bg-rose-50'
+                                  }`}
+                                >
+                                  All Rivers
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setMlAlertEmailScope('selected')}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                                    mlAlertEmailScope === 'selected'
+                                      ? 'bg-rose-600 border-rose-600 text-white'
+                                      : 'bg-white border-rose-200 text-slate-700 hover:bg-rose-50'
+                                  }`}
+                                >
+                                  Selected Rivers Only
+                                </button>
+                              </div>
+
+                              {mlAlertEmailScope === 'selected' && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {CORE_RIVERS.map((rv) => {
+                                    const active = mlAlertEmailRivers.includes(rv.key);
+                                    return (
+                                      <button
+                                        key={rv.key}
+                                        type="button"
+                                        onClick={() =>
+                                          toggleRiverSelection(rv.key, mlAlertEmailRivers, setMlAlertEmailRivers)
+                                        }
+                                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer inline-flex items-center gap-1.5 transition ${
+                                          active
+                                            ? 'bg-[#0F294A] border-[#0F294A] text-white'
+                                            : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                                        }`}
+                                      >
+                                        <i className={`fas ${active ? 'fa-check' : 'fa-plus'} text-[9px]`} />
+                                        <span>{rv.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       <button
                         type="button"
                         disabled={mlRunning}
                         onClick={async () => {
+                          if (
+                            mlRunRiver !== 'landslide_only' &&
+                            mlSendAlertEmails &&
+                            mlAlertEmailScope === 'selected' &&
+                            mlAlertEmailRivers.length === 0
+                          ) {
+                            setNotice({
+                              text: 'Please select at least one river for Auto-Alert Emails, or switch to All Rivers.',
+                              ok: false,
+                            });
+                            return;
+                          }
                           setMlRunning(true);
                           setNotice(null);
                           try {
@@ -2933,13 +3054,24 @@ export default function AdminPortalPage() {
                               mlRunRiver === 'all_with_landslide' ? 'all' : mlRunRiver;
 
                             let mlMsg = '';
+                            let mailMsg = '';
                             let lsMsg = '';
                             let ok = true;
 
                             if (mlRunRiver !== 'landslide_only') {
-                              const res = await api.runPredictions(riverTarget);
+                              const res = await api.runPredictions(riverTarget, {
+                                send_alert_emails: mlSendAlertEmails,
+                                alert_email_scope: mlAlertEmailScope,
+                                alert_email_rivers: mlAlertEmailRivers,
+                              });
                               if (res.success) {
                                 mlMsg = `ML Forecast (${res.river_key.toUpperCase()}): ${res.predictions_generated} predictions (${res.stations_processed} stations)`;
+                                if (res.alert_mail?.enabled) {
+                                  mailMsg =
+                                    res.alert_mail.risk_stations > 0
+                                      ? `Auto-Alert Mail: ${res.alert_mail.sent} sent / ${res.alert_mail.failed} failed (${res.alert_mail.risk_stations} risk station${res.alert_mail.risk_stations === 1 ? '' : 's'})`
+                                      : `Auto-Alert Mail: 0 risk stations detected`;
+                                }
                               } else {
                                 ok = false;
                                 mlMsg = 'ML forecast failed';
@@ -2953,7 +3085,7 @@ export default function AdminPortalPage() {
                             }
 
                             setNotice({
-                              text: [mlMsg, lsMsg].filter(Boolean).join(' • '),
+                              text: [mlMsg, mailMsg, lsMsg].filter(Boolean).join(' • '),
                               ok,
                             });
                             await refreshAdminData();
@@ -3077,6 +3209,88 @@ export default function AdminPortalPage() {
                         Also run <strong>DMC Landslide Auto-Script</strong> on every scheduled run (fetches new reports only, no duplicates, auto-deletes PDFs)
                       </span>
                     </label>
+
+                    {/* Scheduled Auto-Alert Email Controls */}
+                    <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 space-y-2.5">
+                      <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={schedSendAlertEmails}
+                          onChange={(e) => setSchedSendAlertEmails(e.target.checked)}
+                          className="w-4 h-4 mt-0.5 accent-rose-600 cursor-pointer shrink-0"
+                        />
+                        <span>
+                          <strong>Auto-Send Flood Risk Alert Emails</strong> on every scheduled run (and DMC ingest) when stations reach{' '}
+                          <span className="font-semibold text-rose-700">Alert, Minor, Major, or Critical</span> risk.
+                        </span>
+                      </label>
+
+                      {schedSendAlertEmails && (
+                        <div className="pl-6 space-y-2 pt-1 border-t border-rose-200/70">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSchedAlertEmailScope('all')}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                                schedAlertEmailScope === 'all'
+                                  ? 'bg-rose-600 border-rose-600 text-white'
+                                  : 'bg-white border-rose-200 text-slate-700 hover:bg-rose-50'
+                              }`}
+                            >
+                              All Rivers
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSchedAlertEmailScope('selected')}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                                schedAlertEmailScope === 'selected'
+                                  ? 'bg-rose-600 border-rose-600 text-white'
+                                  : 'bg-white border-rose-200 text-slate-700 hover:bg-rose-50'
+                              }`}
+                            >
+                              Selected Rivers Only
+                            </button>
+                          </div>
+
+                          {schedAlertEmailScope === 'selected' && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {CORE_RIVERS.map((rv) => {
+                                const active = schedAlertEmailRivers.includes(rv.key);
+                                return (
+                                  <button
+                                    key={rv.key}
+                                    type="button"
+                                    onClick={() =>
+                                      toggleRiverSelection(rv.key, schedAlertEmailRivers, setSchedAlertEmailRivers)
+                                    }
+                                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer inline-flex items-center gap-1.5 transition ${
+                                      active
+                                        ? 'bg-[#0F294A] border-[#0F294A] text-white'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                                    }`}
+                                  >
+                                    <i className={`fas ${active ? 'fa-check' : 'fa-plus'} text-[9px]`} />
+                                    <span>{rv.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {scheduler?.last_alert_mail && (
+                        <div className="text-[11px] text-slate-600 bg-white/80 border border-rose-200/70 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                          <span className="truncate">
+                            <i className="fas fa-envelope-open-text text-rose-600 mr-1.5" />
+                            Last Auto-Mail: <strong>{scheduler.last_alert_mail.sent} sent</strong> ({scheduler.last_alert_mail.risk_stations} risk station{scheduler.last_alert_mail.risk_stations === 1 ? '' : 's'})
+                          </span>
+                          <span className="font-mono text-[10px] uppercase text-slate-500 shrink-0">
+                            {scheduler.last_alert_mail.scope}
+                          </span>
+                        </div>
+                      )}
+                    </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 p-3 rounded-xl">
                       <div className="flex items-center gap-2.5">
