@@ -8,6 +8,7 @@ import AppHeader from '@/components/AppHeader';
 import ZoneContextBar from '@/components/ZoneContextBar';
 import BasinAlertBanner from '@/components/BasinAlertBanner';
 import SafetyThresholdsCard from '@/components/SafetyThresholdsCard';
+import TelemetryCardBackdrop from '@/components/TelemetryCardBackdrop';
 import Footer from '@/components/Footer';
 import LazySection, { LazyCardSkeleton, PageShellSkeleton } from '@/components/LazySection';
 import { RiverProvider, useRiver } from '@/components/RiverContext';
@@ -706,9 +707,10 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => openMetricHistory('water')}
-              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+              className="group relative overflow-hidden fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
             >
-              <div className="flex items-start justify-between gap-2 w-full">
+              <TelemetryCardBackdrop kind="water" status={statusMeta.text} trend={waterTrend?.direction ?? null} />
+              <div className="relative z-10 flex items-start justify-between gap-2 w-full">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
                   <span>{tRead('waterLevel')}</span>
                   <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
@@ -718,8 +720,8 @@ function DashboardContent() {
                 </span>
               </div>
 
-              <div className="flex items-end justify-between gap-2 w-full">
-                <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
+              <div className="relative z-10 flex items-end justify-between gap-2 w-full">
+                <div className="relative z-10 text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
                   {riverLoading ? (
                     <span className="inline-block h-7 w-24 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
                   ) : waterLevel !== null ? (
@@ -745,7 +747,7 @@ function DashboardContent() {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[#64748B] w-full">
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[#64748B] w-full">
                 {waterTrend ? (
                   <span
                     className={`inline-flex items-center gap-1 font-semibold ${
@@ -789,9 +791,10 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => openMetricHistory('rainfall')}
-              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+              className="group relative overflow-hidden fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
             >
-              <div className="flex items-start justify-between gap-2 w-full">
+              <TelemetryCardBackdrop kind="rainfall" value={rainfallVal} />
+              <div className="relative z-10 flex items-start justify-between gap-2 w-full">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
                   <span>{tRead('stationRainfall')}</span>
                   <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
@@ -801,7 +804,7 @@ function DashboardContent() {
                 </div>
               </div>
 
-              <div className="text-2xl sm:text-3xl font-extrabold text-[#087985] leading-tight tabular-nums">
+              <div className="relative z-10 text-2xl sm:text-3xl font-extrabold text-[#087985] leading-tight tabular-nums">
                 {riverLoading ? (
                   <span className="inline-block h-7 w-24 rounded-lg bg-[#E6F4F7] animate-pulse align-middle" aria-hidden="true" />
                 ) : rainfallVal !== null ? (
@@ -814,7 +817,7 @@ function DashboardContent() {
                 )}
               </div>
 
-              <div className="w-full border-b border-[#E2E8F0] flex items-end gap-1 h-5 px-0.5" aria-hidden="true">
+              <div className="relative z-10 w-full border-b border-[#E2E8F0] flex items-end gap-1 h-5 px-0.5" aria-hidden="true">
                 {rainfallSparkBars.map((h, i) => (
                   <div
                     key={i}
@@ -831,9 +834,10 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => openMetricHistory('temperature')}
-              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+              className="group relative overflow-hidden fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
             >
-              <div className="flex items-start justify-between gap-2 w-full">
+              <TelemetryCardBackdrop kind="temperature" value={tempVal} />
+              <div className="relative z-10 flex items-start justify-between gap-2 w-full">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
                   <span>{tRead('temperature')}</span>
                   <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
@@ -843,7 +847,7 @@ function DashboardContent() {
                 </div>
               </div>
 
-              <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
+              <div className="relative z-10 text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
                 {riverLoading ? (
                   <span className="inline-block h-7 w-20 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
                 ) : tempVal !== null ? (
@@ -856,7 +860,7 @@ function DashboardContent() {
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 w-full text-[11px] text-[#64748B]">
+              <div className="relative z-10 flex items-center justify-between gap-2 w-full text-[11px] text-[#64748B]">
                 <span className="truncate">{tRead('surfaceWeather')}</span>
                 {recordedTimeLabel && (
                   <span className="text-[10px] text-[#94A3B8] whitespace-nowrap">{recordedTimeLabel}</span>
@@ -868,9 +872,10 @@ function DashboardContent() {
             <button
               type="button"
               onClick={() => openMetricHistory('humidity')}
-              className="group fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+              className="group relative overflow-hidden fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
             >
-              <div className="flex items-start justify-between gap-2 w-full">
+              <TelemetryCardBackdrop kind="humidity" value={humidityVal} />
+              <div className="relative z-10 flex items-start justify-between gap-2 w-full">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
                   <span>{tRead('relativeHumidity')}</span>
                   <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
@@ -880,7 +885,7 @@ function DashboardContent() {
                 </div>
               </div>
 
-              <div className="text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
+              <div className="relative z-10 text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
                 {riverLoading ? (
                   <span className="inline-block h-7 w-16 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
                 ) : humidityVal !== null ? (
@@ -893,7 +898,7 @@ function DashboardContent() {
                 )}
               </div>
 
-              <div className="w-full space-y-1">
+              <div className="relative z-10 w-full space-y-1">
                 <div className="h-1.5 w-full rounded-full bg-[#EDF2F7] overflow-hidden" aria-hidden="true">
                   <div
                     className="h-full rounded-full bg-[#087985] transition-all duration-500"

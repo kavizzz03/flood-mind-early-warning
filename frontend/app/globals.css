@@ -725,3 +725,57 @@ html[lang="ta"] select {
     transition: none !important;
   }
 }
+
+/* Telemetry Card Condition-Aware Backdrops */
+@keyframes fmTelemetryWave {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(-18%, -2px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes fmTelemetryRain {
+  0% { transform: translate3d(8px, -24px, 0); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translate3d(-14px, 56px, 0); opacity: 0; }
+}
+
+@keyframes fmTelemetryBreathe {
+  0%, 100% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+@keyframes fmTelemetryMist {
+  0% { transform: translate3d(-8%, 0, 0); }
+  50% { transform: translate3d(8%, 0, 0); }
+  100% { transform: translate3d(-8%, 0, 0); }
+}
+
+.fm-telemetry-wave {
+  animation: fmTelemetryWave var(--fm-dur, 9s) ease-in-out infinite;
+  will-change: transform;
+}
+
+.fm-telemetry-rain {
+  animation: fmTelemetryRain var(--fm-dur, 2.2s) linear infinite;
+  will-change: transform, opacity;
+}
+
+.fm-telemetry-breathe {
+  animation: fmTelemetryBreathe var(--fm-dur, 7s) ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.fm-telemetry-mist {
+  animation: fmTelemetryMist var(--fm-dur, 12s) ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-telemetry-wave,
+  .fm-telemetry-rain,
+  .fm-telemetry-breathe,
+  .fm-telemetry-mist {
+    animation: none !important;
+  }
+}
