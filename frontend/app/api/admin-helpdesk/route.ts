@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       fetchJsonSafe(`${base}/admin/ml-scheduler`, cookie),
       fetchJsonSafe(`${base}/admin/weather-provider`, cookie),
       fetchJsonSafe(`${base}/predictions/accuracy?river=all`, cookie),
-      fetchJsonSafe(`${base}/admin/dmc-ingestion/status`, cookie),
+      fetchJsonSafe(`${base}/admin/ingest-dmc/status`, cookie),
       fetchJsonSafe(`${base}/admin/landslides?page=1&page_size=25`, cookie),
     ]);
 

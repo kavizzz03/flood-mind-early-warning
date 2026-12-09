@@ -31,9 +31,10 @@ const notoTamil = Noto_Sans_Tamil({
   preload: false,
 });
 
-export function generateStaticParams() {
-  return routing.locales.map((locale) => ({ locale }));
-}
+// NOTE: Intentionally omit `generateStaticParams()` so locale routes render dynamically.
+// In Next.js 16.4.6 dev mode on Windows, concurrent requests to routes with `generateStaticParams`
+// race on non-atomic read/write of `.next/dev/prerender-manifest.json` (`JSON.parse` SyntaxError).
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({
   params,

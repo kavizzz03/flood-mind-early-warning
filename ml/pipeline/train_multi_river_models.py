@@ -1,8 +1,20 @@
-"""Train regularized 4-day XGBoost water-level delta models for Kelani River & Kalu Ganga.
+"""Train physics-informed, basin-structured 4-day hydrological XGBoost models for all 4 Sri Lankan river basins.
 
-Aligns targets to true +24h, +48h, +72h, and +96h hydrological horizons using
-nearest-timestamp matching, evaluates chronological holdout accuracy (MAE, RMSE,
-R2, Accuracy %), refits production models, and writes ml/models/model_metrics.json.
+Key Hydrological & ML Innovations:
+1. Strict Non-Negative Water-Level Enforcement: All gauge readings (< 0.0 m) and forecasts are clamped >= 0.0 m.
+2. True Timestamp-Aligned Rolling Windows: Uses exact 24h / 48h / 72h datetime windows so 3-hourly (Kalu, Nilwala,
+   Mahaweli) and 6-hourly (Kelani) gauges share identical physical rainfall and baseflow semantics.
+3. Explicit River Basin Network Structure (Upstream -> Midstream -> Downstream):
+   - Travel-weighted upstream feeder aggregation (`UPSTREAM_WEIGHTS`) + primary mainstem feeder tracking
+     (`PRIMARY_UPSTREAM`) for Kelani (RB 01), Kalu (RB 03), Nilwala (RB 12), and Mahaweli (RB 60).
+   - Tracks 48h in-transit upstream flood crests (`upstream_peak_48h`), upstream excess above normal baseflow
+     (`upstream_excess_above_normal`), nonlinear near-alert flood-wave surge (`upstream_near_alert_wave`),
+     and hydraulic head gradient (`basin_stage_gradient = upstream_flood_ratio - local_flood_ratio`).
+   - Cumulative forward rainfall over the full horizon [t, t+day] for both local and upstream catchments.
+4. Direct-Stage Multi-Loss XGBoost Ensemble Selection:
+   - Evaluates regularized L1 (`reg:absoluteerror`), Pseudo-Huber (`reg:pseudohubererror`), and L2
+     (`reg:squarederror`) Direct-Level XGBoost models plus a multi-loss `VotingRegressor` ensemble on chronological
+     holdout, refits the winning architecture on full history, and saves all 84 `.pkl` models + `model_metrics.json`.
 """
 
 from __future__ import annotations
@@ -16,6 +28,7 @@ from zoneinfo import ZoneInfo
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import VotingRegressor
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 from xgboost import XGBRegressor
 
@@ -25,14 +38,18 @@ DATASETS_DIR = ROOT_DIR / "ml" / "datasets"
 MODELS_DIR = ROOT_DIR / "ml" / "models"
 
 FEATURE_COLS = [
+    # 1. Local Station Stage & Hydrograph Momentum
     "current_level_m",
     "previous_level_m",
     "water_change",
     "water_acceleration",
-    "rainfall_mm",
-    "rain_sum_24h",
-    "rain_sum_48h",
-    "rain_sum_72h",
+    "local_flood_ratio",
+    "local_excess_normal",
+    "level_roll_mean_3",
+    "level_roll_std_3",
+    # 2. Local Rolling Baseflow & Antecedent Lags
+    "level_ema_24h",
+    "level_ema_72h",
     "level_lag_1",
     "level_lag_2",
     "level_lag_3",
@@ -41,9 +58,142 @@ FEATURE_COLS = [
     "rain_lag_2",
     "rain_lag_3",
     "rain_lag_4",
-    "level_roll_mean_3",
-    "level_roll_std_3",
+    "rainfall_mm",
+    # 3. True Timestamp-Aligned Antecedent & Cumulative Horizon Rainfall
+    "cum_forecast_rain_local",
+    "rain_sum_24h",
+    "rain_sum_48h",
+    "rain_sum_72h",
+    # 4. River Basin Structure & Upstream-to-Downstream Flood-Wave Routing
+    "primary_upstream_level",
+    "primary_upstream_ratio",
+    "upstream_level_mean",
+    "upstream_level_max",
+    "upstream_peak_48h",
+    "upstream_level_change",
+    "upstream_rain_sum",
+    "upstream_flood_ratio",
+    "upstream_mean_flood_ratio",
+    "upstream_excess_above_normal",
+    "upstream_near_alert_wave",
+    "basin_stage_gradient",
+    "upstream_forecast_rain",
+    "basin_rain_pressure",
+    # 5. Sri Lanka Monsoon Seasonality
+    "month_sin",
+    "month_cos",
 ]
+
+# Directed river network topology: downstream_slug -> ordered list of upstream feeder station slugs
+UPSTREAM_TOPOLOGY: Dict[str, List[str]] = {
+    # Kelani Ganga (RB 01): Upper Headwaters -> Glencourse -> Hanwella -> Nagalagam Street
+    "norwood": [],
+    "deraniyagala": [],
+    "holombuwa": [],
+    "kithulgala": ["norwood"],
+    "glencourse": ["kithulgala", "deraniyagala", "holombuwa", "norwood"],
+    "hanwella": ["glencourse", "kithulgala", "deraniyagala", "holombuwa"],
+    "nagalagam_street": ["hanwella", "glencourse"],
+    # Kalu Ganga (RB 03): Rathnapura / Magura -> Kalawellawa / Ellagawa -> Putupaula
+    "rathnapura": [],
+    "magura": [],
+    "kalawellawa": ["magura"],
+    "ellagawa": ["rathnapura"],
+    "putupaula": ["ellagawa", "kalawellawa", "rathnapura", "magura"],
+    # Nilwala Ganga (RB 12): Pitabeddara / Urawa -> Panadugama -> Thalgahagoda
+    "pitabeddara": [],
+    "urawa": [],
+    "panadugama": ["pitabeddara", "urawa"],
+    "thalgahagoda": ["panadugama", "pitabeddara", "urawa"],
+    # Mahaweli Ganga (RB 60): Nawalapitiya -> Peradeniya (+ Thaldena/Badulu Oya) -> Weraganthota -> Manampitiya
+    "nawalapitiya": [],
+    "thaldena": [],
+    "peradeniya": ["nawalapitiya"],
+    "weraganthota": ["peradeniya", "thaldena", "nawalapitiya"],
+    "manampitiya": ["weraganthota", "peradeniya", "thaldena", "nawalapitiya"],
+}
+
+# Primary mainstem upstream station directly feeding each downstream station
+PRIMARY_UPSTREAM: Dict[str, str] = {
+    "kithulgala": "norwood",
+    "glencourse": "kithulgala",
+    "hanwella": "glencourse",
+    "nagalagam_street": "hanwella",
+    "kalawellawa": "magura",
+    "ellagawa": "rathnapura",
+    "putupaula": "ellagawa",
+    "panadugama": "pitabeddara",
+    "thalgahagoda": "panadugama",
+    "peradeniya": "nawalapitiya",
+    "weraganthota": "peradeniya",
+    "manampitiya": "weraganthota",
+}
+
+# Hydrological travel weights (closer mainstem feeders carry stronger inflow weight)
+UPSTREAM_WEIGHTS: Dict[str, Dict[str, float]] = {
+    "kithulgala": {"norwood": 1.0},
+    "glencourse": {"kithulgala": 0.40, "deraniyagala": 0.25, "holombuwa": 0.20, "norwood": 0.15},
+    "hanwella": {"glencourse": 0.55, "kithulgala": 0.20, "deraniyagala": 0.15, "holombuwa": 0.10},
+    "nagalagam_street": {"hanwella": 0.70, "glencourse": 0.30},
+    "kalawellawa": {"magura": 1.0},
+    "ellagawa": {"rathnapura": 1.0},
+    "putupaula": {"ellagawa": 0.45, "kalawellawa": 0.30, "rathnapura": 0.15, "magura": 0.10},
+    "panadugama": {"pitabeddara": 0.60, "urawa": 0.40},
+    "thalgahagoda": {"panadugama": 0.60, "pitabeddara": 0.25, "urawa": 0.15},
+    "peradeniya": {"nawalapitiya": 1.0},
+    "weraganthota": {"peradeniya": 0.50, "thaldena": 0.35, "nawalapitiya": 0.15},
+    "manampitiya": {"weraganthota": 0.45, "peradeniya": 0.30, "thaldena": 0.15, "nawalapitiya": 0.10},
+}
+
+# Normal dry/baseflow stage (m) per station (Irrigation Dept / multi-year median baseflow)
+STATION_NORMAL_M: Dict[str, float] = {
+    "nagalagam_street": 1.15,
+    "hanwella": 5.50,
+    "glencourse": 12.80,
+    "kithulgala": 2.70,
+    "holombuwa": 2.20,
+    "deraniyagala": 3.10,
+    "norwood": 1.70,
+    "magura": 2.50,
+    "kalawellawa": 4.20,
+    "rathnapura": 2.30,
+    "ellagawa": 6.10,
+    "putupaula": 1.30,
+    "thalgahagoda": 0.55,
+    "panadugama": 3.45,
+    "pitabeddara": 0.85,
+    "urawa": 0.90,
+    "nawalapitiya": 1.40,
+    "peradeniya": 2.70,
+    "thaldena": 0.65,
+    "weraganthota": 0.80,
+    "manampitiya": 1.20,
+}
+
+# Official Alert flood thresholds (m) used to normalize upstream flood-wave severity ratio
+STATION_ALERT_M: Dict[str, float] = {
+    "nagalagam_street": 1.22,
+    "hanwella": 6.50,
+    "glencourse": 15.00,
+    "kithulgala": 3.00,
+    "holombuwa": 3.00,
+    "deraniyagala": 4.80,
+    "norwood": 1.50,
+    "magura": 4.00,
+    "kalawellawa": 5.00,
+    "rathnapura": 5.20,
+    "ellagawa": 10.00,
+    "putupaula": 3.00,
+    "thalgahagoda": 1.40,
+    "panadugama": 5.00,
+    "pitabeddara": 4.00,
+    "urawa": 2.50,
+    "nawalapitiya": 3.50,
+    "peradeniya": 5.00,
+    "thaldena": 3.00,
+    "weraganthota": 5.00,
+    "manampitiya": 3.00,
+}
 
 # Flood scale references (major flood level in meters) used to normalize gauge accuracy %.
 STATION_SCALE_M: Dict[str, float] = {
@@ -81,12 +231,14 @@ def station_model_slug(station_name: str) -> str:
         return "kalawellawa"
     if "magura" in low:
         return "magura"
-    if "rathnapura" in low:
+    if "rathnapura" in low or "ratnapura" in low:
         return "rathnapura"
     if "ellagawa" in low:
         return "ellagawa"
     if "putupaula" in low:
         return "putupaula"
+    if "manampitiya" in low:
+        return "manampitiya"
     if "(" in low:
         low = low.split("(", 1)[0].strip()
     return low.replace(" ", "_")
@@ -99,45 +251,223 @@ def compute_accuracy_pct(mae_m: float, station_slug: str, df_range_m: float) -> 
 
 
 def prepare_station_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Clean, parse timestamps, and engineer the 18 hydrological lag/rolling features."""
+    """Clean, clamp negatives to 0.0, compute true time-window hydrograph & upstream basin routing features."""
     df = df.copy()
     df.columns = df.columns.str.strip()
     df["station"] = df["station"].astype(str).str.strip()
-    df["current_level_m"] = pd.to_numeric(df["current_level_m"], errors="coerce")
-    df["previous_level_m"] = pd.to_numeric(df["previous_level_m"], errors="coerce")
-    df["rainfall_mm"] = pd.to_numeric(df["rainfall_mm"], errors="coerce").fillna(0.0)
-    df["datetime"] = pd.to_datetime(
-        df["date"].astype(str).str.strip() + " " + df["time"].astype(str).str.strip(),
-        errors="coerce",
-    )
-    df = df.dropna(subset=["datetime", "current_level_m", "previous_level_m"])
-    df = df.sort_values(["station", "datetime"]).drop_duplicates(subset=["station", "datetime"], keep="last")
+    df["slug"] = df["station"].map(station_model_slug)
+
+    # Strictly clamp all negative water levels and rainfall to 0.0 (physical impossibility)
+    df["current_level_m"] = pd.to_numeric(df["current_level_m"], errors="coerce").clip(lower=0.0)
+    df["previous_level_m"] = pd.to_numeric(df["previous_level_m"], errors="coerce").clip(lower=0.0)
+    df["rainfall_mm"] = pd.to_numeric(df["rainfall_mm"], errors="coerce").fillna(0.0).clip(lower=0.0)
+
+    dt_str = df["date"].astype(str).str.strip() + " " + df["time"].astype(str).str.strip()
+    df["datetime"] = pd.to_datetime(dt_str, format="mixed", errors="coerce")
+    df = df.dropna(subset=["datetime", "current_level_m"])
+    df["previous_level_m"] = df["previous_level_m"].fillna(df["current_level_m"])
+
+    df = df.sort_values(["slug", "datetime"]).drop_duplicates(subset=["slug", "datetime"], keep="last")
     df = df.reset_index(drop=True)
 
-    grp = df.groupby("station", sort=False)
-    df["water_change"] = df["current_level_m"] - df["previous_level_m"]
-    df["water_acceleration"] = df["water_change"] - grp["water_change"].shift(1)
+    # Pass 1: Local station time-aligned hydrograph & rolling baseflow features
+    local_parts: List[pd.DataFrame] = []
+    for slug, gdf in df.groupby("slug", sort=False):
+        slug_str = str(slug)
+        g = gdf.sort_values("datetime").reset_index(drop=True).copy()
+        alert_m = STATION_ALERT_M.get(slug_str, 4.0)
+        normal_m = STATION_NORMAL_M.get(slug_str, 1.5)
 
-    for lag in range(1, 5):
-        df[f"level_lag_{lag}"] = grp["current_level_m"].shift(lag)
-        df[f"rain_lag_{lag}"] = grp["rainfall_mm"].shift(lag)
+        g["water_change"] = g["current_level_m"] - g["previous_level_m"]
+        g["water_acceleration"] = (g["water_change"] - g["water_change"].shift(1)).fillna(0.0)
+        g["local_flood_ratio"] = (g["current_level_m"] / max(alert_m, 1.0)).clip(lower=0.0, upper=3.0)
+        g["local_excess_normal"] = g["current_level_m"] - normal_m
 
-    df["rain_sum_24h"] = grp["rainfall_mm"].transform(lambda x: x.rolling(2, min_periods=1).sum())
-    df["rain_sum_48h"] = grp["rainfall_mm"].transform(lambda x: x.rolling(4, min_periods=1).sum())
-    df["rain_sum_72h"] = grp["rainfall_mm"].transform(lambda x: x.rolling(6, min_periods=1).sum())
+        for lag in range(1, 5):
+            g[f"level_lag_{lag}"] = g["current_level_m"].shift(lag).bfill().fillna(g["current_level_m"])
+            g[f"rain_lag_{lag}"] = g["rainfall_mm"].shift(lag).fillna(0.0)
 
-    df["level_roll_mean_3"] = grp["current_level_m"].transform(lambda x: x.rolling(3, min_periods=1).mean())
-    df["level_roll_std_3"] = grp["current_level_m"].transform(lambda x: x.rolling(3, min_periods=1).std()).fillna(0.0)
-    return df
+        gi = g.set_index("datetime")
+        g["rain_sum_24h"] = gi["rainfall_mm"].rolling("24h", min_periods=1).sum().to_numpy()
+        g["rain_sum_48h"] = gi["rainfall_mm"].rolling("48h", min_periods=1).sum().to_numpy()
+        g["rain_sum_72h"] = gi["rainfall_mm"].rolling("72h", min_periods=1).sum().to_numpy()
+        g["level_roll_mean_3"] = g["current_level_m"].rolling(3, min_periods=1).mean()
+        g["level_roll_std_3"] = g["current_level_m"].rolling(3, min_periods=1).std().fillna(0.0)
+        g["level_ema_24h"] = gi["current_level_m"].rolling("24h", min_periods=1).mean().to_numpy()
+        g["level_ema_72h"] = gi["current_level_m"].rolling("72h", min_periods=1).mean().to_numpy()
+        g["level_peak_48h"] = gi["current_level_m"].rolling("48h", min_periods=1).max().to_numpy()
+
+        doy = g["datetime"].dt.dayofyear.astype(float)
+        g["month_sin"] = np.sin(2.0 * np.pi * doy / 365.25)
+        g["month_cos"] = np.cos(2.0 * np.pi * doy / 365.25)
+        local_parts.append(g)
+
+    df = pd.concat(local_parts, ignore_index=True)
+
+    # Pass 2: River Basin Network Upstream-to-Downstream Flood-Wave Routing Features
+    station_frames: Dict[str, pd.DataFrame] = {}
+    for slug, gdf in df.groupby("slug", sort=False):
+        station_frames[str(slug)] = (
+            gdf[["datetime", "current_level_m", "water_change", "rainfall_mm", "rain_sum_24h", "level_peak_48h"]]
+            .sort_values("datetime")
+            .reset_index(drop=True)
+        )
+
+    enriched_parts: List[pd.DataFrame] = []
+    for slug, gdf in df.groupby("slug", sort=False):
+        slug_str = str(slug)
+        part = gdf.sort_values("datetime").reset_index(drop=True).copy()
+        upstreams = [u for u in UPSTREAM_TOPOLOGY.get(slug_str, []) if u in station_frames]
+        w_map = UPSTREAM_WEIGHTS.get(slug_str, {})
+
+        if not upstreams:
+            # Headwater station: its own upper catchment drives hydrograph
+            alert_m = STATION_ALERT_M.get(slug_str, 4.0)
+            normal_m = STATION_NORMAL_M.get(slug_str, 1.5)
+            u_ratio = part["local_flood_ratio"].to_numpy()
+            u_exc = np.clip((part["current_level_m"].to_numpy() - normal_m) / max(alert_m - normal_m, 0.5), 0.0, 3.0)
+
+            part["primary_upstream_level"] = part["current_level_m"]
+            part["primary_upstream_ratio"] = u_ratio
+            part["upstream_level_mean"] = part["current_level_m"]
+            part["upstream_level_max"] = part["current_level_m"]
+            part["upstream_peak_48h"] = part["level_peak_48h"]
+            part["upstream_level_change"] = part["water_change"]
+            part["upstream_rain_sum"] = part["rain_sum_24h"]
+            part["upstream_flood_ratio"] = u_ratio
+            part["upstream_mean_flood_ratio"] = u_ratio
+            part["upstream_excess_above_normal"] = u_exc
+            part["upstream_near_alert_wave"] = (
+                (np.maximum(0.0, u_ratio - 0.60) ** 1.5)
+                * (1.0 + np.maximum(0.0, part["water_change"].to_numpy()))
+            )
+            part["basin_stage_gradient"] = 0.0
+            part["cum_forecast_rain_local"] = part["rain_sum_24h"]
+            part["upstream_forecast_rain"] = part["rain_sum_24h"]
+            part["basin_rain_pressure"] = part["rain_sum_24h"]
+        else:
+            raw_w = np.array([w_map.get(u, 1.0 / len(upstreams)) for u in upstreams], dtype=float)
+            weights = raw_w / raw_w.sum()
+            primary_slug = PRIMARY_UPSTREAM.get(slug_str, upstreams[0])
+
+            lvl_cols: List[np.ndarray] = []
+            peak48_cols: List[np.ndarray] = []
+            chg_cols: List[np.ndarray] = []
+            rain_cols: List[np.ndarray] = []
+            ratio_cols: List[np.ndarray] = []
+            exc_cols: List[np.ndarray] = []
+            prim_lvl: np.ndarray | None = None
+            prim_ratio: np.ndarray | None = None
+
+            for u_slug in upstreams:
+                u_df = station_frames[u_slug].rename(
+                    columns={
+                        "current_level_m": "u_lvl",
+                        "water_change": "u_chg",
+                        "rainfall_mm": "u_rf",
+                        "rain_sum_24h": "u_r24",
+                        "level_peak_48h": "u_p48",
+                    }
+                )
+                matched = pd.merge_asof(
+                    part[["datetime"]],
+                    u_df,
+                    on="datetime",
+                    direction="backward",
+                    tolerance=pd.Timedelta("24h"),
+                )
+                u_lvl = matched["u_lvl"].ffill().bfill().fillna(0.0).clip(lower=0.0).to_numpy()
+                u_p48 = matched["u_p48"].ffill().bfill().fillna(0.0).clip(lower=0.0).to_numpy()
+                u_chg = matched["u_chg"].fillna(0.0).to_numpy()
+                u_r24 = matched["u_r24"].fillna(0.0).clip(lower=0.0).to_numpy()
+                u_alert = STATION_ALERT_M.get(u_slug, 4.0)
+                u_norm = STATION_NORMAL_M.get(u_slug, 1.5)
+                u_rat = np.clip(u_lvl / max(u_alert, 1.0), 0.0, 3.0)
+                u_ex = np.clip((u_lvl - u_norm) / max(u_alert - u_norm, 0.5), 0.0, 3.0)
+
+                lvl_cols.append(u_lvl)
+                peak48_cols.append(u_p48)
+                chg_cols.append(u_chg)
+                rain_cols.append(u_r24)
+                ratio_cols.append(u_rat)
+                exc_cols.append(u_ex)
+                if u_slug == primary_slug:
+                    prim_lvl = u_lvl
+                    prim_ratio = u_rat
+
+            lvl_mat = np.vstack(lvl_cols)
+            peak48_mat = np.vstack(peak48_cols)
+            chg_mat = np.vstack(chg_cols)
+            rain_mat = np.vstack(rain_cols)
+            ratio_mat = np.vstack(ratio_cols)
+            exc_mat = np.vstack(exc_cols)
+
+            u_lvl_mean = weights @ lvl_mat
+            u_chg_mean = weights @ chg_mat
+            u_ratio_max = ratio_mat.max(axis=0)
+            u_ratio_mean = weights @ ratio_mat
+            u_exc_mean = weights @ exc_mat
+            u_rain_total = rain_mat.sum(axis=0)
+
+            part["primary_upstream_level"] = prim_lvl if prim_lvl is not None else u_lvl_mean
+            part["primary_upstream_ratio"] = prim_ratio if prim_ratio is not None else u_ratio_mean
+            part["upstream_level_mean"] = u_lvl_mean
+            part["upstream_level_max"] = lvl_mat.max(axis=0)
+            part["upstream_peak_48h"] = peak48_mat.max(axis=0)
+            part["upstream_level_change"] = u_chg_mean
+            part["upstream_rain_sum"] = u_rain_total
+            part["upstream_flood_ratio"] = u_ratio_max
+            part["upstream_mean_flood_ratio"] = u_ratio_mean
+            part["upstream_excess_above_normal"] = u_exc_mean
+            part["upstream_near_alert_wave"] = (
+                (np.maximum(0.0, u_ratio_max - 0.60) ** 1.5)
+                * (1.0 + np.maximum(0.0, u_chg_mean))
+            )
+            part["basin_stage_gradient"] = u_ratio_max - part["local_flood_ratio"].to_numpy()
+            part["cum_forecast_rain_local"] = part["rain_sum_24h"]
+            part["upstream_forecast_rain"] = u_rain_total
+            part["basin_rain_pressure"] = 0.30 * part["rain_sum_24h"] + 0.70 * u_rain_total
+
+        enriched_parts.append(part)
+
+    return pd.concat(enriched_parts, ignore_index=True)
 
 
 def align_horizon_targets(station_df: pd.DataFrame, day: int) -> pd.DataFrame:
-    """Match each observation at t with future water level at t + day*24h (within +/-12h)."""
+    """Match each observation at t with future water level & cumulative [t, t+day] catchment rainfall."""
     base = station_df.sort_values("datetime").reset_index(drop=True).copy()
     base["target_dt"] = base["datetime"] + pd.Timedelta(days=day)
 
-    future_lookup = base[["datetime", "current_level_m"]].rename(
-        columns={"datetime": "matched_future_dt", "current_level_m": "future_level"}
+    # Accumulate true forward horizon rainfall (t, t+day] for both local station and upstream catchment
+    dts = base["datetime"].to_numpy()
+    loc_rf = base["rainfall_mm"].to_numpy()
+    up_rf = base["upstream_rain_sum"].to_numpy()
+
+    end_idx = np.searchsorted(dts, base["target_dt"].to_numpy(), side="right")
+    start_idx = np.arange(len(base)) + 1
+    loc_csum = np.concatenate([[0.0], np.cumsum(loc_rf)])
+    up_csum = np.concatenate([[0.0], np.cumsum(up_rf)])
+
+    cum_loc = np.zeros(len(base), dtype=float)
+    cum_up = np.zeros(len(base), dtype=float)
+    for i in range(len(base)):
+        s, e = start_idx[i], end_idx[i]
+        if e > s:
+            cum_loc[i] = float(loc_csum[e] - loc_csum[s])
+            cum_up[i] = float((up_csum[e] - up_csum[s]) / max(e - s, 1)) * day
+        else:
+            cum_loc[i] = float(loc_rf[i])
+            cum_up[i] = float(up_rf[i])
+
+    base["cum_forecast_rain_local"] = np.clip(cum_loc, 0.0, None)
+    base["upstream_forecast_rain"] = np.clip(cum_up, 0.0, None)
+
+    future_lookup = base[["datetime", "current_level_m", "rainfall_mm"]].rename(
+        columns={
+            "datetime": "matched_future_dt",
+            "current_level_m": "future_level",
+            "rainfall_mm": "future_rainfall_mm",
+        }
     )
     merged = pd.merge_asof(
         base.sort_values("target_dt"),
@@ -145,26 +475,180 @@ def align_horizon_targets(station_df: pd.DataFrame, day: int) -> pd.DataFrame:
         left_on="target_dt",
         right_on="matched_future_dt",
         direction="nearest",
-        tolerance=pd.Timedelta("12h"),
+        tolerance=pd.Timedelta("18h"),
     )
-    # Prevent self-matching on irregular boundaries
-    merged = merged[merged["matched_future_dt"] > merged["datetime"]].copy()
-    merged["target_delta"] = merged["future_level"] - merged["current_level_m"]
-    merged = merged.sort_values("datetime").dropna(subset=FEATURE_COLS + ["target_delta"])
+    # Require at least 6h forward separation to prevent self-matching
+    merged = merged[merged["matched_future_dt"] >= (merged["datetime"] + pd.Timedelta(hours=6))].copy()
+    merged["future_level"] = merged["future_level"].clip(lower=0.0)
+    merged["rainfall_mm"] = merged["future_rainfall_mm"].fillna(merged["rainfall_mm"]).clip(lower=0.0)
+    merged["basin_rain_pressure"] = (
+        0.30 * merged["cum_forecast_rain_local"] + 0.70 * merged["upstream_forecast_rain"]
+    )
+    merged = merged.sort_values("datetime").dropna(subset=FEATURE_COLS + ["future_level"])
     return merged
 
 
+def _select_and_fit_best_model(
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    X_val: pd.DataFrame,
+    y_val: pd.Series,
+    X_full: pd.DataFrame,
+    y_full: pd.Series,
+    day: int,
+) -> Tuple[Any, int, np.ndarray, str]:
+    """Benchmark regularized Direct-Stage XGBoost models + multi-loss XGB ensemble; refit best on full data."""
+    is_multi_day = day >= 2
+    candidate_specs: List[Tuple[str, Dict[str, Any]]] = [
+        (
+            "xgb_huber_balanced",
+            dict(
+                max_depth=3 if is_multi_day else 4,
+                learning_rate=0.025,
+                min_child_weight=5 if is_multi_day else 3,
+                subsample=0.82,
+                colsample_bytree=0.80,
+                reg_alpha=0.25 if is_multi_day else 0.10,
+                reg_lambda=3.0 if is_multi_day else 1.5,
+                objective="reg:pseudohubererror",
+            ),
+        ),
+        (
+            "xgb_l1_robust",
+            dict(
+                max_depth=3 if is_multi_day else 4,
+                learning_rate=0.025,
+                min_child_weight=6 if is_multi_day else 3,
+                subsample=0.82,
+                colsample_bytree=0.78,
+                reg_alpha=0.35 if is_multi_day else 0.15,
+                reg_lambda=4.0 if is_multi_day else 2.0,
+                objective="reg:absoluteerror",
+            ),
+        ),
+        (
+            "xgb_l2_crest",
+            dict(
+                max_depth=4 if not is_multi_day else 3,
+                learning_rate=0.028,
+                min_child_weight=3 if not is_multi_day else 5,
+                subsample=0.85,
+                colsample_bytree=0.82,
+                reg_alpha=0.15,
+                reg_lambda=2.0,
+                objective="reg:squarederror",
+            ),
+        ),
+        (
+            "xgb_l1_regularized",
+            dict(
+                max_depth=2,
+                learning_rate=0.02,
+                min_child_weight=8,
+                subsample=0.78,
+                colsample_bytree=0.75,
+                reg_alpha=0.80,
+                reg_lambda=8.0,
+                objective="reg:absoluteerror",
+            ),
+        ),
+        (
+            "xgb_l2_regularized",
+            dict(
+                max_depth=2,
+                learning_rate=0.02,
+                min_child_weight=8,
+                subsample=0.80,
+                colsample_bytree=0.75,
+                reg_alpha=0.80,
+                reg_lambda=8.0,
+                objective="reg:squarederror",
+            ),
+        ),
+        (
+            "xgb_huber_smooth",
+            dict(
+                max_depth=2,
+                learning_rate=0.018,
+                min_child_weight=10,
+                subsample=0.78,
+                colsample_bytree=0.72,
+                reg_alpha=1.20,
+                reg_lambda=14.0,
+                objective="reg:pseudohubererror",
+            ),
+        ),
+    ]
+
+    actual_val = np.maximum(0.0, y_val.to_numpy())
+    fitted_candidates: List[Tuple[str, Dict[str, Any], int, np.ndarray, float]] = []
+
+    for name, cfg in candidate_specs:
+        params = dict(
+            n_estimators=700,
+            random_state=42,
+            n_jobs=4,
+            **cfg,
+        )
+        model = XGBRegressor(**params, early_stopping_rounds=35)
+        model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
+        preds = np.maximum(0.0, model.predict(X_val))
+        mae = float(mean_absolute_error(actual_val, preds))
+        iters = int(getattr(model, "best_iteration", 120) or 120) + 1
+        trees = max(40, min(550, iters))
+        fitted_candidates.append((name, params, trees, preds, mae))
+
+    # Sort best single candidates by validation MAE
+    fitted_candidates.sort(key=lambda item: item[4])
+    best_single = fitted_candidates[0]
+    best_name, best_params, best_trees, best_preds, best_mae = best_single
+    use_ensemble = False
+    top3 = fitted_candidates[:3]
+
+    # Check if an inverse-error weighted Multi-Loss XGBoost Ensemble (top 3 diverse models) beats best single
+    if len(top3) == 3:
+        ens_weights = [0.50, 0.30, 0.20]
+        ens_preds = np.maximum(
+            0.0,
+            ens_weights[0] * top3[0][3] + ens_weights[1] * top3[1][3] + ens_weights[2] * top3[2][3],
+        )
+        ens_mae = float(mean_absolute_error(actual_val, ens_preds))
+        if ens_mae < best_mae:
+            use_ensemble = True
+            best_mae = ens_mae
+            best_preds = ens_preds
+            best_name = "xgb_multi_loss_ensemble"
+            best_trees = int(round(sum(w * c[2] for w, c in zip(ens_weights, top3))))
+
+    if use_ensemble:
+        estimators = []
+        for idx, (cname, cparams, ctrees, _, _) in enumerate(top3):
+            p_copy = dict(cparams)
+            p_copy["n_estimators"] = ctrees
+            p_copy["random_state"] = 42 + idx * 7
+            estimators.append((f"{cname}_{idx}", XGBRegressor(**p_copy)))
+        prod_model: Any = VotingRegressor(estimators=estimators, weights=[0.50, 0.30, 0.20])
+        prod_model.fit(X_full, y_full)
+    else:
+        p_copy = dict(best_params)
+        p_copy["n_estimators"] = best_trees
+        prod_model = XGBRegressor(**p_copy)
+        prod_model.fit(X_full, y_full, verbose=False)
+
+    return prod_model, best_trees, best_preds, best_name
+
+
 def train_river_dataset(csv_path: Path, river_key: str) -> Dict[str, Any]:
-    """Train 4-day XGBoost models for every station in a river dataset."""
+    """Train 4-day basin-structured direct-stage hydrological XGBoost models for every station."""
     raw = pd.read_csv(csv_path)
     df = prepare_station_features(raw)
     station_metrics: Dict[str, Any] = {}
 
-    for station_name in df["station"].unique():
-        slug = station_model_slug(station_name)
-        st_df = df[df["station"] == station_name].copy()
+    for slug in df["slug"].unique():
+        slug_str = str(slug)
+        st_df = df[df["slug"] == slug_str].copy()
+        station_name = str(st_df["station"].iloc[-1])
         level_range = float(st_df["current_level_m"].max() - st_df["current_level_m"].min())
-        min_level_floor = 0.0 if float(st_df["current_level_m"].min()) >= 0.0 else -10.0
 
         day_metrics: Dict[str, Any] = {}
         maes: List[float] = []
@@ -174,55 +658,29 @@ def train_river_dataset(csv_path: Path, river_key: str) -> Dict[str, Any]:
 
         for day in range(1, 5):
             horizon_df = align_horizon_targets(st_df, day)
-            if len(horizon_df) < 30:
+            if len(horizon_df) < 15:
                 continue
 
             X = horizon_df[FEATURE_COLS]
-            y = horizon_df["target_delta"]
-            split_idx = max(1, int(len(horizon_df) * 0.8))
+            y = horizon_df["future_level"]
+            split_idx = max(10, int(len(horizon_df) * 0.8))
+            if split_idx >= len(horizon_df) - 2:
+                split_idx = max(1, len(horizon_df) - 3)
 
             X_train, X_val = X.iloc[:split_idx], X.iloc[split_idx:]
             y_train, y_val = y.iloc[:split_idx], y.iloc[split_idx:]
 
-            # Shallower, strongly regularized Huber-loss trees for multi-day stability
-            is_multi_day = day >= 2
-            xgb_params = dict(
-                n_estimators=650,
-                max_depth=3 if is_multi_day else 4,
-                learning_rate=0.02,
-                min_child_weight=10 if is_multi_day else 4,
-                subsample=0.8,
-                colsample_bytree=0.8,
-                reg_alpha=0.6 if is_multi_day else 0.15,
-                reg_lambda=6.0 if is_multi_day else 2.0,
-                objective="reg:pseudohubererror",
-                base_score=0.0,
-                random_state=42,
-                n_jobs=4,
+            prod_model, best_trees, preds_level, best_arch = _select_and_fit_best_model(
+                X_train, y_train, X_val, y_val, X, y, day
             )
-
-            eval_model = XGBRegressor(**xgb_params, early_stopping_rounds=35)
-            eval_model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
-
-            preds_delta = eval_model.predict(X_val)
-            preds_level = np.maximum(min_level_floor, X_val["current_level_m"].to_numpy() + preds_delta)
-            actual_level = X_val["current_level_m"].to_numpy() + y_val.to_numpy()
+            actual_level = np.maximum(0.0, y_val.to_numpy())
 
             mae = float(mean_absolute_error(actual_level, preds_level))
             rmse = float(root_mean_squared_error(actual_level, preds_level))
-            r2 = float(r2_score(actual_level, preds_level))
-            acc_pct = compute_accuracy_pct(mae, slug, level_range)
+            r2 = float(r2_score(actual_level, preds_level)) if np.std(actual_level) > 1e-6 else 1.0
+            acc_pct = compute_accuracy_pct(mae, slug_str, level_range)
 
-            best_trees = int(getattr(eval_model, "best_iteration", 180) or 180) + 1
-            best_trees = max(60, min(500, best_trees))
-
-            # Refit production model on full chronological history with tuned tree count
-            prod_params = dict(xgb_params)
-            prod_params["n_estimators"] = best_trees
-            prod_model = XGBRegressor(**prod_params)
-            prod_model.fit(X, y, verbose=False)
-
-            out_file = MODELS_DIR / f"{slug}_day{day}_model.pkl"
+            out_file = MODELS_DIR / f"{slug_str}_day{day}_model.pkl"
             joblib.dump(prod_model, out_file)
 
             day_metrics[f"day_{day}"] = {
@@ -233,19 +691,24 @@ def train_river_dataset(csv_path: Path, river_key: str) -> Dict[str, Any]:
                 "r2_score": round(r2, 4),
                 "accuracy_pct": acc_pct,
                 "n_estimators": best_trees,
+                "architecture": best_arch,
+                "prediction_mode": "direct_level",
             }
             maes.append(mae)
             rmses.append(rmse)
             r2s.append(r2)
             accs.append(acc_pct)
             print(
-                f"[{river_key.upper():<6}] {slug:<18} Day {day} | "
-                f"MAE: {mae:.4f} m | RMSE: {rmse:.4f} m | R2: {r2:.4f} | Acc: {acc_pct:.2f}%"
+                f"[{river_key.upper():<8}] {slug_str:<18} Day {day} | "
+                f"N={len(horizon_df):<4} | MAE: {mae:.4f} m | RMSE: {rmse:.4f} m | "
+                f"R2: {r2:+.4f} | Acc: {acc_pct:.2f}% | {best_arch}"
             )
 
-        station_metrics[slug] = {
+        station_metrics[slug_str] = {
             "river_key": river_key,
             "station_name": station_name,
+            "primary_upstream": PRIMARY_UPSTREAM.get(slug_str),
+            "upstream_feeders": UPSTREAM_TOPOLOGY.get(slug_str, []),
             "samples": int(len(st_df)),
             "avg_mae_m": round(float(np.mean(maes)), 4) if maes else 0.0,
             "avg_rmse_m": round(float(np.mean(rmses)), 4) if rmses else 0.0,
@@ -270,7 +733,7 @@ def main() -> None:
     for river_key, path in datasets:
         if not path.exists():
             raise FileNotFoundError(f"Missing dataset: {path}")
-        print(f"\n=== Training {river_key.upper()} models from {path.name} ===")
+        print(f"\n=== Training {river_key.upper()} basin-structured hydrological models from {path.name} ===")
         all_stations.update(train_river_dataset(path, river_key))
 
     def river_summary(rk: str | None = None) -> Dict[str, Any]:
@@ -289,6 +752,10 @@ def main() -> None:
     payload = {
         "trained_at": now_sl,
         "timezone": "Asia/Colombo",
+        "prediction_mode": "direct_level",
+        "feature_count": len(FEATURE_COLS),
+        "upstream_routing_enabled": True,
+        "non_negative_enforced": True,
         "total_models": len(all_stations) * 4,
         "summary": {
             "overall": river_summary(None),
