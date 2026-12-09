@@ -49,7 +49,7 @@ function normalizeBackendRivers(apiRows: RiverInfo[]): RiverInfo[] {
     normalized.push({
       ...row,
       key,
-      name: fallback?.nameEn ?? row.name.replace(/\bGanga\b/i, 'River'),
+      name: fallback?.name ?? row.name.replace(/\bGanga\b/i, 'River'),
       name_si: row.name_si || fallback?.name_si,
       name_ta: row.name_ta || fallback?.name_ta,
     });
