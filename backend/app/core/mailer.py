@@ -51,7 +51,7 @@ def effective_from_email(settings: Settings | None = None) -> str:
     configured_from = (cfg.smtp_from_email or "").strip()
     if not configured_from:
         return user
-    if user and configured_from.lower() == "colombomc09@gmail.com" and user.lower() != configured_from.lower():
+    if user and configured_from.lower() in {"noreply@floodmind.lk", "colombomc09@gmail.com"} and user.lower() != configured_from.lower():
         return user
     return configured_from
 

@@ -303,8 +303,23 @@ class BroadcastIn(BaseModel):
     threshold_m: Optional[float] = None
 
 
+class MLAlertMailSummaryOut(BaseModel):
+    enabled: bool = False
+    scope: str = "all"
+    rivers: List[str] = Field(default_factory=list)
+    risk_stations: int = 0
+    risk_station_names: List[str] = Field(default_factory=list)
+    matched_subscribers: int = 0
+    sent: int = 0
+    failed: int = 0
+    message: str = ""
+
+
 class MLRunRequestIn(BaseModel):
     river_key: Optional[str] = None
+    send_alert_emails: bool = False
+    alert_email_scope: str = "all"
+    alert_email_rivers: List[str] = Field(default_factory=list)
 
 
 class MLRunResultOut(BaseModel):
@@ -314,6 +329,7 @@ class MLRunResultOut(BaseModel):
     predictions_generated: int
     generated_at: str
     timezone: str = "Asia/Colombo"
+    alert_mail: Optional[MLAlertMailSummaryOut] = None
 
 
 class MLSchedulerConfigIn(BaseModel):
@@ -321,6 +337,9 @@ class MLSchedulerConfigIn(BaseModel):
     interval_key: str
     river_key: str = "all"
     include_landslide_sync: bool = True
+    auto_send_alert_emails: bool = False
+    alert_email_scope: str = "all"
+    alert_email_rivers: List[str] = Field(default_factory=list)
 
 
 class MLSchedulerLogItemOut(BaseModel):
@@ -338,6 +357,10 @@ class MLSchedulerStatusOut(BaseModel):
     interval_minutes: int
     river_key: str
     include_landslide_sync: bool = True
+    auto_send_alert_emails: bool = False
+    alert_email_scope: str = "all"
+    alert_email_rivers: List[str] = Field(default_factory=list)
+    last_alert_mail: Optional[MLAlertMailSummaryOut] = None
     timezone: str = "Asia/Colombo"
     current_sl_time: str
     last_run_at: Optional[str] = None

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
-    smtp_from_email: str = "colombomc09@gmail.com"
+    smtp_from_email: str = "noreply@floodmind.lk"
     smtp_from_name: str = "FloodMind Early Warning System"
     resend_api_key: str = ""
     brevo_api_key: str = ""
