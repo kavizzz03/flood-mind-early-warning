@@ -1,0 +1,23 @@
+{
+  "modalCriticalTitle": "CRITICAL FLOOD WARNING",
+  "modalCriticalMessage": "Water level at {station} has exceeded the CRITICAL threshold ({threshold} m). Immediate life-threatening danger.",
+  "modalCriticalAction": "Evacuate to higher ground immediately. Do not attempt to cross flooded roads. Seek shelter on upper floors.",
+  "modalMajorTitle": "MAJOR FLOOD ALERT",
+  "modalMajorMessage": "Water level at {station} has surpassed the MAJOR threshold ({threshold} m). Significant flooding expected.",
+  "modalMajorAction": "Prepare for evacuation. Move valuables to higher levels. Monitor official updates.",
+  "modalMinorTitle": "MINOR FLOOD ADVISORY",
+  "modalMinorMessage": "Water level at {station} is approaching the MINOR threshold ({threshold} m). Caution advised.",
+  "modalMinorAction": "Stay alert for further rise. Avoid low-lying areas. Keep emergency kit ready.",
+  "modalAlertTitle": "FLOOD ALERT — RISING WATER LEVEL",
+  "modalAlertMessage": "Water level at {station} ({level} m) has crossed the official ALERT threshold ({threshold} m).",
+  "modalAlertAction": "Stay vigilant along low-lying causeways, culverts, and riverbanks. Monitor DDMCU and Divisional Secretariat advisories.",
+  "minorSms": "FloodMind: Minor flood at {station} ({level}m). Avoid low roads. Call 117.",
+  "majorSms": "FloodMind: Major flood at {station} ({level}m). Prepare to evacuate now. Call 117.",
+  "criticalSms": "FloodMind: CRITICAL flood at {station} ({level}m)! Move to high ground NOW. Call 117.",
+  "minorEmailSubject": "FloodMind Minor Flood Advisory — {station}",
+  "minorEmailBody": "Water level at {station} reached {level} m (minor flood threshold: {threshold} m). Stay alert, avoid low-lying roads, and keep your emergency kit ready. Emergency: 117.",
+  "majorEmailSubject": "FloodMind Major Flood Alert — {station}",
+  "majorEmailBody": "Water level at {station} reached {level} m (major flood threshold: {threshold} m). Significant flooding is expected. Prepare to evacuate and move valuables higher. Emergency: 117.",
+  "criticalEmailSubject": "URGENT: FloodMind Critical Flood Warning — {station}",
+  "criticalEmailBody": "CRITICAL FLOOD WARNING at {station}: water level is {level} m (critical level: {threshold} m). Evacuate to higher ground immediately. Do not cross floodwater. Emergency: 117."
+}

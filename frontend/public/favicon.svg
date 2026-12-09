@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <clipPath id="fm-drop">
+      <path d="M20 7.2C20 7.2 10.4 17.6 10.4 24C10.4 29.3 14.7 33.4 20 33.4C25.3 33.4 29.6 29.3 29.6 24C29.6 17.6 20 7.2 20 7.2Z"/>
+    </clipPath>
+  </defs>
+  <rect x="1" y="1" width="38" height="38" rx="10.5" fill="#0B2340"/>
+  <path d="M20 7.2C20 7.2 10.4 17.6 10.4 24C10.4 29.3 14.7 33.4 20 33.4C25.3 33.4 29.6 29.3 29.6 24C29.6 17.6 20 7.2 20 7.2Z" fill="#18B6D2"/>
+  <g clip-path="url(#fm-drop)">
+    <path d="M8.5 23.2C11.3 21.1 14.3 21.1 17.1 23.2C19.9 25.3 22.9 25.3 25.7 23.2C27.4 21.9 29.3 21.6 31.5 22.4" stroke="#0B2340" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M8.5 28.1C11.3 26.2 14.3 26.2 17.1 28.1C19.9 30 22.9 30 25.7 28.1C27.4 26.9 29.3 26.6 31.5 27.4" stroke="#0B2340" stroke-width="2" stroke-linecap="round" stroke-opacity="0.82"/>
+  </g>
+</svg>
