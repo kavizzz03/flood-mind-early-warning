@@ -113,8 +113,9 @@ export default function AppHeader({
   const [tier, setTier] = useState<HeaderTier>('xl');
   const [overflowCount, setOverflowCount] = useState(0);
   const [headerVisible, setHeaderVisible] = useState(true);
+  const [isScrolled, setIsScrolled] = useState(false);
   const [pillSize, setPillSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
-  const [showIntroLight, setShowIntroLight] = useState(() => shouldPlayHeaderSweep(pathname));
+  const [showIntroLight, setShowIntroLight] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const moreRef = useRef<HTMLDivElement | null>(null);
@@ -125,8 +126,8 @@ export default function AppHeader({
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const hamburgerRef = useRef<HTMLButtonElement | null>(null);
   const lastScrollYRef = useRef(0);
-  const accumDeltaRef = useRef(0);
   const scrollRafRef = useRef<number | null>(null);
+  const sweepDelayRef = useRef<number | null>(null);
 
   const anyHeaderOverlayOpen =
     menuOpen || moreOpen || mobileNavOpen || drawerMounted || emergencyOpen || selfAuthOpen;
@@ -161,68 +162,89 @@ export default function AppHeader({
     };
   }, [showIntroLight, pillSize.w, pillSize.h, pathname]);
 
-  // Smart scroll hide-on-down / reveal-on-up (rAF throttled, direction threshold, respects open menus)
+  // Morphing scroll state (rAF throttled with hysteresis to prevent flickering).
+  // Dashboard header ALWAYS remains visible throughout scroll; morphs from expanded to floating pill.
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const SCROLL_COLLAPSE_Y = 36;
+    const SCROLL_EXPAND_Y = 12;
+
     const readScrollY = () =>
       Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
-    lastScrollYRef.current = readScrollY();
-    accumDeltaRef.current = 0;
+
+    const syncScrollState = (fromUserScroll: boolean) => {
+      const y = readScrollY();
+      const delta = y - lastScrollYRef.current;
+      lastScrollYRef.current = y;
+
+      // Update morphing pill state with hysteresis so rapid scrolling never flickers
+      setIsScrolled((prev) => {
+        if (!prev && y > SCROLL_COLLAPSE_Y) {
+          // Trigger one-time perimeter light sweep ONLY on actual user scroll into the floating pill
+          if (fromUserScroll && !fadeOnScroll && shouldPlayHeaderSweep(pathname)) {
+            if (sweepDelayRef.current !== null) window.clearTimeout(sweepDelayRef.current);
+            sweepDelayRef.current = window.setTimeout(() => {
+              sweepDelayRef.current = null;
+              if (readScrollY() > SCROLL_EXPAND_Y && shouldPlayHeaderSweep(pathname)) {
+                setShowIntroLight(true);
+              }
+            }, 340);
+          }
+          return true;
+        }
+        if (prev && y < SCROLL_EXPAND_Y) {
+          if (sweepDelayRef.current !== null) {
+            window.clearTimeout(sweepDelayRef.current);
+            sweepDelayRef.current = null;
+          }
+          setShowIntroLight(false);
+          return false;
+        }
+        return prev;
+      });
+
+      // Only the Home page mobile overlay uses fadeOnScroll; dashboard header never hides
+      if (fadeOnScroll) {
+        if (anyHeaderOverlayOpen || y <= 24 || headerShellRef.current?.contains(document.activeElement)) {
+          setHeaderVisible(true);
+        } else if (y > 24 && delta >= 0) {
+          setHeaderVisible(false);
+        } else if (delta < -6) {
+          setHeaderVisible(true);
+        }
+      } else {
+        setHeaderVisible(true);
+      }
+    };
 
     const handleScroll = () => {
       if (scrollRafRef.current !== null) return;
       scrollRafRef.current = window.requestAnimationFrame(() => {
         scrollRafRef.current = null;
-        const y = readScrollY();
-        const delta = y - lastScrollYRef.current;
-        lastScrollYRef.current = y;
-
-        if (anyHeaderOverlayOpen || y <= 24) {
-          accumDeltaRef.current = 0;
-          setHeaderVisible(true);
-          return;
-        }
-        // Keep header visible while keyboard focus is inside it
-        if (headerShellRef.current?.contains(document.activeElement)) {
-          accumDeltaRef.current = 0;
-          setHeaderVisible(true);
-          return;
-        }
-
-        if (fadeOnScroll) {
-          if (y > 24 && delta >= 0) {
-            setHeaderVisible(false);
-          } else if (delta < -6 || y <= 24) {
-            setHeaderVisible(true);
-          }
-          return;
-        }
-
-        // Accumulate delta in the current scroll direction; reset on direction change
-        if ((delta > 0 && accumDeltaRef.current < 0) || (delta < 0 && accumDeltaRef.current > 0)) {
-          accumDeltaRef.current = delta;
-        } else {
-          accumDeltaRef.current += delta;
-        }
-
-        if (accumDeltaRef.current > 16 && y > 96) {
-          setHeaderVisible(false);
-          accumDeltaRef.current = 0;
-        } else if (accumDeltaRef.current < -10) {
-          setHeaderVisible(true);
-          accumDeltaRef.current = 0;
-        }
+        syncScrollState(true);
       });
     };
+
+    // Sync initial position after mount via rAF (never triggers scroll light sweep on load)
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      lastScrollYRef.current = readScrollY();
+      syncScrollState(false);
+    });
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', handleScroll);
       if (scrollRafRef.current !== null) {
         window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      if (sweepDelayRef.current !== null) {
+        window.clearTimeout(sweepDelayRef.current);
+        sweepDelayRef.current = null;
       }
     };
-  }, [anyHeaderOverlayOpen, fadeOnScroll]);
+  }, [anyHeaderOverlayOpen, fadeOnScroll, pathname]);
 
   const isControlledAuth = Boolean(onOpenAuth);
   const effectiveProfile = isControlledAuth ? profile : selfProfile;
@@ -598,22 +620,30 @@ export default function AppHeader({
   const isMobileTier = tier === 'mobile';
   const isIconOnlyTier = tier === 'md';
   const landslidesInline = !isMobileTier && !hiddenMatches.has('/landslides');
-  const isHeaderShown = headerVisible || anyHeaderOverlayOpen;
+  const isHeaderShown = !fadeOnScroll || headerVisible || anyHeaderOverlayOpen;
+  const isMorphPill = !fadeOnScroll && isScrolled;
+  const introSweepRadius = isMorphPill ? Math.max(1, (pillSize.h - 1) / 2) : 0;
 
   return (
     <>
-      {/* Stable layout spacer so fixed floating header never causes content jumps */}
+      {/* Stable layout spacer so fixed morphing header never causes content jumps */}
       {!overlayHero && (
         <div
           aria-hidden="true"
-          className="h-[68px] lg:h-[76px] pt-[env(safe-area-inset-top)] shrink-0"
+          className="h-[58px] lg:h-[64px] pt-[env(safe-area-inset-top)] shrink-0"
         />
       )}
 
-      {/* Fixed outer shell handles horizontal centering & viewport margins (width never changes) */}
+      {/* Fixed outer shell: flush/docked at top, floats with margins when scrolled */}
       <header
         ref={headerShellRef}
-        className="fixed top-0 left-0 right-0 z-50 px-3 sm:px-5 xl:px-6 pt-[calc(0.625rem+env(safe-area-inset-top))] sm:pt-[calc(0.75rem+env(safe-area-inset-top))] pointer-events-none"
+        className={`fixed top-0 left-0 right-0 z-50 pointer-events-none transition-[padding] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          isMorphPill
+            ? 'px-4 sm:px-6 lg:px-8 pt-[calc(0.625rem+env(safe-area-inset-top))] sm:pt-[calc(0.75rem+env(safe-area-inset-top))]'
+            : fadeOnScroll
+              ? 'px-3 sm:px-5 xl:px-6 pt-[calc(0.625rem+env(safe-area-inset-top))] sm:pt-[calc(0.75rem+env(safe-area-inset-top))]'
+              : 'px-0 pt-[env(safe-area-inset-top)]'
+        }`}
       >
         {/* Hidden measurement strip matching exact nav pill styling for ResizeObserver */}
         <div
@@ -639,19 +669,32 @@ export default function AppHeader({
           })}
         </div>
 
-        {/* Stable width-locked centered container; ONLY vertical translateY & opacity animate */}
-        <div className="max-w-[1380px] mx-auto w-full">
+        {/* Centered morphing container: full-width docked at top, contracts into floating pill on scroll */}
+        <div
+          className={`mx-auto w-full transition-[max-width] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            fadeOnScroll
+              ? 'max-w-[1380px]'
+              : isMorphPill
+                ? 'max-w-[94%] sm:max-w-[680px] lg:max-w-[1160px] xl:max-w-[1240px]'
+                : 'max-w-full'
+          }`}
+        >
           <div
             ref={headerPillRef}
-            className={`relative w-full px-2.5 sm:px-3.5 xl:px-4 h-[56px] lg:h-[62px] rounded-full bg-white/92 backdrop-blur-md border border-[#CBE3EA] shadow-[0_10px_28px_-10px_rgba(5,78,86,0.18),0_2px_8px_rgba(11,35,64,0.06)] flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none ${isHeaderShown
-              ? 'translate-y-0 opacity-100 pointer-events-auto'
-              : fadeOnScroll
-                ? '-translate-y-3 opacity-0 pointer-events-none'
-                : '-translate-y-[calc(100%+20px)] opacity-0 pointer-events-none'
-              }`}
+            className={`relative w-full flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 transition-[border-radius,box-shadow,background-color,border-color,height,padding,transform,opacity] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              fadeOnScroll
+                ? 'px-2.5 sm:px-3.5 xl:px-4 h-[56px] lg:h-[62px] rounded-full bg-white/92 backdrop-blur-md border border-[#CBE3EA] shadow-[0_10px_28px_-10px_rgba(5,78,86,0.18),0_2px_8px_rgba(11,35,64,0.06)]'
+                : isMorphPill
+                  ? 'px-3 sm:px-4 h-[54px] lg:h-[58px] rounded-full bg-white/75 backdrop-blur-xl backdrop-saturate-150 border border-[#BBD9E2]/90 shadow-[0_14px_34px_-12px_rgba(5,78,86,0.24),0_4px_12px_rgba(11,35,64,0.08)]'
+                  : 'px-4 sm:px-6 lg:px-8 h-[58px] lg:h-[64px] rounded-none bg-white/95 backdrop-blur-md border-b border-[#D8E7EC] shadow-[0_1px_6px_-2px_rgba(11,35,64,0.06)]'
+            } ${
+              isHeaderShown
+                ? 'translate-y-0 opacity-100 pointer-events-auto'
+                : '-translate-y-3 opacity-0 pointer-events-none'
+            }`}
           >
-            {/* One-time luminous teal perimeter light sweep on first load of Home & Dashboard */}
-            {showIntroLight && pillSize.w > 0 && pillSize.h > 0 && (
+            {/* One-time luminous teal perimeter light sweep when scrolled into floating pill */}
+            {showIntroLight && isMorphPill && pillSize.w > 0 && pillSize.h > 0 && (
               <svg
                 aria-hidden="true"
                 width={pillSize.w}
@@ -674,8 +717,8 @@ export default function AppHeader({
                   y="0.5"
                   width={Math.max(1, pillSize.w - 1)}
                   height={Math.max(1, pillSize.h - 1)}
-                  rx={Math.max(1, (pillSize.h - 1) / 2)}
-                  ry={Math.max(1, (pillSize.h - 1) / 2)}
+                  rx={fadeOnScroll ? Math.max(1, (pillSize.h - 1) / 2) : introSweepRadius}
+                  ry={fadeOnScroll ? Math.max(1, (pillSize.h - 1) / 2) : introSweepRadius}
                   pathLength={100}
                   stroke="#0EA5C6"
                   strokeOpacity="0.42"
@@ -690,8 +733,8 @@ export default function AppHeader({
                   y="0.5"
                   width={Math.max(1, pillSize.w - 1)}
                   height={Math.max(1, pillSize.h - 1)}
-                  rx={Math.max(1, (pillSize.h - 1) / 2)}
-                  ry={Math.max(1, (pillSize.h - 1) / 2)}
+                  rx={fadeOnScroll ? Math.max(1, (pillSize.h - 1) / 2) : introSweepRadius}
+                  ry={fadeOnScroll ? Math.max(1, (pillSize.h - 1) / 2) : introSweepRadius}
                   pathLength={100}
                   stroke={`url(#${headerLightGradId})`}
                   strokeOpacity="1"
@@ -802,7 +845,7 @@ export default function AppHeader({
                   {moreOpen && (
                     <div
                       role="menu"
-                      className="fm-dropdown-in absolute right-0 mt-2.5 w-52 rounded-2xl bg-white border border-[#DCE6EC] shadow-xl py-1.5 z-[80]"
+                      className="fm-dropdown-in absolute right-0 mt-2.5 w-52 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white border border-[#DCE6EC] shadow-xl py-1.5 z-[80]"
                     >
                       {overflowNavItems.map((item) => {
                         const active = pathname === item.match;
@@ -850,29 +893,21 @@ export default function AppHeader({
                 />
               )}
 
-              {/* Compact Emergency 117 pill */}
-              {isMobileTier ? (
-                <a
-                  href="tel:117"
-                  aria-label={t('emergency')}
-                  title={t('emergency')}
-                  className="h-9 min-[375px]:h-10 px-2.5 min-[375px]:px-3 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] active:scale-[0.97] text-white text-[13px] leading-[1.35] font-bold shadow-xs transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap flex-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#991B1B]"
-                >
-                  <i className="fas fa-phone-volume text-[13px] shrink-0" aria-hidden="true" />
-                  <span>117</span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setEmergencyModal(true)}
-                  aria-label={t('emergency')}
-                  title={t('emergency')}
-                  className="h-9 px-3 rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[13px] leading-[1.35] font-bold shadow-xs transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap flex-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#991B1B]"
-                >
-                  <i className="fas fa-phone-volume text-[13px] shrink-0" aria-hidden="true" />
-                  <span>117</span>
-                </button>
-              )}
+              {/* Compact Emergency 117 pill (opens Emergency Details Card on both mobile & desktop) */}
+              <button
+                type="button"
+                onClick={() => setEmergencyModal(true)}
+                aria-label={t('emergency')}
+                title={t('emergency')}
+                className={`${
+                  isMobileTier
+                    ? 'h-9 min-[375px]:h-10 px-2.5 min-[375px]:px-3 active:scale-[0.97]'
+                    : 'h-9 px-3'
+                } rounded-full bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[13px] leading-[1.35] font-bold shadow-xs transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap flex-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#991B1B]`}
+              >
+                <i className="fas fa-phone-volume text-[13px] shrink-0" aria-hidden="true" />
+                <span>117</span>
+              </button>
 
               {/* Sign in / Profile (Desktop only; lives inside mobile navigation drawer on <1024px) */}
               {!isMobileTier && (

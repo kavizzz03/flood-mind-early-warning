@@ -450,46 +450,46 @@ export default function LandslidesPageView() {
     </div>
   );
 
-  // Hero status pill styling
+  // Hero status pill styling (light dashboard theme)
   const heroStatusStyle = loading
     ? {
-        pill: 'bg-white/10 border-white/20 text-[#D7EDF3]',
-        dot: 'bg-[#5EEAD4]',
+        pill: 'bg-white/90 border-[#CBE3EA] text-[#0E5A64]',
+        dot: 'bg-[#087985]',
         label: t('statusChecking'),
       }
     : landslideFetchError
       ? {
-          pill: 'bg-red-500/20 border-red-400/50 text-red-100',
-          dot: 'bg-red-400',
+          pill: 'bg-[#FDF2F2] border-[#FECACA] text-[#991B1B]',
+          dot: 'bg-[#DC2626]',
           label: t('statusUnavailable'),
         }
       : activeBulletin
         ? activeHighestLevel === 'red'
           ? {
-              pill: 'bg-red-500/25 border-red-400/60 text-red-50',
-              dot: 'bg-red-400 animate-pulse motion-reduce:animate-none',
+              pill: 'bg-[#FDF2F2] border-[#FECACA] text-[#991B1B]',
+              dot: 'bg-[#DC2626] animate-pulse motion-reduce:animate-none',
               label: t('statusActive24h'),
             }
           : {
-              pill: 'bg-amber-500/20 border-amber-400/50 text-amber-100',
-              dot: 'bg-amber-400 animate-pulse motion-reduce:animate-none',
+              pill: 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]',
+              dot: 'bg-[#D97706] animate-pulse motion-reduce:animate-none',
               label: t('statusActive24h'),
             }
         : {
-            pill: 'bg-emerald-500/20 border-emerald-400/45 text-emerald-100',
-            dot: 'bg-emerald-400',
+            pill: 'bg-[#E9F7F1] border-[#B7DEC9] text-[#14532D]',
+            dot: 'bg-[#16A34A]',
             label: t('statusClear24h'),
           };
 
   const highestRiskDisplay = landslideFetchError
-    ? { label: t('heroValueUnavailable'), cls: 'text-red-200' }
+    ? { label: t('heroValueUnavailable'), cls: 'text-[#B91C1C]' }
     : activeHighestLevel === 'red'
-      ? { label: t('level3Short'), cls: 'text-red-300' }
+      ? { label: t('level3Short'), cls: 'text-[#DC2626]' }
       : activeHighestLevel === 'amber'
-        ? { label: t('level2Short'), cls: 'text-amber-300' }
+        ? { label: t('level2Short'), cls: 'text-[#B45309]' }
         : activeHighestLevel === 'yellow'
-          ? { label: t('level1Short'), cls: 'text-yellow-200' }
-          : { label: t('heroRiskNone'), cls: 'text-emerald-200' };
+          ? { label: t('level1Short'), cls: 'text-[#A16207]' }
+          : { label: t('heroRiskNone'), cls: 'text-[#0E5A64]' };
 
   const bulletinSourceName =
     activeBulletin?.metadata?.issuing_authority?.trim() || t('bulletinSourceDefault');
@@ -500,15 +500,15 @@ export default function LandslidesPageView() {
         <AppHeader selectedRiverId={selectedRiverId} riverName={activeRiver.name} />
 
         <main className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 flex-1">
-          {/* A. Professional Landslide Hero Section */}
-          <section className="rounded-2xl bg-gradient-to-br from-[#0B2340] via-[#103452] to-[#0E4A56] text-white border border-[#1E4E68] shadow-sm overflow-hidden">
-            <div className="p-5 sm:p-6 lg:p-7 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-5 lg:gap-7 items-center">
-              {/* Left: Title, status badge, description, sync info & risk legend */}
+          {/* A. Light-Theme Landslide Hero Banner */}
+          <section className="rounded-2xl bg-gradient-to-br from-[#EFF9F8] via-[#F6FBF9] to-[#E8F5F6] text-[#0B2340] border border-[#CDE4E8] shadow-[0_1px_3px_rgba(11,35,64,0.05)] overflow-hidden">
+            <div className="p-4 sm:p-6 lg:p-7 grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-5 lg:gap-8 items-center">
+              {/* Left: Status badge, heading, description, sync controls & risk legend */}
               <div className="space-y-3 min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {loading && showSkeleton ? (
                     <div
-                      className="h-6 w-48 rounded-full bg-white/15 animate-pulse motion-reduce:animate-none"
+                      className="h-6 w-48 rounded-full bg-[#DCECEF] animate-pulse motion-reduce:animate-none"
                       aria-hidden="true"
                     />
                   ) : (
@@ -524,7 +524,7 @@ export default function LandslidesPageView() {
                   )}
 
                   {syncedTimeLabel && !loading && (
-                    <span className="text-[11px] text-[#CBE3EA] font-medium">
+                    <span className="text-[11px] text-[#52657A] font-medium">
                       {syncedTimeLabel}
                     </span>
                   )}
@@ -534,7 +534,7 @@ export default function LandslidesPageView() {
                       type="button"
                       onClick={() => void loadData(true)}
                       disabled={refreshing}
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-[#D7EDF3] transition cursor-pointer disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-[#F0F9FA] border border-[#CBE3EA] text-[11px] font-semibold text-[#087985] shadow-[0_1px_2px_rgba(11,35,64,0.04)] transition cursor-pointer disabled:opacity-60"
                     >
                       <i
                         className={`fas fa-arrows-rotate text-[10px] ${
@@ -547,50 +547,50 @@ export default function LandslidesPageView() {
                   )}
                 </div>
 
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
+                <h1 className="text-2xl sm:text-[28px] lg:text-3xl font-black tracking-tight leading-tight text-[#0B2340]">
                   {t('pageTitle')}
                 </h1>
 
-                <p className="text-sm text-[#D7EDF3] leading-relaxed max-w-2xl">
+                <p className="text-sm text-[#475569] leading-relaxed max-w-2xl">
                   {t('pageDescription')}
                 </p>
 
                 {/* Official Severity Level Strip */}
                 <div className="pt-1 flex flex-wrap gap-2 text-[11px] font-bold">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#DC2626]/90 text-white border border-red-400/30">
-                    <span className="w-2 h-2 rounded-full bg-white shrink-0" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FDF2F2] text-[#991B1B] border border-[#FECACA]">
+                    <span className="w-2 h-2 rounded-full bg-[#DC2626] shrink-0" aria-hidden="true" />
                     {t('level3Short')}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#D97706]/95 text-white border border-amber-300/30">
-                    <span className="w-2 h-2 rounded-full bg-white shrink-0" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]">
+                    <span className="w-2 h-2 rounded-full bg-[#D97706] shrink-0" aria-hidden="true" />
                     {t('level2Short')}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EAB308]/95 text-[#0B2340] border border-yellow-200/40">
-                    <span className="w-2 h-2 rounded-full bg-[#0B2340] shrink-0" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FEFCE8] text-[#854D0E] border border-[#FEF08A]">
+                    <span className="w-2 h-2 rounded-full bg-[#EAB308] shrink-0" aria-hidden="true" />
                     {t('level1Short')}
                   </span>
                 </div>
               </div>
 
-              {/* Right: Compact Professional Status Summary Panel */}
-              <div className="rounded-xl bg-white/[0.07] border border-white/15 p-4 grid grid-cols-2 gap-3 min-w-0">
+              {/* Right: Clean White Summary Metric Cards */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 min-w-0">
                 {loading && showSkeleton ? (
                   [0, 1, 2, 3].map((i) => (
                     <div
                       key={i}
-                      className="rounded-lg bg-white/[0.06] border border-white/10 p-3 space-y-2 animate-pulse motion-reduce:animate-none"
+                      className="rounded-xl bg-white/90 border border-[#DCE9EE] p-3 sm:p-3.5 space-y-2 animate-pulse motion-reduce:animate-none"
                     >
-                      <div className="h-2.5 w-20 rounded bg-white/20" />
-                      <div className="h-4 w-24 rounded bg-white/30" />
+                      <div className="h-2.5 w-20 rounded bg-slate-200" />
+                      <div className="h-4 w-24 rounded bg-slate-100" />
                     </div>
                   ))
                 ) : (
                   <>
-                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
-                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                    <div className="rounded-xl bg-white border border-[#DCE9EE] shadow-[0_1px_3px_rgba(11,35,64,0.05)] p-3 sm:p-3.5 min-w-0 flex flex-col justify-between">
+                      <div className="text-[11px] font-semibold text-[#64748B] truncate">
                         {t('heroMetricActiveWarnings')}
                       </div>
-                      <div className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums truncate">
+                      <div className="text-sm sm:text-base font-extrabold text-[#0B2340] mt-1 tabular-nums truncate">
                         {loading
                           ? '—'
                           : landslideFetchError
@@ -599,11 +599,11 @@ export default function LandslidesPageView() {
                       </div>
                     </div>
 
-                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
-                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                    <div className="rounded-xl bg-white border border-[#DCE9EE] shadow-[0_1px_3px_rgba(11,35,64,0.05)] p-3 sm:p-3.5 min-w-0 flex flex-col justify-between">
+                      <div className="text-[11px] font-semibold text-[#64748B] truncate">
                         {t('heroMetricAffectedDistricts')}
                       </div>
-                      <div className="text-sm sm:text-base font-extrabold text-white mt-1 tabular-nums truncate">
+                      <div className="text-sm sm:text-base font-extrabold text-[#0B2340] mt-1 tabular-nums truncate">
                         {loading
                           ? '—'
                           : landslideFetchError
@@ -612,24 +612,24 @@ export default function LandslidesPageView() {
                       </div>
                     </div>
 
-                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
-                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                    <div className="rounded-xl bg-white border border-[#DCE9EE] shadow-[0_1px_3px_rgba(11,35,64,0.05)] p-3 sm:p-3.5 min-w-0 flex flex-col justify-between">
+                      <div className="text-[11px] font-semibold text-[#64748B] truncate">
                         {t('heroMetricHighestRisk')}
                       </div>
                       <div
                         className={`text-sm sm:text-base font-extrabold mt-1 truncate ${
-                          loading ? 'text-white/70' : highestRiskDisplay.cls
+                          loading ? 'text-[#64748B]' : highestRiskDisplay.cls
                         }`}
                       >
                         {loading ? '—' : highestRiskDisplay.label}
                       </div>
                     </div>
 
-                    <div className="rounded-lg bg-white/[0.05] border border-white/10 p-3 min-w-0">
-                      <div className="text-[11px] font-semibold text-[#B9DCE6] truncate">
+                    <div className="rounded-xl bg-white border border-[#DCE9EE] shadow-[0_1px_3px_rgba(11,35,64,0.05)] p-3 sm:p-3.5 min-w-0 flex flex-col justify-between">
+                      <div className="text-[11px] font-semibold text-[#64748B] truncate">
                         {t('heroMetricLatestUpdate')}
                       </div>
-                      <div className="text-xs sm:text-sm font-bold text-white mt-1 leading-snug break-words">
+                      <div className="text-xs sm:text-sm font-bold text-[#0B2340] mt-1 leading-snug break-words">
                         {loading
                           ? '—'
                           : landslideFetchError
@@ -913,7 +913,7 @@ export default function LandslidesPageView() {
                   id="landslide-district-select"
                   value={selectedDistrict}
                   onChange={(e) => handleDistrictChange(e.target.value)}
-                  className="w-full bg-white border border-[#BFE0E8] rounded-xl px-3.5 min-h-[48px] py-2.5 text-sm font-medium text-[#0B2340] focus:outline-none focus:border-[#087985] focus:ring-2 focus:ring-[#087985]/20 transition cursor-pointer"
+                  className="w-full min-w-0 max-w-full truncate bg-white border border-[#BFE0E8] rounded-xl px-3.5 min-h-[48px] py-2.5 text-base sm:text-sm font-medium text-[#0B2340] focus:outline-none focus:border-[#087985] focus:ring-2 focus:ring-[#087985]/20 transition cursor-pointer"
                 >
                   <option value="">{t('districtPlaceholder')}</option>
                   {districtOptions.map((d) => (
@@ -937,7 +937,7 @@ export default function LandslidesPageView() {
                   value={selectedArea}
                   disabled={!selectedDistrict}
                   onChange={(e) => handleAreaChange(e.target.value)}
-                  className="w-full bg-white border border-[#BFE0E8] rounded-xl px-3.5 min-h-[48px] py-2.5 text-sm font-medium text-[#0B2340] focus:outline-none focus:border-[#087985] focus:ring-2 focus:ring-[#087985]/20 transition cursor-pointer disabled:opacity-55 disabled:bg-[#F2F8FA] disabled:cursor-not-allowed"
+                  className="w-full min-w-0 max-w-full truncate bg-white border border-[#BFE0E8] rounded-xl px-3.5 min-h-[48px] py-2.5 text-base sm:text-sm font-medium text-[#0B2340] focus:outline-none focus:border-[#087985] focus:ring-2 focus:ring-[#087985]/20 transition cursor-pointer disabled:opacity-55 disabled:bg-[#F2F8FA] disabled:cursor-not-allowed"
                 >
                   <option value="">
                     {selectedDistrict ? t('areaPlaceholder') : t('areaPlaceholderDisabled')}

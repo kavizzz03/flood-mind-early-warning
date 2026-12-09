@@ -66,7 +66,7 @@ export default function BasinMappingCard({ riverKey, riverName, assignedStationI
           openModal();
         }
       }}
-      className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-5 space-y-2 h-full min-h-[380px] flex flex-col cursor-pointer hover:border-[#0E5A64]/50 transition focus:outline-none focus:ring-2 focus:ring-[#0E5A64]"
+      className="rounded-2xl bg-white border border-[#E6E1D6] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-5 space-y-2 h-full min-h-[240px] sm:min-h-[380px] w-full min-w-0 overflow-hidden flex flex-col cursor-pointer hover:border-[#0E5A64]/50 transition focus:outline-none focus:ring-2 focus:ring-[#0E5A64]"
     >
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -88,15 +88,15 @@ export default function BasinMappingCard({ riverKey, riverName, assignedStationI
       <p className="text-xs text-[#6B7280]">{tCharts('basinSubtitle', { river: riverName })}</p>
 
       {loading ? (
-        <div className="flex-1 rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] animate-pulse min-h-[260px] mt-2" />
+        <div className="flex-1 rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] animate-pulse min-h-[175px] sm:min-h-[260px] mt-2" />
       ) : visibleStations.length === 0 ? (
         <div className="flex-1 rounded-xl bg-[#FAF8F4] border border-[#E6E1D6] p-4 flex items-center justify-center text-xs text-[#6B7280] text-center mt-2">
           {tThresh('noStationsForRiver', { river: riverName })}
         </div>
       ) : (
         <>
-          {/* Mobile vertical bar list for crisp readability at 320-390px */}
-          <div className="md:hidden space-y-2.5 pt-2">
+          {/* Compact mobile vertical bar list bounded to avoid taking over the whole phone screen */}
+          <div className="md:hidden space-y-2 pt-1.5 max-h-[240px] overflow-y-auto pr-0.5">
             {visibleStations.map((s) => {
               const lvl = parseFloat(s.current_water_level) || 0;
               const minor = parseFloat(s.minor_flood_m) || 0;
@@ -117,7 +117,7 @@ export default function BasinMappingCard({ riverKey, riverName, assignedStationI
               return (
                 <div
                   key={s.id}
-                  className={`rounded-xl border p-3 space-y-1.5 ${
+                  className={`rounded-xl border px-2.5 py-2 space-y-1 ${
                     isOwn ? 'bg-[#E8F2F3]/60 border-[#0E5A64]/40' : 'bg-[#FAF8F4] border-[#E6E1D6]'
                   }`}
                 >
@@ -129,10 +129,10 @@ export default function BasinMappingCard({ riverKey, riverName, assignedStationI
                       {formatDecimal(lvl, locale, 2)} {unitM}
                     </span>
                   </div>
-                  <div className="w-full h-2.5 rounded-full bg-white border border-[#E6E1D6] overflow-hidden">
+                  <div className="w-full h-2 rounded-full bg-white border border-[#E6E1D6] overflow-hidden">
                     <div className={`h-full ${barColor} transition-all duration-500`} style={{ width: `${pct}%` }} />
                   </div>
-                  <div className="flex flex-wrap justify-between gap-1 text-xs font-mono text-[#6B7280]">
+                  <div className="flex flex-wrap justify-between gap-1 text-[10px] font-mono text-[#6B7280]">
                     <span>{tThresh('minorLine', { value: formatDecimal(minor, locale, 1) })}</span>
                     <span>{tThresh('majorLine', { value: formatDecimal(major, locale, 1) })}</span>
                     <span>{tThresh('criticalLine', { value: formatDecimal(crit, locale, 1) })}</span>

@@ -729,7 +729,7 @@ export default function MultiHazardOverviewMap({
                         }
                       }
                     }}
-                    className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#0F294A] focus:outline-none focus:border-blue-600"
+                    className="w-full min-w-0 max-w-full truncate bg-white border border-slate-200 rounded-xl px-2.5 min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-base sm:text-xs font-semibold text-[#0F294A] focus:outline-none focus:border-blue-600"
                   >
                     {stations.map((s) => (
                       <option key={s.id} value={s.id}>

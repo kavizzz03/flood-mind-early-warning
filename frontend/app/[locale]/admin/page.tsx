@@ -28,7 +28,6 @@ import GNZoneMap from '@/components/GNZoneMap';
 import AdminHelpDesk, { PercyRobotIcon } from '@/components/AdminHelpDesk';
 import MultiHazardOverviewMap, { type OverviewLandslideItem } from '@/components/MultiHazardOverviewMap';
 import { FloodMindMark } from '@/components/FloodMindLogo';
-import Footer from '@/components/Footer';
 
 type AdminTab = 'home' | 'overview' | 'ml' | 'dmc' | 'landslides' | 'rivers' | 'subscribers' | 'broadcast' | 'translations';
 type Severity = 'normal' | 'warning' | 'critical';
@@ -1309,7 +1308,7 @@ export default function AdminPortalPage() {
           </div>
         </header>
 
-        <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5 flex-1">
+        <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-5 pb-20 space-y-5 flex-1">
           {/* KPI Summary Row */}
           {stats && tab !== 'ml' && tab !== 'rivers' && tab !== 'home' && (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
@@ -3733,6 +3732,22 @@ export default function AdminPortalPage() {
                               setRvNameSi('');
                               setRvNameTa('');
                               await refreshAdminData();
+                              if (typeof window !== 'undefined') {
+                                try {
+                                  window.localStorage.setItem('floodmind_catalog_updated_at', String(Date.now()));
+                                } catch {
+                                  /* ignore */
+                                }
+                                if (typeof BroadcastChannel !== 'undefined') {
+                                  try {
+                                    const channel = new BroadcastChannel('floodmind_catalog_updates');
+                                    channel.postMessage({ type: 'catalog-updated', at: Date.now() });
+                                    channel.close();
+                                  } catch {
+                                    /* ignore */
+                                  }
+                                }
+                              }
                             } catch {
                               setNotice({ text: 'Failed to create river.', ok: false });
                             }
@@ -4870,8 +4885,6 @@ export default function AdminPortalPage() {
           {/* Module 7: Translation Reports */}
           {tab === 'translations' && <TranslationFeedbackAdmin />}
         </main>
-
-        <Footer variant="light" />
       </div>
 
       {/* Floating Bottom-Right Percy AI Robot Launcher (Hidden when Drawer is Open) */}

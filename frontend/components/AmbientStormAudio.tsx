@@ -354,7 +354,7 @@ export default function AmbientStormAudio({ lightningSignal }: AmbientStormAudio
       )}
 
       {enabled && showVolume && (
-        <div className="absolute right-0 top-full mt-2 w-48 rounded-xl bg-[#0B2340]/95 backdrop-blur-md border border-white/15 shadow-xl p-3 z-50">
+        <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-2 w-48 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[#0B2340]/95 backdrop-blur-md border border-white/15 shadow-xl p-3 z-50">
           <div className="flex items-center justify-between text-[11px] font-semibold text-[#CBD5E1] mb-2">
             <span>{tHero('audioVolumeLabel')}</span>
             <span className="tabular-nums text-[#18B6D2]">{Math.round(volume * 100)}%</span>
