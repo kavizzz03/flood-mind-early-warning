@@ -264,8 +264,17 @@ def trigger_ml_forecast(
 ) -> Dict[str, Any]:
     """Execute the Python 4-day XGBoost forecast pipeline for a selected river or all rivers."""
     river_scope = (body.river_key if body and body.river_key else river) or "all"
+    send_alert_emails = bool(body.send_alert_emails) if body else False
+    alert_email_scope = (body.alert_email_scope if body and body.alert_email_scope else "all")
+    alert_email_rivers = list(body.alert_email_rivers) if body and body.alert_email_rivers else []
     try:
-        return repo.run_ml_forecast(river_key=river_scope, trigger="manual")
+        return repo.run_ml_forecast(
+            river_key=river_scope,
+            trigger="manual",
+            send_alert_emails=send_alert_emails,
+            alert_email_scope=alert_email_scope,
+            alert_email_rivers=alert_email_rivers,
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Forecast pipeline error: {exc}") from exc
 
@@ -609,6 +618,9 @@ def admin_update_ml_scheduler(
             interval_key=body.interval_key,
             river_key=body.river_key,
             include_landslide_sync=body.include_landslide_sync,
+            auto_send_alert_emails=body.auto_send_alert_emails,
+            alert_email_scope=body.alert_email_scope,
+            alert_email_rivers=body.alert_email_rivers,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1219,7 +1231,15 @@ def admin_ingest_dmc(
     try:
         result = run_dmc_ingestion(repo, force=force, run_predictions=False)
         if run_predictions and result.get("status") == "completed" and int(result.get("total_ingested") or 0) > 0:
-            background_tasks.add_task(repo.run_ml_forecast, river_key="all", trigger="dmc_ingest")
+            sched_cfg = repo.get_ml_scheduler_status()
+            background_tasks.add_task(
+                repo.run_ml_forecast,
+                river_key="all",
+                trigger="dmc_ingest",
+                send_alert_emails=bool(sched_cfg.get("auto_send_alert_emails", False)),
+                alert_email_scope=str(sched_cfg.get("alert_email_scope") or "all"),
+                alert_email_rivers=list(sched_cfg.get("alert_email_rivers") or []),
+            )
             result["ml_forecast_triggered"] = True
         return result
     except Exception as exc:

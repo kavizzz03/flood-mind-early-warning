@@ -417,7 +417,14 @@ class FakeRepo:
             "total_logs": 166,
         }
 
-    def run_ml_forecast(self, river_key: Optional[str] = None, trigger: str = "manual") -> Dict[str, Any]:
+    def run_ml_forecast(
+        self,
+        river_key: Optional[str] = None,
+        trigger: str = "manual",
+        send_alert_emails: bool = False,
+        alert_email_scope: str = "all",
+        alert_email_rivers: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
         rk = (river_key or "all").strip().lower()
         target_stations = self.stations if rk in ("", "all") else [s for s in self.stations if s["river_key"] == rk]
         return {
@@ -427,6 +434,17 @@ class FakeRepo:
             "predictions_generated": len(target_stations) * 4,
             "generated_at": "2026-12-03 09:45:00",
             "timezone": "Asia/Colombo",
+            "alert_mail": {
+                "enabled": bool(send_alert_emails),
+                "scope": alert_email_scope,
+                "rivers": list(alert_email_rivers or []),
+                "risk_stations": 0,
+                "risk_station_names": [],
+                "matched_subscribers": 0,
+                "sent": 0,
+                "failed": 0,
+                "message": "OK",
+            },
         }
 
     def get_ml_scheduler_status(self) -> Dict[str, Any]:
@@ -439,6 +457,10 @@ class FakeRepo:
                 "interval_label": "Every 6 Hours",
                 "interval_minutes": 360,
                 "river_key": "all",
+                "auto_send_alert_emails": False,
+                "alert_email_scope": "all",
+                "alert_email_rivers": [],
+                "last_alert_mail": None,
                 "timezone": "Asia/Colombo",
                 "current_sl_time": "2026-12-03 09:45:00",
                 "last_run_at": None,
@@ -450,7 +472,14 @@ class FakeRepo:
         )
 
     def update_ml_scheduler(
-        self, enabled: bool, interval_key: str, river_key: str, include_landslide_sync: bool = True
+        self,
+        enabled: bool,
+        interval_key: str,
+        river_key: str,
+        include_landslide_sync: bool = True,
+        auto_send_alert_emails: bool = False,
+        alert_email_scope: str = "all",
+        alert_email_rivers: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         from app.repositories.firestore_repo import SCHEDULER_INTERVALS
 
@@ -464,6 +493,10 @@ class FakeRepo:
             "interval_minutes": mins,
             "river_key": river_key,
             "include_landslide_sync": include_landslide_sync,
+            "auto_send_alert_emails": auto_send_alert_emails,
+            "alert_email_scope": alert_email_scope,
+            "alert_email_rivers": list(alert_email_rivers or []),
+            "last_alert_mail": None,
             "timezone": "Asia/Colombo",
             "current_sl_time": "2026-12-03 09:45:00",
             "last_run_at": None,
@@ -768,7 +801,7 @@ def test_admin_and_alert_mail_systems(monkeypatch) -> None:
             smtp_port=587,
             smtp_user="alerts@floodmind.lk",
             smtp_password="app-password",
-            smtp_from_email="colombomc09@gmail.com",
+            smtp_from_email="noreply@floodmind.lk",
         ),
     )
 
