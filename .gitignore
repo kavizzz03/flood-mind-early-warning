@@ -34,3 +34,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Generated i18n validation reports
+i18n-review-report.md
+i18n-critical-review.md

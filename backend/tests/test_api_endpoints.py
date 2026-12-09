@@ -768,7 +768,7 @@ def test_admin_and_alert_mail_systems(monkeypatch) -> None:
             smtp_port=587,
             smtp_user="alerts@floodmind.lk",
             smtp_password="app-password",
-            smtp_from_email="colombomc09@gmail.com",
+            smtp_from_email="noreply@floodmind.lk",
         ),
     )
 
