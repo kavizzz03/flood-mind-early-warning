@@ -19,6 +19,10 @@ type TelemetryBackdropProps =
   | {
       kind: 'humidity';
       value: number | null;
+    }
+  | {
+      kind: 'wind';
+      value: number | null;
     };
 
 const RAIN_STREAKS = [
@@ -124,6 +128,41 @@ export default function TelemetryCardBackdrop(props: TelemetryBackdropProps) {
             '--fm-dur': dur,
           } as CSSProperties}
         />
+      </div>
+    );
+  }
+
+  if (props.kind === 'wind') {
+    const kmh = props.value ?? 10;
+    const isStrong = kmh >= 30;
+    const isBreezy = kmh >= 15 && kmh < 30;
+    const dur = isStrong ? '2.0s' : isBreezy ? '3.0s' : '4.2s';
+    const streaks = [
+      { top: '22%', width: '44%', delay: '0s' },
+      { top: '48%', width: '56%', delay: '0.9s' },
+      { top: '72%', width: '38%', delay: '1.7s' },
+    ];
+
+    return (
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-2xl" aria-hidden="true">
+        <div
+          className="absolute inset-0 opacity-[0.08]"
+          style={{
+            background: 'linear-gradient(120deg, transparent 20%, #087985 100%)',
+          }}
+        />
+        {streaks.map((s, idx) => (
+          <span
+            key={idx}
+            className="fm-telemetry-wind absolute left-0 h-[1.5px] rounded-full bg-[#087985]/20"
+            style={{
+              top: s.top,
+              width: s.width,
+              animationDelay: s.delay,
+              '--fm-dur': dur,
+            } as CSSProperties}
+          />
+        ))}
       </div>
     );
   }

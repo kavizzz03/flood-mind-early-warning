@@ -498,6 +498,32 @@ function DashboardContent() {
       ? cur.humidity
       : null;
 
+  const [windSpeedVal, setWindSpeedVal] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const lat = activeRiver.latitude;
+    const lon = activeRiver.longitude;
+    if (typeof lat !== 'number' || typeof lon !== 'number') return;
+
+    fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=wind_speed_10m`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        const v = data?.current?.wind_speed_10m;
+        setWindSpeedVal(typeof v === 'number' && Number.isFinite(v) ? v : null);
+      })
+      .catch(() => {
+        if (active) setWindSpeedVal(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeRiver.latitude, activeRiver.longitude]);
+
   const minorM = cur ? parseFloat(cur.minor_flood_m) || 0 : 0;
   const majorM = cur ? parseFloat(cur.major_flood_m) || 0 : 0;
   const criticalM = cur ? parseFloat(cur.critical_flood_m) || 8 : 8;
@@ -868,33 +894,30 @@ function DashboardContent() {
               </div>
             </button>
 
-            {/* 4. Station Humidity (Clickable -> Humidity History + real % bar) */}
-            <button
-              type="button"
-              onClick={() => openMetricHistory('humidity')}
-              className="group relative overflow-hidden fm-card-interactive text-left rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087985]"
+            {/* 4. Wind Speed (Live Open-Meteo wind_speed_10m in km/h) */}
+            <div
+              className="group relative overflow-hidden rounded-2xl bg-white border border-[#E2E8F0] shadow-[0_1px_3px_rgba(11,35,64,0.04)] p-3.5 sm:p-4 flex flex-col justify-between gap-2 h-full"
             >
-              <TelemetryCardBackdrop kind="humidity" value={humidityVal} />
+              <TelemetryCardBackdrop kind="wind" value={windSpeedVal} />
               <div className="relative z-10 flex items-start justify-between gap-2 w-full">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
-                  <span>{tRead('relativeHumidity')}</span>
-                  <i className="fas fa-arrow-up-right-from-square text-[9px] text-[#94A3B8] opacity-0 group-hover:opacity-100 transition" aria-hidden="true" />
+                  <span>Wind Speed</span>
                 </span>
                 <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#E6F4F7] border border-[#CBE3EA] flex items-center justify-center shrink-0">
-                  <i className="fas fa-droplet text-xs sm:text-sm text-[#087985]" aria-hidden="true" />
+                  <i className="fas fa-wind text-xs sm:text-sm text-[#087985]" aria-hidden="true" />
                 </div>
               </div>
 
               <div className="relative z-10 text-2xl sm:text-3xl font-extrabold text-[#0B2340] leading-tight tabular-nums">
-                {riverLoading ? (
-                  <span className="inline-block h-7 w-16 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
-                ) : humidityVal !== null ? (
+                {riverLoading && windSpeedVal === null ? (
+                  <span className="inline-block h-7 w-20 rounded-lg bg-[#E2E8F0] animate-pulse align-middle" aria-hidden="true" />
+                ) : windSpeedVal !== null ? (
                   <>
-                    {Math.round(humidityVal)}
-                    <span className="text-sm sm:text-base font-semibold text-[#64748B] ml-0.5">{unitPct}</span>
+                    {formatDecimal(windSpeedVal, locale, 1)}{' '}
+                    <span className="text-sm sm:text-base font-semibold text-[#64748B]">km/h</span>
                   </>
                 ) : (
-                  <span className="text-[#94A3B8] text-xl">-- {unitPct}</span>
+                  <span className="text-[#94A3B8] text-xl">-- km/h</span>
                 )}
               </div>
 
@@ -902,17 +925,17 @@ function DashboardContent() {
                 <div className="h-1.5 w-full rounded-full bg-[#EDF2F7] overflow-hidden" aria-hidden="true">
                   <div
                     className="h-full rounded-full bg-[#087985] transition-all duration-500"
-                    style={{ width: `${humidityVal !== null ? Math.min(100, Math.max(0, Math.round(humidityVal))) : 0}%` }}
+                    style={{ width: `${windSpeedVal !== null ? Math.min(100, Math.max(4, Math.round((windSpeedVal / 60) * 100))) : 0}%` }}
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748B]">
-                  <span className="truncate">{tRead('stationSensor')}</span>
+                  <span className="truncate">{tRead('surfaceWeather')}</span>
                   {recordedTimeLabel && (
                     <span className="text-[10px] text-[#94A3B8] whitespace-nowrap">{recordedTimeLabel}</span>
                   )}
                 </div>
               </div>
-            </button>
+            </div>
           </section>
 
           {/* Row 2: Mobile order: Thresholds -> Map -> Forecast | Desktop: Thresholds + Forecast (Left) | Map (Right) */}

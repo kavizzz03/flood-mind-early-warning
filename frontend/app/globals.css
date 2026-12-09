@@ -751,6 +751,13 @@ html[lang="ta"] select {
   100% { transform: translate3d(-8%, 0, 0); }
 }
 
+@keyframes fmTelemetryWind {
+  0% { transform: translate3d(-25%, 0, 0); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translate3d(115%, 0, 0); opacity: 0; }
+}
+
 .fm-telemetry-wave {
   animation: fmTelemetryWave var(--fm-dur, 9s) ease-in-out infinite;
   will-change: transform;
@@ -771,11 +778,17 @@ html[lang="ta"] select {
   will-change: transform;
 }
 
+.fm-telemetry-wind {
+  animation: fmTelemetryWind var(--fm-dur, 3.6s) linear infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fm-telemetry-wave,
   .fm-telemetry-rain,
   .fm-telemetry-breathe,
-  .fm-telemetry-mist {
+  .fm-telemetry-mist,
+  .fm-telemetry-wind {
     animation: none !important;
   }
 }
