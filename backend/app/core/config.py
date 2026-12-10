@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     firebase_credentials_path: str = "./serviceAccountKey.json"
     firebase_credentials_json: str = ""
+    firebase_credentials_b64: str = ""
     firebase_database_id: str = "default"
     firebase_database_url: str = ""
 
