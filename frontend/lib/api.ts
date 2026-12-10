@@ -1,4 +1,5 @@
 import type {
+  AdminDirectoryUser,
   AdminProfile,
   AdminStats,
   AuthResult,
@@ -34,7 +35,17 @@ async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+  if (!res.ok) {
+    let detail = `Request failed: ${res.status}`;
+    try {
+      const errJson = (await res.json()) as { detail?: string; message?: string; error?: string };
+      const msg = errJson.detail || errJson.message || errJson.error;
+      if (msg) detail = String(msg);
+    } catch {
+      // keep default status message
+    }
+    throw new Error(detail);
+  }
   return res.json();
 }
 
@@ -119,6 +130,49 @@ export const api = {
     send<{ success: boolean; message: string }>('PUT', `admin/subscribers/${encodeURIComponent(phone)}`, payload),
   adminDeleteSubscriber: (phone: string) =>
     send<{ success: boolean; message: string }>('DELETE', `admin/subscribers/${encodeURIComponent(phone)}`),
+  adminUsersDirectory: () => get<AdminDirectoryUser[]>('admin/users-directory'),
+  adminCreateDirectoryUser: (payload: {
+    target: 'both' | 'firestore' | 'firebase_auth';
+    phone_number?: string;
+    full_name: string;
+    email: string;
+    address?: string;
+    river_key?: string;
+    district?: string;
+    local_authority?: string;
+    gn_zone?: string;
+    language?: string;
+    password: string;
+    email_verified?: boolean;
+  }) => send<{ success: boolean; message: string; uid?: string; phone_number?: string }>('POST', 'admin/users-directory', payload),
+  adminUpdateDirectoryUser: (payload: {
+    target: 'both' | 'firestore' | 'firebase_auth';
+    uid?: string;
+    phone_number?: string;
+    original_phone_number?: string;
+    full_name?: string;
+    email?: string;
+    address?: string;
+    river_key?: string;
+    district?: string;
+    local_authority?: string;
+    gn_zone?: string;
+    language?: string;
+    password?: string;
+    disabled?: boolean;
+    email_verified?: boolean;
+  }) => send<{ success: boolean; message: string }>('PUT', 'admin/users-directory', payload),
+  adminDeleteDirectoryUser: (params: {
+    phone_number?: string;
+    uid?: string;
+    scope?: 'both' | 'firestore' | 'firebase_auth';
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.phone_number) qs.set('phone_number', params.phone_number);
+    if (params.uid) qs.set('uid', params.uid);
+    if (params.scope) qs.set('scope', params.scope);
+    return send<{ success: boolean; message: string }>('DELETE', `admin/users-directory?${qs.toString()}`);
+  },
   adminBroadcast: (recipients: { email: string; name: string; language?: string }[], subject: string, body: string) =>
     send<{ success: boolean; sent?: number; failed?: number; message?: string; last_error?: string }>(
       'POST',

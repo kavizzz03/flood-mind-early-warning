@@ -287,6 +287,46 @@ class AdminSubscriberIn(BaseModel):
     password: str = ""
 
 
+class AdminDirectoryUserIn(BaseModel):
+    target: Literal["both", "firestore", "firebase_auth"] = "both"
+    uid: str = ""
+    phone_number: str = ""
+    original_phone_number: str = ""
+    full_name: str = ""
+    email: str = ""
+    address: str = ""
+    river_key: str = ""
+    district: str = ""
+    local_authority: str = ""
+    gn_zone: str = ""
+    language: str = "en"
+    password: str = ""
+    disabled: Optional[bool] = None
+    email_verified: Optional[bool] = None
+
+
+class AdminDirectoryUserOut(BaseModel):
+    id: str
+    source: Literal["both", "firestore", "firebase_auth"]
+    uid: str = ""
+    phone_number: str = ""
+    full_name: str = ""
+    email: str = ""
+    address: str = ""
+    river_key: str = ""
+    district: str = ""
+    local_authority: str = ""
+    gn_zone: str = ""
+    language: str = "en"
+    auth_provider: str = ""
+    providers: List[str] = Field(default_factory=list)
+    email_verified: bool = False
+    disabled: bool = False
+    created_at: str = ""
+    updated_at: str = ""
+    last_sign_in_at: str = ""
+
+
 class BroadcastRecipientIn(BaseModel):
     email: str
     name: str = "Subscriber"
