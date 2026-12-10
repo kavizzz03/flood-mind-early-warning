@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from google.api_core.exceptions import ResourceExhausted
 from google.api_core.retry import Retry
 from google.cloud.firestore_v1 import Client as FirestoreClient
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.core.config import BASE_DIR, get_settings
 
@@ -234,15 +235,24 @@ class FirestoreRepository:
                 docs = self._load_local_landslides()
             if name == "water_level_logs":
                 docs = self._merge_local_water_logs(docs)
+            if name == "user_subscribers":
+                docs = self._merge_local_subscribers(docs, persist_snapshot=True)
             _COLLECTION_CACHE[name] = (now_ts, docs)
             return docs
         except Exception:
             if cached:
+                if name == "user_subscribers":
+                    return self._merge_local_subscribers(list(cached[1]), persist_snapshot=False)
                 return cached[1]
             if name == "landslide_reports":
                 fallback = self._load_local_landslides()
             elif name == "water_level_logs":
                 fallback = self._merge_local_water_logs([dict(r) for r in _load_seed_fallback().get(name, [])])
+            elif name == "user_subscribers":
+                fallback = self._merge_local_subscribers(
+                    [dict(r) for r in _load_seed_fallback().get(name, [])],
+                    persist_snapshot=False,
+                )
             else:
                 fallback = [dict(r) for r in _load_seed_fallback().get(name, [])]
             _COLLECTION_CACHE[name] = (now_ts, fallback)
@@ -1768,39 +1778,156 @@ class FirestoreRepository:
         return {"current": current, "forecast": forecast_out}
 
     # ------------------------------------------------------------------
-    # Subscribers & Admin Operations
+    # Subscribers & Admin Operations (429-Safe Mirror + Firestore Sync)
     # ------------------------------------------------------------------
-    def get_subscriber(self, phone_number: str) -> Optional[Dict[str, Any]]:
+    def _local_subscribers_path(self) -> Path:
+        return BASE_DIR.parent / "database" / "user_subscribers_mirror.json"
+
+    def _load_local_subscribers_state(self) -> Dict[str, Any]:
+        p = self._local_subscribers_path()
+        if not p.exists():
+            return {"upserts": {}, "deletes": []}
         try:
-            doc = self.db.collection("user_subscribers").document(phone_number).get(retry=None, timeout=5.0)
-            return doc.to_dict() if doc.exists else None
-        except ResourceExhausted:
-            return next(
-                (u for u in self._get_collection("user_subscribers") if str(u.get("phone_number")) == phone_number),
-                None,
-            )
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                upserts = raw.get("upserts")
+                deletes = raw.get("deletes")
+                return {
+                    "upserts": dict(upserts) if isinstance(upserts, dict) else {},
+                    "deletes": [str(x) for x in deletes] if isinstance(deletes, list) else [],
+                }
+        except Exception:
+            pass
+        return {"upserts": {}, "deletes": []}
+
+    def _save_local_subscribers_state(self, state: Dict[str, Any]) -> None:
+        try:
+            p = self._local_subscribers_path()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _merge_local_subscribers(
+        self,
+        base: List[Dict[str, Any]],
+        persist_snapshot: bool = False,
+    ) -> List[Dict[str, Any]]:
+        state = self._load_local_subscribers_state()
+        upserts: Dict[str, Dict[str, Any]] = state.get("upserts") or {}
+        deletes = {str(d).strip() for d in (state.get("deletes") or []) if str(d).strip()}
+
+        merged: Dict[str, Dict[str, Any]] = {}
+        for row in base:
+            phone = str(row.get("phone_number") or "").strip()
+            if not phone or phone in deletes:
+                continue
+            merged[phone] = dict(row)
+
+        for phone, local_row in upserts.items():
+            clean_phone = str(phone or local_row.get("phone_number") or "").strip()
+            if not clean_phone or clean_phone in deletes:
+                continue
+            existing = merged.get(clean_phone)
+            if existing is None:
+                merged[clean_phone] = dict(local_row)
+            else:
+                local_ts = str(local_row.get("updated_at") or local_row.get("created_at") or "")
+                remote_ts = str(existing.get("updated_at") or existing.get("created_at") or "")
+                if local_ts >= remote_ts:
+                    combined = dict(existing)
+                    combined.update(local_row)
+                    merged[clean_phone] = combined
+
+        if persist_snapshot and merged:
+            # Refresh local snapshot from live Firestore so future 429 quota windows still serve all real users.
+            snap_upserts = dict(upserts)
+            for phone, row in merged.items():
+                snap_upserts[phone] = dict(row)
+            self._save_local_subscribers_state({"upserts": snap_upserts, "deletes": sorted(deletes)})
+
+        return list(merged.values())
+
+    def get_subscriber(self, phone_number: str) -> Optional[Dict[str, Any]]:
+        phone = (phone_number or "").strip()
+        if not phone:
+            return None
+        state = self._load_local_subscribers_state()
+        deletes = {str(d).strip() for d in (state.get("deletes") or [])}
+        if phone in deletes:
+            return None
+
+        local_rec = (state.get("upserts") or {}).get(phone)
+        no_retry = Retry(predicate=lambda _exc: False, deadline=8.0)
+        try:
+            doc = self.db.collection("user_subscribers").document(phone).get(retry=no_retry, timeout=8.0)
+            if doc.exists:
+                remote_rec = doc.to_dict() or {}
+                if local_rec and str(local_rec.get("updated_at") or "") >= str(remote_rec.get("updated_at") or ""):
+                    combined = dict(remote_rec)
+                    combined.update(local_rec)
+                    return combined
+                return remote_rec
+        except Exception:
+            pass
+
+        if local_rec:
+            return dict(local_rec)
+        return next(
+            (u for u in self._get_collection("user_subscribers") if str(u.get("phone_number") or "").strip() == phone),
+            None,
+        )
 
     def get_subscriber_by_google_uid(self, google_uid: str) -> Optional[Dict[str, Any]]:
-        if not google_uid:
+        uid = (google_uid or "").strip()
+        if not uid:
             return None
-        matches = list(
-            self.db.collection("user_subscribers")
-            .where(filter=FieldFilter("google_uid", "==", google_uid))
-            .limit(1)
-            .stream()
+        no_retry = Retry(predicate=lambda _exc: False, deadline=8.0)
+        try:
+            matches = list(
+                self.db.collection("user_subscribers")
+                .where(filter=FieldFilter("google_uid", "==", uid))
+                .limit(1)
+                .stream(retry=no_retry, timeout=8.0)
+            )
+            if matches:
+                rec = matches[0].to_dict()
+                if rec:
+                    return rec
+        except Exception:
+            pass
+        return next(
+            (u for u in self._get_collection("user_subscribers") if str(u.get("google_uid") or "").strip() == uid),
+            None,
         )
-        return matches[0].to_dict() if matches else None
 
     def get_subscriber_by_email(self, email: str) -> Optional[Dict[str, Any]]:
-        if not email:
+        target = (email or "").strip()
+        if not target:
             return None
-        matches = list(
-            self.db.collection("user_subscribers")
-            .where(filter=FieldFilter("email", "==", email))
-            .limit(1)
-            .stream()
+        target_low = target.lower()
+        no_retry = Retry(predicate=lambda _exc: False, deadline=8.0)
+        try:
+            matches = list(
+                self.db.collection("user_subscribers")
+                .where(filter=FieldFilter("email", "==", target))
+                .limit(1)
+                .stream(retry=no_retry, timeout=8.0)
+            )
+            if matches:
+                rec = matches[0].to_dict()
+                if rec:
+                    return rec
+        except Exception:
+            pass
+        return next(
+            (
+                u
+                for u in self._get_collection("user_subscribers")
+                if str(u.get("email") or "").strip().lower() == target_low
+            ),
+            None,
         )
-        return matches[0].to_dict() if matches else None
 
     def list_subscribers(self) -> List[Dict[str, Any]]:
         subs = list(self._get_collection("user_subscribers"))
@@ -1817,6 +1944,7 @@ class FirestoreRepository:
                 "gn_zone": str(u.get("gn_zone", "")),
                 "language": str(u.get("language") or "en").lower() if str(u.get("language") or "en").lower() in ("en", "si", "ta") else "en",
                 "auth_provider": u.get("auth_provider"),
+                "google_uid": str(u.get("google_uid") or ""),
                 "created_at": str(u.get("created_at", "")),
                 "updated_at": str(u.get("updated_at", "")),
             }
@@ -1849,21 +1977,77 @@ class FirestoreRepository:
         now_str = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
         raw_lang = str(data.get("language") or "en").lower()
         lang = raw_lang if raw_lang in ("en", "si", "ta") else "en"
-        payload = {**data, "language": lang, "created_at": now_str, "updated_at": now_str}
-        self.db.collection("user_subscribers").document(data["phone_number"]).set(payload)
-        _invalidate_cache("user_subscribers")
+        phone = str(data["phone_number"]).strip()
+        payload = {**data, "phone_number": phone, "language": lang, "created_at": now_str, "updated_at": now_str}
+        no_retry = Retry(predicate=lambda _exc: False, deadline=8.0)
+        try:
+            self.db.collection("user_subscribers").document(phone).set(payload, retry=no_retry, timeout=8.0)
+        except Exception:
+            pass
+        state = self._load_local_subscribers_state()
+        state["upserts"][phone] = payload
+        state["deletes"] = [d for d in state.get("deletes", []) if str(d).strip() != phone]
+        self._save_local_subscribers_state(state)
+        cached = _COLLECTION_CACHE.get("user_subscribers")
+        if cached:
+            _COLLECTION_CACHE["user_subscribers"] = (
+                time.monotonic(),
+                self._merge_local_subscribers(list(cached[1]), persist_snapshot=False),
+            )
+        else:
+            _invalidate_cache("user_subscribers")
 
     def update_subscriber(self, phone_number: str, updates: Dict[str, Any]) -> None:
-        if "language" in updates:
-            raw_lang = str(updates["language"] or "en").lower()
-            updates["language"] = raw_lang if raw_lang in ("en", "si", "ta") else "en"
-        updates["updated_at"] = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
-        self.db.collection("user_subscribers").document(phone_number).update(updates)
-        _invalidate_cache("user_subscribers")
+        phone = str(phone_number).strip()
+        clean_updates = dict(updates)
+        if "language" in clean_updates:
+            raw_lang = str(clean_updates["language"] or "en").lower()
+            clean_updates["language"] = raw_lang if raw_lang in ("en", "si", "ta") else "en"
+        clean_updates["updated_at"] = _now_colombo().strftime("%Y-%m-%d %H:%M:%S")
+        no_retry = Retry(predicate=lambda _exc: False, deadline=8.0)
+        try:
+            self.db.collection("user_subscribers").document(phone).set(
+                clean_updates, merge=True, retry=no_retry, timeout=8.0
+            )
+        except Exception:
+            pass
+        state = self._load_local_subscribers_state()
+        base_rec = dict(state["upserts"].get(phone) or self.get_subscriber(phone) or {"phone_number": phone})
+        base_rec.update(clean_updates)
+        base_rec["phone_number"] = phone
+        state["upserts"][phone] = base_rec
+        state["deletes"] = [d for d in state.get("deletes", []) if str(d).strip() != phone]
+        self._save_local_subscribers_state(state)
+        cached = _COLLECTION_CACHE.get("user_subscribers")
+        if cached:
+            _COLLECTION_CACHE["user_subscribers"] = (
+                time.monotonic(),
+                self._merge_local_subscribers(list(cached[1]), persist_snapshot=False),
+            )
+        else:
+            _invalidate_cache("user_subscribers")
 
     def delete_subscriber(self, phone_number: str) -> None:
-        self.db.collection("user_subscribers").document(phone_number).delete()
-        _invalidate_cache("user_subscribers")
+        phone = str(phone_number).strip()
+        no_retry = Retry(predicate=lambda _exc: False, deadline=8.0)
+        try:
+            self.db.collection("user_subscribers").document(phone).delete(retry=no_retry, timeout=8.0)
+        except Exception:
+            pass
+        state = self._load_local_subscribers_state()
+        state["upserts"].pop(phone, None)
+        deletes = {str(d).strip() for d in state.get("deletes", []) if str(d).strip()}
+        deletes.add(phone)
+        state["deletes"] = sorted(deletes)
+        self._save_local_subscribers_state(state)
+        cached = _COLLECTION_CACHE.get("user_subscribers")
+        if cached:
+            _COLLECTION_CACHE["user_subscribers"] = (
+                time.monotonic(),
+                [u for u in cached[1] if str(u.get("phone_number") or "").strip() != phone],
+            )
+        else:
+            _invalidate_cache("user_subscribers")
 
     # ------------------------------------------------------------------
     # Translation Feedback
