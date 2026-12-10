@@ -25,6 +25,7 @@ export default function Footer({
     { href: '/analytics', label: tHeader('analytics') },
     { href: '/water-monitor', label: tHeader('liveMonitor') },
     { href: '/landslides', label: tHeader('landslides') },
+    { href: '/about', label: t('aboutLink') },
   ];
 
   return (
