@@ -148,23 +148,65 @@ class PostgresRepository:
         days: int = 7,
         end_before: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        since = _now_colombo() - timedelta(days=days)
+        end_dt: Optional[datetime] = None
+        if end_before:
+            try:
+                end_dt = datetime.fromisoformat(end_before.replace("Z", "").replace(" ", "T")).replace(tzinfo=None)
+            except ValueError:
+                end_dt = None
+
         with get_pg_conn() as conn, conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT recorded_at, scaled_depth_meters
-                FROM water_level_logs
-                WHERE station_id = %s AND recorded_at >= %s
-                ORDER BY recorded_at ASC;
-                """,
-                (station_id, since),
-            )
-            rows = cur.fetchall()
+            if end_dt is not None:
+                start_dt = end_dt - timedelta(days=days)
+                cur.execute(
+                    """
+                    SELECT recorded_at, GREATEST(0, scaled_depth_meters) AS scaled_depth_meters
+                    FROM water_level_logs
+                    WHERE station_id = %s AND recorded_at >= %s AND recorded_at < %s
+                    ORDER BY recorded_at ASC;
+                    """,
+                    (station_id, start_dt, end_dt),
+                )
+                rows = cur.fetchall()
+                if not rows:
+                    cur.execute(
+                        """
+                        SELECT MAX(recorded_at) AS prev_max
+                        FROM water_level_logs
+                        WHERE station_id = %s AND recorded_at < %s;
+                        """,
+                        (station_id, end_dt),
+                    )
+                    prev_row = cur.fetchone()
+                    if prev_row and prev_row["prev_max"] is not None:
+                        gap_start = prev_row["prev_max"] - timedelta(days=days)
+                        cur.execute(
+                            """
+                            SELECT recorded_at, GREATEST(0, scaled_depth_meters) AS scaled_depth_meters
+                            FROM water_level_logs
+                            WHERE station_id = %s AND recorded_at >= %s AND recorded_at <= %s
+                            ORDER BY recorded_at ASC;
+                            """,
+                            (station_id, gap_start, prev_row["prev_max"]),
+                        )
+                        rows = cur.fetchall()
+            else:
+                since = _now_colombo() - timedelta(days=days)
+                cur.execute(
+                    """
+                    SELECT recorded_at, GREATEST(0, scaled_depth_meters) AS scaled_depth_meters
+                    FROM water_level_logs
+                    WHERE station_id = %s AND recorded_at >= %s
+                    ORDER BY recorded_at ASC;
+                    """,
+                    (station_id, since),
+                )
+                rows = cur.fetchall()
 
         return [
             {
                 "recorded_at": _fmt_dt(r["recorded_at"]) or "",
-                "scaled_depth_meters": _fmt_decimal(r["scaled_depth_meters"], 2) or "0.00",
+                "scaled_depth_meters": _fmt_decimal(max(0.0, float(r["scaled_depth_meters"] or 0.0)), 2) or "0.00",
             }
             for r in rows
         ]
@@ -177,7 +219,7 @@ class PostgresRepository:
         with get_pg_conn() as conn, conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT scaled_depth_meters, recorded_at
+                SELECT GREATEST(0, scaled_depth_meters) AS scaled_depth_meters, recorded_at
                 FROM water_level_logs
                 WHERE station_id = %s AND recorded_at >= %s
                 ORDER BY recorded_at ASC;
@@ -191,7 +233,7 @@ class PostgresRepository:
         for r in rows:
             dt: datetime = r["recorded_at"]
             labels.append(dt.strftime("%H:%M") if range_key == "24h" else dt.strftime("%b %d %H:%M"))
-            values.append(float(r["scaled_depth_meters"] or 0.0))
+            values.append(round(max(0.0, float(r["scaled_depth_meters"] or 0.0)), 2))
 
         return {"labels": labels, "values": values}
 

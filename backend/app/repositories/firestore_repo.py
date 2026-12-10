@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from google.api_core.exceptions import ResourceExhausted
+from google.api_core.retry import Retry
 from google.cloud.firestore_v1 import Client as FirestoreClient
 
 from app.core.config import BASE_DIR, get_settings
@@ -20,6 +21,12 @@ _CACHE_TTL_SECONDS = 45.0
 _COLLECTION_TTL_OVERRIDES: Dict[str, float] = {
     "rivers": 15.0,
     "stations": 15.0,
+}
+_COLLECTION_STREAM_TIMEOUTS: Dict[str, float] = {
+    "water_level_logs": 15.0,
+    "future_predictions": 15.0,
+    "weather_forecast_logs": 12.0,
+    "administrative_zones": 12.0,
 }
 _COLLECTION_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
 _SEED_TABLES: Optional[Dict[str, List[Dict[str, Any]]]] = None
@@ -134,19 +141,53 @@ def _fmt_decimal(value: Any, places: int = 2) -> Optional[str]:
     return f"{float(value):.{places}f}"
 
 
-def _window_logs(logs_asc: List[Dict[str, Any]], delta: timedelta) -> List[Dict[str, Any]]:
-    """Filter ascending logs by [now - delta], falling back to [latest_recorded - delta] when historical."""
+def _non_neg_float(value: Any) -> Optional[float]:
+    if value is None or value == "":
+        return None
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _fmt_dt_str(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _window_logs(
+    logs_asc: List[Dict[str, Any]],
+    delta: timedelta,
+    min_points: int = 2,
+    fallback_count: int = 6,
+) -> List[Dict[str, Any]]:
+    """Filter ascending logs by [now - delta], falling back to [latest - delta] and recent tail when sparse."""
     if not logs_asc:
         return []
+    parsed: List[Tuple[datetime, Dict[str, Any]]] = []
+    for r in logs_asc:
+        dt = _parse_dt(r.get("recorded_at"))
+        if dt is not None:
+            parsed.append((dt, r))
+    if not parsed:
+        return []
+
     now = _now_colombo()
-    since_now = (now - delta).strftime("%Y-%m-%d %H:%M:%S")
-    recent = [r for r in logs_asc if str(r.get("recorded_at", "")) >= since_now]
-    if recent:
+    since_now = now - delta
+    recent = [r for dt, r in parsed if dt >= since_now]
+    if len(recent) >= min_points:
         return recent
 
-    latest_dt = _parse_dt(logs_asc[-1].get("recorded_at")) or now
-    since_latest = (latest_dt - delta).strftime("%Y-%m-%d %H:%M:%S")
-    return [r for r in logs_asc if str(r.get("recorded_at", "")) >= since_latest]
+    latest_dt = parsed[-1][0]
+    since_latest = latest_dt - delta
+    anchored = [r for dt, r in parsed if dt >= since_latest]
+    if len(anchored) >= min_points:
+        return anchored
+
+    if len(parsed) >= min_points:
+        keep = min(len(parsed), max(min_points, fallback_count))
+        return [r for _, r in parsed[-keep:]]
+
+    return anchored if anchored else [r for _, r in parsed]
 
 
 def _latest_predictions_for_station(preds: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -182,8 +223,13 @@ class FirestoreRepository:
         if cached and (now_ts - cached[0]) < ttl:
             return cached[1]
 
+        stream_timeout = _COLLECTION_STREAM_TIMEOUTS.get(name, 8.0)
+        no_retry = Retry(predicate=lambda _exc: False, deadline=stream_timeout)
         try:
-            docs = [doc.to_dict() for doc in self.db.collection(name).stream(retry=None, timeout=8.0)]
+            docs = [
+                doc.to_dict()
+                for doc in self.db.collection(name).stream(retry=no_retry, timeout=stream_timeout)
+            ]
             if name == "landslide_reports" and not docs:
                 docs = self._load_local_landslides()
             if name == "water_level_logs":
@@ -252,13 +298,146 @@ class FirestoreRepository:
                 continue
         return list(merged.values())
 
+    def _clean_station_logs(self, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Deduplicate (station_id, recorded_at), clamp non-negative water/rain, and sort chronologically."""
+        by_key: Dict[Tuple[int, str], Tuple[datetime, Dict[str, Any]]] = {}
+        for raw in rows:
+            dt = _parse_dt(raw.get("recorded_at"))
+            if dt is None:
+                continue
+            sid = int(raw.get("station_id", 0) or 0)
+            rec_str = _fmt_dt_str(dt)
+            depth = _non_neg_float(raw.get("scaled_depth_meters"))
+            rain = _non_neg_float(raw.get("rainfall"))
+            temp_val = None
+            if raw.get("temperature") is not None and raw.get("temperature") != "":
+                try:
+                    temp_val = float(raw["temperature"])
+                except (TypeError, ValueError):
+                    temp_val = None
+            hum_val = None
+            if raw.get("humidity") is not None and raw.get("humidity") != "":
+                try:
+                    hum_val = int(round(float(raw["humidity"])))
+                except (TypeError, ValueError):
+                    hum_val = None
+
+            cleaned = dict(raw)
+            cleaned["station_id"] = sid
+            cleaned["recorded_at"] = rec_str
+            if depth is not None:
+                cleaned["scaled_depth_meters"] = depth
+            if rain is not None:
+                cleaned["rainfall"] = rain
+            cleaned["temperature"] = temp_val
+            cleaned["humidity"] = hum_val
+
+            key = (sid, rec_str)
+            prev_pair = by_key.get(key)
+            if prev_pair is None:
+                by_key[key] = (dt, cleaned)
+            else:
+                prev = prev_pair[1]
+                merged = dict(prev)
+                for field in ("scaled_depth_meters", "rainfall", "temperature", "humidity", "alert_status", "raw_sensor_cm"):
+                    if cleaned.get(field) is not None:
+                        merged[field] = cleaned[field]
+                by_key[key] = (dt, merged)
+
+        ordered = sorted(by_key.values(), key=lambda pair: pair[0])
+        return [row for _, row in ordered]
+
+    def _build_weather_lookup(self) -> Dict[int, Dict[str, Tuple[Optional[float], Optional[int]]]]:
+        """Index DB weather_forecast_logs by station_id -> YYYY-MM-DD -> (temp_c, humidity)."""
+        lookup: Dict[int, Dict[str, Tuple[Optional[float], Optional[int]]]] = defaultdict(dict)
+        for row in self._get_collection("weather_forecast_logs"):
+            try:
+                sid = int(row.get("station_id", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            fdate = str(row.get("forecast_date") or "").strip()[:10]
+            if not sid or len(fdate) != 10:
+                continue
+            temp_val = None
+            if row.get("expected_temp_c") is not None and row.get("expected_temp_c") != "":
+                try:
+                    temp_val = float(row["expected_temp_c"])
+                except (TypeError, ValueError):
+                    temp_val = None
+            hum_val = None
+            if row.get("expected_humidity") is not None and row.get("expected_humidity") != "":
+                try:
+                    hum_val = int(round(float(row["expected_humidity"])))
+                except (TypeError, ValueError):
+                    hum_val = None
+            if temp_val is not None or hum_val is not None:
+                lookup[sid][fdate] = (temp_val, hum_val)
+        return lookup
+
+    def _enrich_station_weather(
+        self,
+        station_id: int,
+        logs_asc: List[Dict[str, Any]],
+        weather_lookup: Dict[int, Dict[str, Tuple[Optional[float], Optional[int]]]],
+    ) -> List[Dict[str, Any]]:
+        """Fill missing temperature/humidity on DMC-only rows using real DB weather_forecast_logs or prior station DB telemetry."""
+        station_weather = weather_lookup.get(station_id, {})
+        parsed_weather_dates: List[Tuple[datetime, Optional[float], Optional[int]]] = []
+        for date_str, (t_val, h_val) in station_weather.items():
+            w_dt = _parse_dt(date_str)
+            if w_dt is not None:
+                parsed_weather_dates.append((w_dt, t_val, h_val))
+
+        last_known_temp: Optional[float] = None
+        last_known_hum: Optional[int] = None
+        for r in logs_asc:
+            if r.get("temperature") is not None:
+                last_known_temp = float(r["temperature"])
+            if r.get("humidity") is not None:
+                last_known_hum = int(r["humidity"])
+
+        running_temp: Optional[float] = None
+        running_hum: Optional[int] = None
+        enriched: List[Dict[str, Any]] = []
+        for r in logs_asc:
+            item = dict(r)
+            cur_t = item.get("temperature")
+            cur_h = item.get("humidity")
+            if cur_t is not None:
+                running_temp = float(cur_t)
+            if cur_h is not None:
+                running_hum = int(cur_h)
+
+            if cur_t is None or cur_h is None:
+                dt = _parse_dt(item.get("recorded_at"))
+                matched_t: Optional[float] = None
+                matched_h: Optional[int] = None
+                if dt is not None and station_weather:
+                    exact = station_weather.get(dt.strftime("%Y-%m-%d"))
+                    if exact is not None:
+                        matched_t, matched_h = exact
+                    elif parsed_weather_dates:
+                        best = min(parsed_weather_dates, key=lambda x: abs((x[0] - dt).total_seconds()))
+                        if abs((best[0] - dt).total_seconds()) <= 4 * 86400:
+                            matched_t, matched_h = best[1], best[2]
+
+                if cur_t is None:
+                    fill_t = matched_t if matched_t is not None else (running_temp if running_temp is not None else last_known_temp)
+                    if fill_t is not None:
+                        item["temperature"] = fill_t
+                if cur_h is None:
+                    fill_h = matched_h if matched_h is not None else (running_hum if running_hum is not None else last_known_hum)
+                    if fill_h is not None:
+                        item["humidity"] = fill_h
+            enriched.append(item)
+        return enriched
+
     def _station_logs_asc(self, station_id: int) -> List[Dict[str, Any]]:
-        logs = [
+        raw_logs = [
             r for r in self._get_collection("water_level_logs")
             if int(r.get("station_id", 0) or 0) == station_id
         ]
-        logs.sort(key=lambda r: str(r.get("recorded_at", "")))
-        return logs
+        return self._clean_station_logs(raw_logs)
 
     # ------------------------------------------------------------------
     # Rivers
@@ -455,23 +634,38 @@ class FirestoreRepository:
         end_before: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         logs_asc = self._station_logs_asc(station_id)
+        if not logs_asc:
+            return []
+
         if end_before:
             end_dt = _parse_dt(end_before)
             if end_dt is not None:
-                start_dt = end_dt - timedelta(days=days)
-                logs = [
-                    r
+                earlier: List[Tuple[datetime, Dict[str, Any]]] = [
+                    (dt, r)
                     for r in logs_asc
-                    if (dt := _parse_dt(r.get("recorded_at"))) is not None and start_dt <= dt < end_dt
+                    if (dt := _parse_dt(r.get("recorded_at"))) is not None and dt < end_dt
                 ]
+                if not earlier:
+                    logs = []
+                else:
+                    start_dt = end_dt - timedelta(days=days)
+                    window = [r for dt, r in earlier if dt >= start_dt]
+                    if window:
+                        logs = window
+                    else:
+                        # Smoothly jump across multi-week DB gaps to the previous recorded batch.
+                        prev_latest_dt = earlier[-1][0]
+                        gap_start_dt = prev_latest_dt - timedelta(days=days)
+                        logs = [r for dt, r in earlier if dt >= gap_start_dt]
             else:
-                logs = _window_logs(logs_asc, timedelta(days=days))
+                logs = _window_logs(logs_asc, timedelta(days=days), min_points=2, fallback_count=8)
         else:
-            logs = _window_logs(logs_asc, timedelta(days=days))
+            logs = _window_logs(logs_asc, timedelta(days=days), min_points=2, fallback_count=8)
+
         return [
             {
                 "recorded_at": str(r.get("recorded_at", "")),
-                "scaled_depth_meters": _fmt_decimal(r.get("scaled_depth_meters", 0), 2) or "0.00",
+                "scaled_depth_meters": _fmt_decimal(_non_neg_float(r.get("scaled_depth_meters")) or 0.0, 2) or "0.00",
             }
             for r in logs
         ]
@@ -480,7 +674,8 @@ class FirestoreRepository:
         days_map = {"24h": 1, "4d": 4, "7d": 7, "30d": 30}
         days = days_map.get(range_key, 1)
         logs_asc = self._station_logs_asc(station_id)
-        logs = _window_logs(logs_asc, timedelta(days=days))
+        min_pts = 4 if range_key == "24h" else 2
+        logs = _window_logs(logs_asc, timedelta(days=days), min_points=min_pts, fallback_count=6)
 
         labels: List[str] = []
         values: List[float] = []
@@ -489,62 +684,57 @@ class FirestoreRepository:
             if dt is None:
                 continue
             labels.append(dt.strftime("%H:%M") if range_key == "24h" else dt.strftime("%b %d %H:%M"))
-            values.append(float(log.get("scaled_depth_meters") or 0.0))
+            values.append(round(_non_neg_float(log.get("scaled_depth_meters")) or 0.0, 2))
 
         return {"labels": labels, "values": values}
 
     def get_historical_matrix(self, range_key: str, river_key: Optional[str] = None) -> List[Dict[str, Any]]:
-        now = _now_colombo()
         delta_map = {
-            "6h": (timedelta(hours=6), "raw"),
-            "24h": (timedelta(hours=24), "raw"),
-            "2d": (timedelta(days=2), "hourly"),
-            "4d": (timedelta(days=4), "hourly"),
-            "7d": (timedelta(days=7), "hourly"),
-            "2w": (timedelta(days=14), "hourly"),
-            "1m": (timedelta(days=30), "hourly"),
-            "6m": (timedelta(days=180), "daily"),
-            "1y": (timedelta(days=365), "daily"),
+            "6h": (timedelta(hours=6), "raw", 4, 6),
+            "24h": (timedelta(hours=24), "raw", 4, 8),
+            "2d": (timedelta(days=2), "hourly", 4, 8),
+            "4d": (timedelta(days=4), "hourly", 4, 10),
+            "7d": (timedelta(days=7), "hourly", 2, 12),
+            "2w": (timedelta(days=14), "hourly", 2, 12),
+            "1m": (timedelta(days=30), "hourly", 2, 12),
+            "6m": (timedelta(days=180), "daily", 2, 12),
+            "1y": (timedelta(days=365), "daily", 2, 12),
         }
-        delta, mode = delta_map.get(range_key, delta_map["24h"])
+        delta, mode, min_points, fallback_count = delta_map.get(range_key, delta_map["24h"])
 
         stations = self._filter_stations_by_river(self._get_collection("stations"), river_key)
         stations.sort(key=lambda s: str(s.get("name", "")))
         station_ids = {int(s["id"]) for s in stations}
 
-        all_logs = [
-            row
-            for row in self._get_collection("water_level_logs")
-            if int(row.get("station_id", 0)) in station_ids
-        ]
-        since_now = (now - delta).strftime("%Y-%m-%d %H:%M:%S")
-        has_live = any(str(r.get("recorded_at", "")) >= since_now for r in all_logs)
-        if has_live:
-            since_str = since_now
-        elif all_logs:
-            max_recorded = max(str(r.get("recorded_at", "")) for r in all_logs)
-            ref_dt = _parse_dt(max_recorded) or now
-            since_str = (ref_dt - delta).strftime("%Y-%m-%d %H:%M:%S")
-        else:
-            since_str = since_now
+        raw_by_station: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+        for row in self._get_collection("water_level_logs"):
+            try:
+                sid = int(row.get("station_id", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            if sid in station_ids:
+                raw_by_station[sid].append(row)
 
-        logs_by_station: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
-        for row in all_logs:
-            if str(row.get("recorded_at", "")) >= since_str:
-                logs_by_station[int(row.get("station_id", 0))].append(row)
+        weather_lookup = self._build_weather_lookup()
 
         output: List[Dict[str, Any]] = []
         for st in stations:
             sid = int(st["id"])
-            st_logs = logs_by_station.get(sid, [])
-            st_logs.sort(key=lambda r: str(r.get("recorded_at", "")))
+            cleaned_logs = self._clean_station_logs(raw_by_station.get(sid, []))
+            enriched_logs = self._enrich_station_weather(sid, cleaned_logs, weather_lookup)
+            st_logs = _window_logs(
+                enriched_logs,
+                delta,
+                min_points=min_points,
+                fallback_count=fallback_count,
+            )
 
             if mode == "raw":
                 timeline = [
                     {
                         "recorded_at": str(r.get("recorded_at", "")),
-                        "scaled_depth_meters": _fmt_decimal(r.get("scaled_depth_meters"), 2),
-                        "rainfall": _fmt_decimal(r.get("rainfall"), 2),
+                        "scaled_depth_meters": _fmt_decimal(_non_neg_float(r.get("scaled_depth_meters")), 2),
+                        "rainfall": _fmt_decimal(_non_neg_float(r.get("rainfall")), 2),
                         "humidity": str(int(r["humidity"])) if r.get("humidity") is not None else None,
                         "temperature": _fmt_decimal(r.get("temperature"), 1),
                     }
@@ -562,8 +752,14 @@ class FirestoreRepository:
                 timeline = []
                 for key in sorted(buckets.keys()):
                     group = buckets[key]
-                    depths = [float(x["scaled_depth_meters"]) for x in group if x.get("scaled_depth_meters") is not None]
-                    rains = [float(x["rainfall"]) for x in group if x.get("rainfall") is not None]
+                    depths = [
+                        v for x in group
+                        if (v := _non_neg_float(x.get("scaled_depth_meters"))) is not None
+                    ]
+                    rains = [
+                        v for x in group
+                        if (v := _non_neg_float(x.get("rainfall"))) is not None
+                    ]
                     hums = [float(x["humidity"]) for x in group if x.get("humidity") is not None]
                     temps = [float(x["temperature"]) for x in group if x.get("temperature") is not None]
 
@@ -1512,7 +1708,7 @@ class FirestoreRepository:
         if not st:
             return {"current": None, "forecast": []}
 
-        logs = self._station_logs_asc(sid)
+        logs = self._enrich_station_weather(sid, self._station_logs_asc(sid), self._build_weather_lookup())
         latest = logs[-1] if logs else None
         current = {
             "district": az["district"],
@@ -1521,9 +1717,9 @@ class FirestoreRepository:
             "gn_zone": az["gn_zone"],
             "station_id": sid,
             "station_name": st["name"],
-            "scaled_depth_meters": _fmt_decimal(latest.get("scaled_depth_meters"), 2) if latest else None,
+            "scaled_depth_meters": _fmt_decimal(_non_neg_float(latest.get("scaled_depth_meters")), 2) if latest else None,
             "alert_status": latest.get("alert_status") if latest else None,
-            "rainfall": _fmt_decimal(latest.get("rainfall"), 2) if latest else None,
+            "rainfall": _fmt_decimal(_non_neg_float(latest.get("rainfall")), 2) if latest else None,
             "humidity": int(latest["humidity"]) if (latest and latest.get("humidity") is not None) else None,
             "temperature": _fmt_decimal(latest.get("temperature"), 1) if latest else None,
             "recorded_at": latest.get("recorded_at") if latest else None,

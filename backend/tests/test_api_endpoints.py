@@ -919,3 +919,153 @@ def test_landslide_endpoints_pagination_crud_and_service() -> None:
 
     deleted = client.delete(f"/api/admin/landslides/{doc_id}")
     assert deleted.status_code == 200
+
+
+def test_firestore_repo_history_matrix_dedup_gap_scroll_and_weather_enrichment() -> None:
+    """Verify real-DB history APIs handle per-station windows, deduplication, non-negative clamping, weather enrichment, and gap scrolling."""
+    from app.repositories.firestore_repo import FirestoreRepository
+
+    collections: Dict[str, List[Dict[str, Any]]] = {
+        "stations": [
+            {
+                "id": 17,
+                "name": "Nawalapitiya (Mahaweli Ganga)",
+                "river_key": "mahaweli",
+                "alert_flood_m": 3.5,
+                "minor_flood_m": 5.0,
+                "major_flood_m": 6.0,
+                "critical_flood_m": 7.5,
+                "is_active": True,
+            },
+            {
+                "id": 20,
+                "name": "Weraganthota (Mahaweli Ganga)",
+                "river_key": "mahaweli",
+                "alert_flood_m": 5.0,
+                "minor_flood_m": 6.0,
+                "major_flood_m": 8.0,
+                "critical_flood_m": 9.5,
+                "is_active": True,
+            },
+            {
+                "id": 21,
+                "name": "Manampitiya (Mahaweli Ganga)",
+                "river_key": "mahaweli",
+                "alert_flood_m": 3.0,
+                "minor_flood_m": 4.3,
+                "major_flood_m": 6.0,
+                "critical_flood_m": 7.5,
+                "is_active": True,
+            },
+        ],
+        "administrative_zones": [
+            {
+                "district": "Badulla",
+                "local_authority": "Badulla Municipal Council",
+                "gn_zone": "Alugolla",
+                "station_id": 20,
+                "river_key": "mahaweli",
+            }
+        ],
+        "weather_forecast_logs": [
+            {
+                "station_id": 17,
+                "forecast_date": "2026-12-10",
+                "expected_rainfall_mm": 12.0,
+                "expected_temp_c": 24.4,
+                "expected_humidity": 87,
+            },
+            {
+                "station_id": 20,
+                "forecast_date": "2026-12-10",
+                "expected_rainfall_mm": 8.5,
+                "expected_temp_c": 27.3,
+                "expected_humidity": 81,
+            },
+            {
+                "station_id": 21,
+                "forecast_date": "2026-12-09",
+                "expected_rainfall_mm": 15.0,
+                "expected_temp_c": 29.1,
+                "expected_humidity": 79,
+            },
+        ],
+        "water_level_logs": [
+            # Station 17: includes 3 identical duplicates at 2026-12-10 09:30:00 + Aug gap batch
+            {"station_id": 17, "recorded_at": "2026-08-20 09:00:00", "scaled_depth_meters": 1.10, "rainfall": 2.0, "temperature": 23.5, "humidity": 85},
+            {"station_id": 17, "recorded_at": "2026-08-20 15:00:00", "scaled_depth_meters": 1.25, "rainfall": 4.0, "temperature": 24.0, "humidity": 86},
+            {"station_id": 17, "recorded_at": "2026-12-08 15:30:00", "scaled_depth_meters": 1.40, "rainfall": 5.0, "temperature": None, "humidity": None},
+            {"station_id": 17, "recorded_at": "2026-12-09 12:30:00", "scaled_depth_meters": 1.55, "rainfall": 6.0, "temperature": None, "humidity": None},
+            {"station_id": 17, "recorded_at": "2026-12-10 00:30:00", "scaled_depth_meters": 1.65, "rainfall": 8.0, "temperature": None, "humidity": None},
+            {"station_id": 17, "recorded_at": "2026-12-10 09:30:00", "scaled_depth_meters": 1.70, "rainfall": 10.0, "temperature": None, "humidity": None},
+            {"station_id": 17, "recorded_at": "2026-12-10 09:30:00", "scaled_depth_meters": 1.70, "rainfall": 10.0, "temperature": None, "humidity": None},
+            {"station_id": 17, "recorded_at": "2026-12-10 09:30:00", "scaled_depth_meters": 1.70, "rainfall": 10.0, "temperature": None, "humidity": None},
+            # Station 20: contains negative water level that MUST be clamped to 0.00
+            {"station_id": 20, "recorded_at": "2026-12-09 09:30:00", "scaled_depth_meters": -0.45, "rainfall": -1.2, "temperature": None, "humidity": None},
+            {"station_id": 20, "recorded_at": "2026-12-10 09:30:00", "scaled_depth_meters": 1.20, "rainfall": 3.5, "temperature": None, "humidity": None},
+            # Station 21 (Manampitiya): lags 18 hours behind stations 17 & 20
+            {"station_id": 21, "recorded_at": "2026-12-08 09:30:00", "scaled_depth_meters": 4.10, "rainfall": 11.0, "temperature": 28.8, "humidity": 80},
+            {"station_id": 21, "recorded_at": "2026-12-08 18:30:00", "scaled_depth_meters": 4.25, "rainfall": 14.0, "temperature": None, "humidity": None},
+            {"station_id": 21, "recorded_at": "2026-12-09 09:30:00", "scaled_depth_meters": 4.40, "rainfall": 18.0, "temperature": None, "humidity": None},
+            {"station_id": 21, "recorded_at": "2026-12-09 15:30:00", "scaled_depth_meters": 4.55, "rainfall": 19.0, "temperature": None, "humidity": None},
+        ],
+        "future_predictions": [],
+    }
+
+    repo = FirestoreRepository(db=None)  # type: ignore[arg-type]
+    repo._get_collection = lambda name: [dict(r) for r in collections.get(name, [])]  # type: ignore[method-assign]
+
+    # 1. Historical matrix: 6h/24h must NOT wipe out lagging Station 21, must deduplicate Station 17, clamp Station 20 >= 0, and enrich weather
+    for rng in ("6h", "24h", "2d", "7d", "1y"):
+        matrix = repo.get_historical_matrix(rng, "mahaweli")
+        assert len(matrix) == 3
+        by_id = {m["station_metadata"]["id"]: m["timeline_logs"] for m in matrix}
+        assert len(by_id[21]) >= 2, f"Station 21 must never be empty for {rng}"
+        assert all(float(row["scaled_depth_meters"]) >= 0.0 for row in by_id[20])
+        assert all(float(row["rainfall"]) >= 0.0 for row in by_id[20] if row["rainfall"] is not None)
+        assert all(row["temperature"] is not None and row["humidity"] is not None for row in by_id[17])
+        assert all(row["temperature"] is not None and row["humidity"] is not None for row in by_id[21])
+
+    # Confirm deduplication prevented triple-counting Station 17's 10.0 mm rainfall at 2026-12-10 09:00
+    matrix_2d = {m["station_metadata"]["id"]: m["timeline_logs"] for m in repo.get_historical_matrix("2d", "mahaweli")}
+    st17_latest_bucket = next(r for r in matrix_2d[17] if r["recorded_at"] == "2026-12-10 09:00")
+    assert st17_latest_bucket["rainfall"] == "10.00"
+
+    # 2. Station history gap scrolling: scrolling before Dec batch smoothly discovers Aug batch, then exhausts
+    h_initial = repo.get_station_history(17, days=7)
+    assert len(h_initial) == 4  # deduplicated from 6 Dec rows
+    assert h_initial[0]["recorded_at"] == "2026-12-08 15:30:00"
+
+    h_earlier = repo.get_station_history(17, days=14, end_before=h_initial[0]["recorded_at"])
+    assert len(h_earlier) == 2
+    assert h_earlier[0]["recorded_at"] == "2026-08-20 09:00:00"
+
+    h_done = repo.get_station_history(17, days=14, end_before=h_earlier[0]["recorded_at"])
+    assert h_done == []
+
+    # 3. Analytics series & Zone Data weather enrichment + non-negative clamping
+    series = repo.get_analytics_series("24h", 20)
+    assert len(series["values"]) == 2
+    assert min(series["values"]) == 0.0
+
+    zd = repo.get_zone_data("Alugolla", "mahaweli")
+    assert zd["current"]["temperature"] == "27.3"
+    assert zd["current"]["humidity"] == 81
+    assert float(zd["current"]["scaled_depth_meters"]) >= 0.0
+
+    # 4. Wire through FastAPI TestClient to confirm schema compatibility
+    app.dependency_overrides[get_repo] = lambda: repo
+    app.dependency_overrides[get_firestore_repo] = lambda: repo
+    try:
+        client = TestClient(app)
+        r_mat = client.get("/api/historical-matrix?range=24h&river=mahaweli")
+        assert r_mat.status_code == 200
+        assert len(r_mat.json()) == 3
+        r_hist = client.get("/api/station-history?station_id=17&days=7")
+        assert r_hist.status_code == 200
+        assert len(r_hist.json()) == 4
+        r_an = client.get("/api/analytics-series?range=24h&station_id=20")
+        assert r_an.status_code == 200
+        assert min(r_an.json()["values"]) == 0.0
+    finally:
+        app.dependency_overrides.clear()
