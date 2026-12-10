@@ -258,3 +258,25 @@ export interface WeatherProviderConfig {
   last_fallback_reason: string | null;
 }
 
+export interface AdminDirectoryUser {
+  id: string;
+  source: 'both' | 'firestore' | 'firebase_auth';
+  uid: string;
+  phone_number: string;
+  full_name: string;
+  email: string;
+  address: string;
+  river_key: string;
+  district: string;
+  local_authority: string;
+  gn_zone: string;
+  language: string;
+  auth_provider: string;
+  providers: string[];
+  email_verified: boolean;
+  disabled: boolean;
+  created_at: string;
+  updated_at: string;
+  last_sign_in_at: string;
+}
+

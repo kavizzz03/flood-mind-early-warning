@@ -10,6 +10,7 @@ import heroRiverImg from '@/image/hero-river.jpg';
 import WeatherAtmosphere from '@/components/WeatherAtmosphere';
 import { KELANI_ZONES } from '@/lib/kelaniZones';
 import type {
+  AdminDirectoryUser,
   AdminProfile,
   AdminStats,
   MLSchedulerStatus,
@@ -246,6 +247,7 @@ export default function AdminPortalPage() {
   const [rivers, setRivers] = useState<RiverInfo[]>([]);
   const [stations, setStations] = useState<StationInfo[]>([]);
   const [subscribers, setSubscribers] = useState<Profile[]>([]);
+  const [directoryUsers, setDirectoryUsers] = useState<AdminDirectoryUser[]>([]);
   const [locations, setLocations] = useState<Zone[]>([]);
   const [scheduler, setScheduler] = useState<MLSchedulerStatus | null>(null);
   const [accuracyReport, setAccuracyReport] = useState<PredictionAccuracyReport | null>(null);
@@ -276,16 +278,28 @@ export default function AdminPortalPage() {
   const [showAllAccuracyRows, setShowAllAccuracyRows] = useState(false);
 
   const [search, setSearch] = useState('');
+  const [subSourceFilter, setSubSourceFilter] = useState<'all' | 'firestore_all' | 'both' | 'firestore' | 'firebase_auth'>('all');
+  const [subRiverFilter, setSubRiverFilter] = useState<string>('all');
+  const [subDistrictFilter, setSubDistrictFilter] = useState<string>('');
+  const [subLangFilter, setSubLangFilter] = useState<'all' | 'en' | 'si' | 'ta'>('all');
+  const [subStatusFilter, setSubStatusFilter] = useState<'all' | 'active' | 'disabled' | 'verified' | 'unverified'>('all');
+  const [subPage, setSubPage] = useState(1);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
 
-  // Add/Edit Subscriber state
-  const [editingPhone, setEditingPhone] = useState<string | null>(null);
+  // Add/Edit Unified Directory User (Firestore + Firebase Auth) state
+  const [editingUser, setEditingUser] = useState<AdminDirectoryUser | null>(null);
+  const [formTarget, setFormTarget] = useState<'both' | 'firestore' | 'firebase_auth'>('both');
   const [formPhone, setFormPhone] = useState('');
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formAddress, setFormAddress] = useState('');
   const [formPassword, setFormPassword] = useState('');
+  const [formLanguage, setFormLanguage] = useState<'en' | 'si' | 'ta'>('en');
+  const [formRiver, setFormRiver] = useState<string>('');
   const [formZone, setFormZone] = useState<ZoneSelection>(emptyZone);
+  const [formDisabled, setFormDisabled] = useState(false);
+  const [formEmailVerified, setFormEmailVerified] = useState(false);
+  const [subSaving, setSubSaving] = useState(false);
 
   // Broadcast & Alert Mail state
   const [bcDistrict, setBcDistrict] = useState('');
@@ -390,6 +404,7 @@ export default function AdminPortalPage() {
           api.adminSubscribers(),
           api.adminMailStatus().catch(() => null),
           api.adminMailRecipients().catch(() => []),
+          api.adminUsersDirectory().catch(() => []),
         ]).then((res) => {
           onStepUpdate?.('firebase', 'done');
           return res;
@@ -423,12 +438,39 @@ export default function AdminPortalPage() {
           return res;
         });
 
-        const [[st, subs, mStatus, mRecs], [rvs, sta, locs], [sched, acc, wCfg], [lsRes, dmcRes]] =
+        const [[st, subs, mStatus, mRecs, dirUsers], [rvs, sta, locs], [sched, acc, wCfg], [lsRes, dmcRes]] =
           await Promise.all([firebaseGroup, basinsGroup, mlGroup, pipelinesGroup]);
         setStats(st);
         setRivers(rvs);
         setStations(sta);
         setSubscribers(subs);
+        if (Array.isArray(dirUsers) && dirUsers.length > 0) {
+          setDirectoryUsers(dirUsers);
+        } else {
+          setDirectoryUsers(
+            subs.map((s) => ({
+              id: `fs:${s.phone_number}`,
+              source: 'firestore' as const,
+              uid: '',
+              phone_number: s.phone_number,
+              full_name: s.full_name,
+              email: s.email,
+              address: s.address,
+              river_key: s.river_key || 'kelani',
+              district: s.district,
+              local_authority: s.local_authority,
+              gn_zone: s.gn_zone,
+              language: s.language || 'en',
+              auth_provider: s.auth_provider || 'password',
+              providers: [s.auth_provider || 'password'],
+              email_verified: false,
+              disabled: false,
+              created_at: s.created_at || '',
+              updated_at: s.updated_at || '',
+              last_sign_in_at: '',
+            })),
+          );
+        }
         setLocations(locs.length > 0 ? locs : KELANI_ZONES);
         setScheduler(sched);
         setSchedEnabled(sched.enabled);
@@ -678,54 +720,132 @@ export default function AdminPortalPage() {
   };
 
   const resetSubForm = () => {
-    setEditingPhone(null);
+    setEditingUser(null);
+    setFormTarget('both');
     setFormPhone('');
     setFormName('');
     setFormEmail('');
     setFormAddress('');
     setFormPassword('');
+    setFormLanguage('en');
+    setFormRiver('');
     setFormZone(emptyZone);
+    setFormDisabled(false);
+    setFormEmailVerified(false);
   };
 
-  const startEdit = (u: Profile) => {
-    setEditingPhone(u.phone_number);
-    setFormPhone(u.phone_number);
-    setFormName(u.full_name);
-    setFormEmail(u.email);
-    setFormAddress(u.address);
+  const startEditDirectoryUser = (u: AdminDirectoryUser) => {
+    setEditingUser(u);
+    setFormTarget(u.source);
+    setFormPhone(u.phone_number || '');
+    setFormName(u.full_name || '');
+    setFormEmail(u.email || '');
+    setFormAddress(u.address || '');
     setFormPassword('');
-    setFormZone({ district: u.district, local_authority: u.local_authority, gn_zone: u.gn_zone });
+    const lang = u.language === 'si' || u.language === 'ta' ? u.language : 'en';
+    setFormLanguage(lang);
+    setFormRiver(u.river_key || '');
+    setFormZone({
+      district: u.district || '',
+      local_authority: u.local_authority || '',
+      gn_zone: u.gn_zone || '',
+    });
+    setFormDisabled(Boolean(u.disabled));
+    setFormEmailVerified(Boolean(u.email_verified));
     setTab('subscribers');
   };
 
-  const saveSubscriber = async (e: React.FormEvent) => {
+  const saveDirectoryUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
-    const payload = {
-      phone_number: formPhone,
-      full_name: formName,
-      email: formEmail,
-      address: formAddress,
-      district: formZone.district,
-      local_authority: formZone.local_authority,
-      gn_zone: formZone.gn_zone,
-      password: formPassword,
-    };
-    const res = editingPhone
-      ? await api.adminUpdateSubscriber(editingPhone, payload)
-      : await api.adminAddSubscriber(payload);
-    setNotice({ text: res.message, ok: res.success });
-    if (res.success) {
-      resetSubForm();
-      await refreshAdminData();
+    setSubSaving(true);
+    try {
+      const payload = {
+        target: editingUser
+          ? editingUser.source === 'firebase_auth' && formPhone.trim() && formZone.gn_zone
+            ? ('both' as const)
+            : formTarget
+          : formTarget,
+        uid: editingUser?.uid || '',
+        phone_number: formPhone.trim(),
+        original_phone_number: editingUser?.phone_number || '',
+        full_name: formName.trim(),
+        email: formEmail.trim(),
+        address: formAddress.trim(),
+        river_key: formRiver,
+        district: formZone.district,
+        local_authority: formZone.local_authority,
+        gn_zone: formZone.gn_zone,
+        language: formLanguage,
+        password: formPassword,
+        disabled: editingUser?.uid ? formDisabled : undefined,
+        email_verified: editingUser?.uid || formTarget !== 'firestore' ? formEmailVerified : undefined,
+      };
+      const res = editingUser
+        ? await api.adminUpdateDirectoryUser(payload)
+        : await api.adminCreateDirectoryUser(payload);
+      setNotice({ text: res.message, ok: res.success });
+      if (res.success) {
+        resetSubForm();
+        await refreshAdminData();
+      }
+    } catch (err) {
+      setNotice({
+        text: err instanceof Error ? err.message : 'Unable to save user record.',
+        ok: false,
+      });
+    } finally {
+      setSubSaving(false);
     }
   };
 
-  const removeSubscriber = async (phone: string) => {
-    if (!confirm(`Delete subscriber ${phone}?`)) return;
-    const res = await api.adminDeleteSubscriber(phone);
-    setNotice({ text: res.message, ok: res.success });
-    await refreshAdminData();
+  const toggleDirectoryUserDisabled = async (u: AdminDirectoryUser) => {
+    if (!u.uid) return;
+    setNotice(null);
+    try {
+      const res = await api.adminUpdateDirectoryUser({
+        target: u.source,
+        uid: u.uid,
+        original_phone_number: u.phone_number,
+        phone_number: u.phone_number,
+        full_name: u.full_name,
+        email: u.email,
+        address: u.address,
+        river_key: u.river_key,
+        district: u.district,
+        local_authority: u.local_authority,
+        gn_zone: u.gn_zone,
+        language: u.language || 'en',
+        disabled: !u.disabled,
+      });
+      setNotice({ text: res.message, ok: res.success });
+      await refreshAdminData();
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : 'Status toggle failed.', ok: false });
+    }
+  };
+
+  const removeDirectoryUser = async (u: AdminDirectoryUser) => {
+    const scopeLabel =
+      u.source === 'both'
+        ? 'BOTH Firestore and Firebase Authentication'
+        : u.source === 'firebase_auth'
+          ? 'Firebase Authentication'
+          : 'Firestore';
+    if (!confirm(`Delete "${u.full_name || u.email || u.phone_number}" from ${scopeLabel}?`)) return;
+    setNotice(null);
+    try {
+      const res = await api.adminDeleteDirectoryUser({
+        phone_number: u.phone_number,
+        uid: u.uid,
+        scope: u.source,
+      });
+      setNotice({ text: res.message, ok: res.success });
+      if (editingUser?.id === u.id) resetSubForm();
+      await refreshAdminData();
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : 'Delete failed.', ok: false });
+    }
   };
 
   const filteredMailRecipients = useMemo(() => {
@@ -1255,16 +1375,59 @@ export default function AdminPortalPage() {
     );
   }
 
-  const filteredSubs = subscribers.filter((s) => {
-    const q = search.toLowerCase();
-    return (
-      !q ||
-      s.full_name.toLowerCase().includes(q) ||
-      s.phone_number.includes(q) ||
-      s.email.toLowerCase().includes(q) ||
-      s.gn_zone.toLowerCase().includes(q)
-    );
+  const directoryStats = {
+    total: directoryUsers.length,
+    both: directoryUsers.filter((u) => u.source === 'both').length,
+    firestoreOnly: directoryUsers.filter((u) => u.source === 'firestore').length,
+    authOnly: directoryUsers.filter((u) => u.source === 'firebase_auth').length,
+  };
+
+  const filteredDirectoryUsers = directoryUsers.filter((u) => {
+    if (subSourceFilter === 'firestore_all') {
+      if (u.source === 'firebase_auth') return false;
+    } else if (subSourceFilter !== 'all' && u.source !== subSourceFilter) {
+      return false;
+    }
+    if (subRiverFilter !== 'all') {
+      if (subRiverFilter === 'unassigned') {
+        if (u.river_key) return false;
+      } else if ((u.river_key || '').toLowerCase() !== subRiverFilter) {
+        return false;
+      }
+    }
+    if (subDistrictFilter && u.district !== subDistrictFilter) return false;
+    if (subLangFilter !== 'all' && (u.language || 'en').toLowerCase() !== subLangFilter) return false;
+    if (subStatusFilter === 'active' && u.disabled) return false;
+    if (subStatusFilter === 'disabled' && !u.disabled) return false;
+    if (subStatusFilter === 'verified' && !u.email_verified) return false;
+    if (subStatusFilter === 'unverified' && u.email_verified) return false;
+
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const hay = `${u.full_name} ${u.phone_number} ${u.email} ${u.district} ${u.local_authority} ${u.gn_zone} ${u.river_key} ${u.uid}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
   });
+
+  const SUB_PAGE_SIZE = 12;
+  const subTotalPages = Math.max(1, Math.ceil(filteredDirectoryUsers.length / SUB_PAGE_SIZE));
+  const safeSubPage = Math.min(subPage, subTotalPages);
+  const pagedDirectoryUsers = filteredDirectoryUsers.slice(
+    (safeSubPage - 1) * SUB_PAGE_SIZE,
+    safeSubPage * SUB_PAGE_SIZE,
+  );
+  const subFormLocations = formRiver
+    ? locations.filter((l) => (l.river_key || 'kelani').toLowerCase() === formRiver)
+    : locations;
+  const directoryDistricts = Array.from(new Set(directoryUsers.map((u) => u.district).filter(Boolean))).sort();
+  const hasActiveSubFilters =
+    Boolean(search.trim()) ||
+    subSourceFilter !== 'all' ||
+    subRiverFilter !== 'all' ||
+    Boolean(subDistrictFilter) ||
+    subLangFilter !== 'all' ||
+    subStatusFilter !== 'all';
 
   const districts = Array.from(new Set(locations.map((l) => l.district))).sort();
   const inputCls =
@@ -1292,7 +1455,7 @@ export default function AdminPortalPage() {
       group: 'Basins & People',
       items: [
         { key: 'rivers', label: 'Rivers Management', icon: 'fa-water' },
-        { key: 'subscribers', label: 'Subscriber Directory', icon: 'fa-users', badge: stats?.total_subscribers },
+        { key: 'subscribers', label: 'Subscriber Directory', icon: 'fa-users', badge: directoryUsers.length || stats?.total_subscribers },
       ],
     },
     {
@@ -4708,166 +4871,625 @@ export default function AdminPortalPage() {
             );
           })()}
 
-          {/* Module 4: Subscriber Directory */}
+          {/* Module 4: Unified Subscriber & Firebase Authentication Directory */}
           {tab === 'subscribers' && (
-            <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
-              <form
-                onSubmit={saveSubscriber}
-                className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3"
-              >
-                <div className="flex justify-between items-center">
-                  <h3 className="text-sm font-bold text-[#0F294A]">
-                    {editingPhone ? `Edit Subscriber (${editingPhone})` : 'Add New Subscriber'}
-                  </h3>
-                  {editingPhone && (
-                    <button
-                      type="button"
-                      onClick={resetSubForm}
-                      className="text-[11px] text-slate-500 hover:text-slate-900 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-                <input
-                  value={formPhone}
-                  onChange={(e) => setFormPhone(e.target.value)}
-                  disabled={Boolean(editingPhone)}
-                  placeholder="Phone (947XXXXXXXX)"
-                  required
-                  className={`${inputCls} font-mono disabled:opacity-50`}
-                />
-                <input
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="Full Name"
-                  required
-                  className={inputCls}
-                />
-                <input
-                  value={formEmail}
-                  onChange={(e) => setFormEmail(e.target.value)}
-                  type="email"
-                  placeholder="Email Address"
-                  required
-                  className={inputCls}
-                />
-                <input
-                  value={formAddress}
-                  onChange={(e) => setFormAddress(e.target.value)}
-                  placeholder="Postal Address"
-                  required
-                  className={inputCls}
-                />
-                <div className="space-y-2 pt-1">
-                  <ZoneSelects locations={locations} value={formZone} onChange={setFormZone} selectClass={inputCls} required />
-                </div>
-                <input
-                  value={formPassword}
-                  onChange={(e) => setFormPassword(e.target.value)}
-                  type="password"
-                  placeholder={editingPhone ? 'New Password (optional)' : 'Password'}
-                  required={!editingPhone}
-                  className={inputCls}
-                />
-                <button className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase cursor-pointer shadow-xs transition">
-                  {editingPhone ? 'Update Subscriber' : 'Create Subscriber'}
+            <div className="space-y-5">
+              {/* Summary Strip: Firestore + Firebase Auth Unified Counts (Clickable Quick Filters) */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubSourceFilter('all');
+                    setSubPage(1);
+                  }}
+                  className={`text-left bg-white border rounded-2xl p-4 shadow-xs transition cursor-pointer ${
+                    subSourceFilter === 'all' ? 'border-[#0F294A] ring-2 ring-[#0F294A]/10' : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Total Users
+                  </div>
+                  <div className="text-2xl font-extrabold text-[#0F294A] mt-1 tabular-nums">
+                    {directoryStats.total}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Firestore + Firebase Auth</div>
                 </button>
-              </form>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubSourceFilter('both');
+                    setSubPage(1);
+                  }}
+                  className={`text-left bg-white border rounded-2xl p-4 shadow-xs transition cursor-pointer ${
+                    subSourceFilter === 'both' ? 'border-emerald-600 ring-2 ring-emerald-500/15' : 'border-emerald-200 hover:border-emerald-400'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                    Synced (Both)
+                  </div>
+                  <div className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+                    {directoryStats.both}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Auth + Firestore Linked</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubSourceFilter('firestore');
+                    setSubPage(1);
+                  }}
+                  className={`text-left bg-white border rounded-2xl p-4 shadow-xs transition cursor-pointer ${
+                    subSourceFilter === 'firestore' ? 'border-blue-600 ring-2 ring-blue-500/15' : 'border-blue-200 hover:border-blue-400'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+                    Firestore Only
+                  </div>
+                  <div className="text-2xl font-extrabold text-blue-700 mt-1 tabular-nums">
+                    {directoryStats.firestoreOnly}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Without Firebase Auth</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubSourceFilter('firebase_auth');
+                    setSubPage(1);
+                  }}
+                  className={`text-left bg-white border rounded-2xl p-4 shadow-xs transition cursor-pointer ${
+                    subSourceFilter === 'firebase_auth' ? 'border-amber-600 ring-2 ring-amber-500/15' : 'border-amber-200 hover:border-amber-400'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-700">
+                    Firebase Auth Only
+                  </div>
+                  <div className="text-2xl font-extrabold text-amber-700 mt-1 tabular-nums">
+                    {directoryStats.authOnly}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Pending Zone Link</div>
+                </button>
+              </div>
 
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 overflow-x-auto">
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search by name, phone, email, or GN zone..."
-                  className={inputCls}
-                />
+              <div className="grid grid-cols-1 xl:grid-cols-[360px_1fr] gap-6 items-start">
+                {/* Unified Create / Update / Link CRUD Form */}
+                <form
+                  onSubmit={saveDirectoryUser}
+                  className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3"
+                >
+                  <div className="flex justify-between items-start gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#0F294A]">
+                        {editingUser
+                          ? `Edit User (${editingUser.full_name || editingUser.email || editingUser.phone_number})`
+                          : 'Add New User / Subscriber'}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {editingUser
+                          ? editingUser.source === 'firebase_auth'
+                            ? 'Update Firebase Auth or add Phone + Zone below to link into Firestore.'
+                            : `Editing ${editingUser.source === 'both' ? 'Synced (Auth + Firestore)' : 'Firestore Subscriber'} record.`
+                          : 'Create in Firestore, Firebase Auth, or both simultaneously.'}
+                      </p>
+                    </div>
+                    {editingUser && (
+                      <button
+                        type="button"
+                        onClick={resetSubForm}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
 
-                {/* Mobile stacked subscriber cards */}
-                <div className="md:hidden space-y-3">
-                  {filteredSubs.map((u) => (
-                    <div key={u.phone_number} className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[#0F294A] break-words">{u.full_name}</div>
-                          <div className="font-mono text-blue-700">+{u.phone_number}</div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                  {!editingUser && (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                        Save Target
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                        {(
+                          [
+                            { id: 'both', label: 'Both' },
+                            { id: 'firestore', label: 'Firestore' },
+                            { id: 'firebase_auth', label: 'Auth Only' },
+                          ] as const
+                        ).map((opt) => (
                           <button
+                            key={opt.id}
                             type="button"
-                            onClick={() => startEdit(u)}
-                            className="px-3 min-h-[44px] rounded-lg bg-white border border-slate-200 text-blue-600 font-semibold cursor-pointer"
+                            onClick={() => setFormTarget(opt.id)}
+                            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                              formTarget === opt.id
+                                ? 'bg-[#0F294A] text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
                           >
-                            Edit
+                            {opt.label}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => removeSubscriber(u.phone_number)}
-                            className="px-3 min-h-[44px] rounded-lg bg-red-50 border border-red-200 text-red-600 font-semibold cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                      <div className="text-slate-600 break-all">{u.email}</div>
-                      <div className="text-slate-700 break-words">
-                        {u.district} &bull; {u.gn_zone}
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  )}
 
-                {/* Desktop subscriber table */}
-                <table className="hidden md:table w-full text-left text-xs font-mono border-collapse min-w-[640px]">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500 text-[10px] uppercase">
-                      <th className="py-2.5 px-3">Phone</th>
-                      <th className="py-2.5 px-3">Name &amp; Email</th>
-                      <th className="py-2.5 px-3">Target Zone</th>
-                      <th className="py-2.5 px-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredSubs.map((u) => (
-                      <tr key={u.phone_number} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 text-blue-700 font-semibold">+{u.phone_number}</td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-sans font-semibold text-[#0F294A]">{u.full_name}</div>
-                          <div className="text-[11px] text-slate-500">{u.email}</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-[11px] text-slate-700">
-                          {u.district} &bull; {u.gn_zone}
-                        </td>
-                        <td className="py-2.5 px-3 text-right space-x-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedMailEmails([u.email]);
-                              setMailPopupOpen(true);
-                            }}
-                            className="text-emerald-600 font-semibold hover:underline cursor-pointer"
-                          >
-                            Mail
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => startEdit(u)}
-                            className="text-blue-600 font-semibold hover:underline cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removeSubscriber(u.phone_number)}
-                            className="text-red-600 font-semibold hover:underline cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                  {(formTarget !== 'firebase_auth' || editingUser) && (
+                    <input
+                      value={formPhone}
+                      onChange={(e) => setFormPhone(e.target.value)}
+                      disabled={Boolean(editingUser && editingUser.source !== 'firebase_auth')}
+                      placeholder={
+                        editingUser?.source === 'firebase_auth'
+                          ? 'Phone (optional — add 947XXXXXXXX to link to Firestore)'
+                          : 'Phone (947XXXXXXXX or 07XXXXXXXX)'
+                      }
+                      required={formTarget !== 'firebase_auth' && (!editingUser || editingUser.source !== 'firebase_auth')}
+                      className={`${inputCls} font-mono disabled:opacity-50`}
+                    />
+                  )}
+
+                  <input
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="Full Name"
+                    required
+                    className={inputCls}
+                  />
+
+                  <input
+                    value={formEmail}
+                    onChange={(e) => setFormEmail(e.target.value)}
+                    type="email"
+                    placeholder="Email Address"
+                    required
+                    className={inputCls}
+                  />
+
+                  <select
+                    value={formLanguage}
+                    onChange={(e) => setFormLanguage(e.target.value as 'en' | 'si' | 'ta')}
+                    className={inputCls}
+                    aria-label="Alert Language"
+                  >
+                    <option value="en">Language: English (EN)</option>
+                    <option value="si">Language: Sinhala (SI)</option>
+                    <option value="ta">Language: Tamil (TA)</option>
+                  </select>
+
+                  {(formTarget !== 'firebase_auth' || editingUser) && (
+                    <>
+                      <input
+                        value={formAddress}
+                        onChange={(e) => setFormAddress(e.target.value)}
+                        placeholder={
+                          editingUser?.source === 'firebase_auth' ? 'Postal Address (optional)' : 'Postal Address'
+                        }
+                        required={formTarget !== 'firebase_auth' && (!editingUser || editingUser.source !== 'firebase_auth')}
+                        className={inputCls}
+                      />
+
+                      <div className="space-y-2 pt-1 border-t border-slate-100">
+                        <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                          River Basin &amp; Target Zone
+                        </div>
+                        <select
+                          value={formRiver}
+                          onChange={(e) => {
+                            setFormRiver(e.target.value);
+                            setFormZone(emptyZone);
+                          }}
+                          className={inputCls}
+                          aria-label="Filter Zones by River Basin"
+                        >
+                          <option value="">All River Basins</option>
+                          {rivers.map((r) => (
+                            <option key={r.key} value={r.key}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ZoneSelects
+                          locations={subFormLocations}
+                          value={formZone}
+                          onChange={setFormZone}
+                          selectClass={inputCls}
+                          required={formTarget !== 'firebase_auth' && (!editingUser || editingUser.source !== 'firebase_auth')}
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <input
+                    value={formPassword}
+                    onChange={(e) => setFormPassword(e.target.value)}
+                    type="password"
+                    placeholder={editingUser ? 'New Password (optional, min 6 chars)' : 'Password (min 6 chars)'}
+                    required={!editingUser}
+                    minLength={editingUser ? undefined : 6}
+                    className={inputCls}
+                  />
+
+                  {(editingUser?.uid || formTarget !== 'firestore') && (
+                    <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-700">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formEmailVerified}
+                          onChange={(e) => setFormEmailVerified(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        <span>Email Verified</span>
+                      </label>
+                      {editingUser?.uid && (
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-red-700">
+                          <input
+                            type="checkbox"
+                            checked={formDisabled}
+                            onChange={(e) => setFormDisabled(e.target.checked)}
+                            className="rounded border-slate-300"
+                          />
+                          <span>Account Disabled</span>
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    disabled={subSaving}
+                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold uppercase cursor-pointer shadow-xs transition"
+                  >
+                    {subSaving
+                      ? 'Saving...'
+                      : editingUser
+                        ? editingUser.source === 'firebase_auth' && formPhone.trim() && formZone.gn_zone
+                          ? 'Update Auth & Link to Firestore'
+                          : 'Update User Record'
+                        : formTarget === 'both'
+                          ? 'Create in Firestore & Auth'
+                          : formTarget === 'firebase_auth'
+                            ? 'Create Firebase Auth User'
+                            : 'Create Firestore Subscriber'}
+                  </button>
+                </form>
+
+                {/* Unified Search, Multi-Facet Filter & Directory Table */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4 overflow-x-auto">
+                  {/* Search & Filter Controls */}
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <i className="fas fa-magnifying-glass text-slate-400 text-xs absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          value={search}
+                          onChange={(e) => {
+                            setSearch(e.target.value);
+                            setSubPage(1);
+                          }}
+                          placeholder="Search by name, email, phone, district, GN zone, or UID..."
+                          className={`${inputCls} pl-9`}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void refreshAdminData()}
+                        className="px-3.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <i className={`fas fa-rotate ${refreshing ? 'fa-spin' : ''}`} />
+                        <span>Refresh</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                      <select
+                        value={subSourceFilter}
+                        onChange={(e) => {
+                          setSubSourceFilter(e.target.value as 'all' | 'firestore_all' | 'both' | 'firestore' | 'firebase_auth');
+                          setSubPage(1);
+                        }}
+                        aria-label="Filter by Source"
+                        className={inputCls}
+                      >
+                        <option value="all">Source: All ({directoryStats.total})</option>
+                        <option value="firestore_all">All Firestore ({directoryStats.both + directoryStats.firestoreOnly})</option>
+                        <option value="both">Synced Both ({directoryStats.both})</option>
+                        <option value="firestore">Firestore Only ({directoryStats.firestoreOnly})</option>
+                        <option value="firebase_auth">Firebase Auth Only ({directoryStats.authOnly})</option>
+                      </select>
+
+                      <select
+                        value={subRiverFilter}
+                        onChange={(e) => {
+                          setSubRiverFilter(e.target.value);
+                          setSubPage(1);
+                        }}
+                        aria-label="Filter by River Basin"
+                        className={inputCls}
+                      >
+                        <option value="all">River: All Basins</option>
+                        {rivers.map((r) => (
+                          <option key={r.key} value={r.key}>
+                            {r.name}
+                          </option>
+                        ))}
+                        <option value="unassigned">Unassigned River</option>
+                      </select>
+
+                      <select
+                        value={subDistrictFilter}
+                        onChange={(e) => {
+                          setSubDistrictFilter(e.target.value);
+                          setSubPage(1);
+                        }}
+                        aria-label="Filter by District"
+                        className={inputCls}
+                      >
+                        <option value="">District: All</option>
+                        {directoryDistricts.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={subLangFilter}
+                        onChange={(e) => {
+                          setSubLangFilter(e.target.value as 'all' | 'en' | 'si' | 'ta');
+                          setSubPage(1);
+                        }}
+                        aria-label="Filter by Language"
+                        className={inputCls}
+                      >
+                        <option value="all">Language: All</option>
+                        <option value="en">English (EN)</option>
+                        <option value="si">Sinhala (SI)</option>
+                        <option value="ta">Tamil (TA)</option>
+                      </select>
+
+                      <select
+                        value={subStatusFilter}
+                        onChange={(e) => {
+                          setSubStatusFilter(e.target.value as 'all' | 'active' | 'disabled' | 'verified' | 'unverified');
+                          setSubPage(1);
+                        }}
+                        aria-label="Filter by Account Status"
+                        className={inputCls}
+                      >
+                        <option value="all">Status: All</option>
+                        <option value="active">Active</option>
+                        <option value="disabled">Disabled</option>
+                        <option value="verified">Email Verified</option>
+                        <option value="unverified">Unverified</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                      <span>
+                        Showing <strong className="text-[#0F294A]">{filteredDirectoryUsers.length}</strong> of{' '}
+                        <strong className="text-[#0F294A]">{directoryUsers.length}</strong> unified users
+                      </span>
+                      {hasActiveSubFilters && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearch('');
+                            setSubSourceFilter('all');
+                            setSubRiverFilter('all');
+                            setSubDistrictFilter('');
+                            setSubLangFilter('all');
+                            setSubStatusFilter('all');
+                            setSubPage(1);
+                          }}
+                          className="text-blue-600 hover:underline font-semibold cursor-pointer"
+                        >
+                          Clear all filters
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {pagedDirectoryUsers.length === 0 ? (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-8 text-center text-xs text-slate-500">
+                      No users match the current search and filter criteria.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Mobile stacked user cards */}
+                      <div className="md:hidden space-y-3">
+                        {pagedDirectoryUsers.map((u) => (
+                          <div key={u.id} className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[#0F294A] break-words flex items-center gap-1.5 flex-wrap">
+                                  <span>{u.full_name || 'Unnamed User'}</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      u.source === 'both'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : u.source === 'firebase_auth'
+                                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                                    }`}
+                                  >
+                                    {u.source === 'both' ? 'Both' : u.source === 'firebase_auth' ? 'Auth' : 'Firestore'}
+                                  </span>
+                                  {u.disabled && (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
+                                      Disabled
+                                    </span>
+                                  )}
+                                </div>
+                                {u.phone_number && <div className="font-mono text-blue-700">+{u.phone_number}</div>}
+                                <div className="text-slate-600 break-all">{u.email || 'No email'}</div>
+                              </div>
+                            </div>
+                            <div className="text-slate-700 break-words">
+                              {u.district ? `${u.district} • ${u.gn_zone}` : 'No Firestore alert zone assigned'}
+                              {u.river_key ? ` (${u.river_key.toUpperCase()})` : ''}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {u.email && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedMailEmails([u.email]);
+                                    setMailPopupOpen(true);
+                                  }}
+                                  className="px-3 min-h-[36px] rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
+                                >
+                                  Mail
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => startEditDirectoryUser(u)}
+                                className="px-3 min-h-[36px] rounded-lg bg-white border border-slate-200 text-blue-600 font-semibold cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              {u.uid && (
+                                <button
+                                  type="button"
+                                  onClick={() => void toggleDirectoryUserDisabled(u)}
+                                  className="px-3 min-h-[36px] rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold cursor-pointer"
+                                >
+                                  {u.disabled ? 'Enable' : 'Disable'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void removeDirectoryUser(u)}
+                                className="px-3 min-h-[36px] rounded-lg bg-red-50 border border-red-200 text-red-600 font-semibold cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Desktop unified user table */}
+                      <table className="hidden md:table w-full text-left text-xs border-collapse min-w-[760px]">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 text-[10px] uppercase">
+                            <th className="py-2.5 px-3">Source &amp; Status</th>
+                            <th className="py-2.5 px-3">User &amp; Contact</th>
+                            <th className="py-2.5 px-3">Target Basin &amp; Zone</th>
+                            <th className="py-2.5 px-3 text-right">CRUD Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pagedDirectoryUsers.map((u) => (
+                            <tr
+                              key={u.id}
+                              className={`hover:bg-slate-50 ${editingUser?.id === u.id ? 'bg-blue-50/50' : ''}`}
+                            >
+                              <td className="py-2.5 px-3 align-top">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      u.source === 'both'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : u.source === 'firebase_auth'
+                                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                                    }`}
+                                  >
+                                    {u.source === 'both'
+                                      ? 'Auth + Firestore'
+                                      : u.source === 'firebase_auth'
+                                        ? 'Firebase Auth'
+                                        : 'Firestore'}
+                                  </span>
+                                  {u.email_verified && (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
+                                      Verified
+                                    </span>
+                                  )}
+                                  {u.disabled && (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
+                                      Disabled
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-400 mt-1">
+                                  {u.providers.join(', ') || u.auth_provider || 'password'}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 align-top">
+                                <div className="font-semibold text-[#0F294A]">{u.full_name || 'Unnamed User'}</div>
+                                <div className="text-[11px] text-slate-600">{u.email || '—'}</div>
+                                <div className="text-[11px] font-mono text-blue-700">
+                                  {u.phone_number ? `+${u.phone_number}` : 'No phone'}
+                                  {u.uid ? ` · UID: ${u.uid.slice(0, 8)}…` : ''}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 align-top text-[11px] text-slate-700">
+                                {u.district ? (
+                                  <>
+                                    <div className="font-medium text-slate-800">
+                                      {u.district} &bull; {u.gn_zone}
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500">
+                                      {u.local_authority}
+                                      {u.river_key ? ` · ${u.river_key.toUpperCase()}` : ''} ·{' '}
+                                      {(u.language || 'en').toUpperCase()}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span className="text-amber-700 italic">Not linked to Firestore zone</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 align-top text-right whitespace-nowrap space-x-2.5">
+                                {u.email && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedMailEmails([u.email]);
+                                      setMailPopupOpen(true);
+                                    }}
+                                    className="text-emerald-600 font-semibold hover:underline cursor-pointer"
+                                  >
+                                    Mail
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => startEditDirectoryUser(u)}
+                                  className="text-blue-600 font-semibold hover:underline cursor-pointer"
+                                >
+                                  Edit
+                                </button>
+                                {u.uid && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleDirectoryUserDisabled(u)}
+                                    className="text-amber-700 font-semibold hover:underline cursor-pointer"
+                                  >
+                                    {u.disabled ? 'Enable' : 'Disable'}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void removeDirectoryUser(u)}
+                                  className="text-red-600 font-semibold hover:underline cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+
+                      <PaginationBar
+                        page={safeSubPage}
+                        totalItems={filteredDirectoryUsers.length}
+                        pageSize={SUB_PAGE_SIZE}
+                        onPageChange={setSubPage}
+                      />
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           )}

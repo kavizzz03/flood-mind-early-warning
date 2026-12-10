@@ -12,9 +12,13 @@ from app.core.alerts_i18n import normalize_language
 from app.core.config import get_settings
 from app.core.firebase import (
     check_firebase_connection,
+    create_firebase_auth_user,
+    delete_firebase_auth_user,
     get_firestore_client,
     list_firebase_auth_users,
     perform_firebase_auth_action,
+    sync_subscriber_to_firebase_auth,
+    update_firebase_auth_user,
     verify_google_id_token,
 )
 from app.core.mailer import (
@@ -37,6 +41,8 @@ from app.core.security import (
 )
 from app.models.schemas import (
     AdminAuthResultOut,
+    AdminDirectoryUserIn,
+    AdminDirectoryUserOut,
     AdminLoginIn,
     AdminMeOut,
     AdminStatsOut,
@@ -75,6 +81,16 @@ router = APIRouter(prefix="/api", tags=["FloodMind API"])
 PHONE_REGEX = re.compile(r"^947[01245678]\d{7}$")
 ADMIN_COOKIE_NAME = "floodmind_admin_session"
 RepoType = Union[FirestoreRepository, PostgresRepository]
+
+
+def _normalize_sl_phone(raw: str) -> str:
+    """Normalize Sri Lankan mobile formats (+947X, 07X, 7X, spaces/dashes) to 947XXXXXXXX."""
+    cleaned = re.sub(r"[\s\-\(\)\.+]+", "", (raw or "").strip())
+    if cleaned.startswith("07") and len(cleaned) == 10 and cleaned.isdigit():
+        return "94" + cleaned[1:]
+    if cleaned.startswith("7") and len(cleaned) == 9 and cleaned.isdigit():
+        return "94" + cleaned
+    return cleaned
 
 
 def get_repo() -> RepoType:
@@ -343,18 +359,32 @@ def auth_action(
             return fail("Missing Google authentication token.")
         try:
             claims = verify_google_id_token(body.google_id_token.strip())
-        except Exception:
+        except Exception as exc:
+            detail = str(exc).lower()
+            if "expired" in detail:
+                return fail("Google sign-in token expired. Please try signing in with Google again.")
             return fail("Google authentication failed: invalid or expired token.")
 
-        google_uid = str(claims.get("uid") or claims.get("sub") or "")
+        google_uid = str(claims.get("uid") or claims.get("sub") or "").strip()
         email = str(claims.get("email") or "").strip()
         name = str(claims.get("name") or "").strip()
+        claim_phone = _normalize_sl_phone(str(claims.get("phone_number") or ""))
 
         user = repo.get_subscriber_by_google_uid(google_uid) if hasattr(repo, "get_subscriber_by_google_uid") else None
         if not user and email and hasattr(repo, "get_subscriber_by_email"):
             user = repo.get_subscriber_by_email(email)
             if user and google_uid:
-                repo.update_subscriber(user["phone_number"], {"google_uid": google_uid, "auth_provider": "google"})
+                try:
+                    repo.update_subscriber(user["phone_number"], {"google_uid": google_uid})
+                except Exception:
+                    pass
+        if not user and claim_phone:
+            user = repo.get_subscriber(claim_phone)
+            if user and google_uid:
+                try:
+                    repo.update_subscriber(user["phone_number"], {"google_uid": google_uid})
+                except Exception:
+                    pass
 
         if user:
             _set_session_cookie(response, user["phone_number"])
@@ -374,7 +404,7 @@ def auth_action(
         }
 
     if action == "register":
-        phone = re.sub(r"\s+", "", body.phone_number.strip())
+        phone = _normalize_sl_phone(body.phone_number)
         name = body.full_name.strip()
         email = body.email.strip()
         address = body.address.strip()
@@ -390,19 +420,35 @@ def auth_action(
                 claims = verify_google_id_token(body.google_id_token.strip())
             except Exception:
                 return fail("Google authentication failed: invalid or expired token.")
-            google_uid = str(claims.get("uid") or claims.get("sub") or "")
+            google_uid = str(claims.get("uid") or claims.get("sub") or "").strip()
             email = email or str(claims.get("email") or "").strip()
             name = name or str(claims.get("name") or "").strip()
             auth_provider = "google"
 
         if not PHONE_REGEX.match(phone):
-            return fail("Phone number invalid. Use format 947XXXXXXXX.")
+            return fail("Phone number invalid. Use format 947XXXXXXXX (or 07XXXXXXXX).")
         if not all([name, email, district, authority, gn]):
             return fail("Missing required fields or location selection.")
-        if auth_provider == "password" and not password:
-            return fail("Password is required.")
+        if auth_provider == "password" and len(password) < 6:
+            if not password:
+                return fail("Password is required.")
+            return fail("Password must be at least 6 characters.")
         if repo.get_subscriber(phone):
-            return fail("This phone number is already registered.")
+            return fail("This phone number is already registered. Please sign in instead.")
+        if email and hasattr(repo, "get_subscriber_by_email"):
+            existing_email = repo.get_subscriber_by_email(email)
+            if existing_email:
+                return fail("This email address is already registered. Please sign in instead.")
+
+        if not google_uid and auth_provider == "password" and isinstance(repo, FirestoreRepository):
+            synced_uid = sync_subscriber_to_firebase_auth(
+                email=email,
+                password=password,
+                display_name=name,
+                phone_number=phone,
+            )
+            if synced_uid:
+                google_uid = synced_uid
 
         resolved_river_key = _resolve_river_key(
             repo, body.river_key, district, authority, gn
@@ -428,11 +474,20 @@ def auth_action(
         return ok("Account registration complete. Early warning alerts are now active.", phone)
 
     if action == "login":
-        phone = re.sub(r"\s+", "", body.phone_number.strip())
-        user = repo.get_subscriber(phone)
-        if user and verify_password(body.password, user.get("password_hash", "")):
-            _set_session_cookie(response, user["phone_number"])
-            return ok("Authentication verified.", user["phone_number"])
+        raw_identifier = body.phone_number.strip()
+        user = None
+        if "@" in raw_identifier and hasattr(repo, "get_subscriber_by_email"):
+            user = repo.get_subscriber_by_email(raw_identifier)
+        else:
+            phone = _normalize_sl_phone(raw_identifier)
+            user = repo.get_subscriber(phone) if phone else None
+        if user:
+            pw_hash = str(user.get("password_hash") or "")
+            if not pw_hash and str(user.get("auth_provider") or "").lower() == "google":
+                return fail("This account uses Google Sign-In. Please click 'Sign in with Google' to continue.")
+            if verify_password(body.password, pw_hash):
+                _set_session_cookie(response, user["phone_number"])
+                return ok("Authentication verified.", user["phone_number"])
         return fail("Authentication rejected: phone or password incorrect.")
 
     if action == "update":
@@ -667,9 +722,9 @@ def admin_create_subscriber(
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
     _require_admin(request, repo)
-    phone = re.sub(r"\s+", "", body.phone_number.strip())
+    phone = _normalize_sl_phone(body.phone_number)
     if not PHONE_REGEX.match(phone):
-        return {"success": False, "message": "Phone number invalid. Use format 947XXXXXXXX."}
+        return {"success": False, "message": "Phone number invalid. Use format 947XXXXXXXX (or 07XXXXXXXX)."}
     if not body.password:
         return {"success": False, "message": "Password is required for a new subscriber."}
     if repo.get_subscriber(phone):
@@ -693,6 +748,7 @@ def admin_create_subscriber(
         "local_authority": body.local_authority.strip(),
         "gn_zone": body.gn_zone.strip(),
         "language": normalize_language(body.language),
+        "auth_provider": "password",
     })
     return {"success": True, "message": "Subscriber added successfully."}
 
@@ -705,14 +761,25 @@ def admin_update_subscriber(
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
     _require_admin(request, repo)
-    existing = repo.get_subscriber(phone_number)
+    norm_phone = _normalize_sl_phone(phone_number)
+    existing = repo.get_subscriber(norm_phone) or repo.get_subscriber(phone_number)
     if not existing:
         raise HTTPException(status_code=404, detail="Subscriber not found")
+    doc_phone = str(existing.get("phone_number") or norm_phone)
 
+    resolved_river_key = _resolve_river_key(
+        repo,
+        getattr(body, "river_key", ""),
+        body.district.strip(),
+        body.local_authority.strip(),
+        body.gn_zone.strip(),
+        fallback=str(existing.get("river_key") or "kelani"),
+    )
     updates: Dict[str, str] = {
         "full_name": body.full_name.strip(),
         "email": body.email.strip(),
         "address": body.address.strip(),
+        "river_key": resolved_river_key,
         "district": body.district.strip(),
         "local_authority": body.local_authority.strip(),
         "gn_zone": body.gn_zone.strip(),
@@ -720,7 +787,7 @@ def admin_update_subscriber(
     }
     if body.password:
         updates["password_hash"] = hash_password(body.password)
-    repo.update_subscriber(phone_number, updates)
+    repo.update_subscriber(doc_phone, updates)
     return {"success": True, "message": "Subscriber updated successfully."}
 
 
@@ -731,8 +798,324 @@ def admin_delete_subscriber(
     repo: FirestoreRepository = Depends(get_firestore_repo),
 ) -> Dict[str, Any]:
     _require_admin(request, repo)
-    repo.delete_subscriber(phone_number)
+    repo.delete_subscriber(_normalize_sl_phone(phone_number) or phone_number)
     return {"success": True, "message": "Subscriber deleted."}
+
+
+def _merge_unified_users_directory(
+    subs: List[Dict[str, Any]],
+    auth_users: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Merge Firestore user_subscribers and Firebase Authentication users into one unified directory."""
+    records: List[Dict[str, Any]] = []
+    by_uid: Dict[str, Dict[str, Any]] = {}
+    by_email: Dict[str, Dict[str, Any]] = {}
+
+    for s in subs:
+        phone = str(s.get("phone_number") or "").strip()
+        email = str(s.get("email") or "").strip()
+        uid = str(s.get("google_uid") or "").strip()
+        rec: Dict[str, Any] = {
+            "id": f"fs:{phone or email}",
+            "source": "firestore",
+            "uid": uid,
+            "phone_number": phone,
+            "full_name": str(s.get("full_name") or ""),
+            "email": email,
+            "address": str(s.get("address") or ""),
+            "river_key": str(s.get("river_key") or "kelani").lower(),
+            "district": str(s.get("district") or ""),
+            "local_authority": str(s.get("local_authority") or ""),
+            "gn_zone": str(s.get("gn_zone") or ""),
+            "language": str(s.get("language") or "en").lower(),
+            "auth_provider": str(s.get("auth_provider") or "password"),
+            "providers": [str(s.get("auth_provider") or "password")],
+            "email_verified": False,
+            "disabled": False,
+            "created_at": str(s.get("created_at") or ""),
+            "updated_at": str(s.get("updated_at") or ""),
+            "last_sign_in_at": "",
+        }
+        records.append(rec)
+        if uid:
+            by_uid[uid] = rec
+        if email:
+            by_email[email.lower()] = rec
+
+    for au in auth_users:
+        uid = str(au.get("uid") or "").strip()
+        email = str(au.get("email") or "").strip()
+        matched = (by_uid.get(uid) if uid else None) or (by_email.get(email.lower()) if email else None)
+        providers = [str(p) for p in (au.get("providers") or []) if p]
+        if matched is not None:
+            matched["source"] = "both"
+            matched["uid"] = uid or matched["uid"]
+            matched["email_verified"] = bool(au.get("email_verified"))
+            matched["disabled"] = bool(au.get("disabled"))
+            if providers:
+                matched["providers"] = providers
+            if not matched["full_name"] and au.get("display_name"):
+                matched["full_name"] = str(au["display_name"])
+            if not matched["created_at"] and au.get("created_at"):
+                matched["created_at"] = str(au["created_at"])
+            matched["last_sign_in_at"] = str(au.get("last_sign_in_at") or "")
+        else:
+            auth_phone = _normalize_sl_phone(str(au.get("phone_number") or ""))
+            records.append(
+                {
+                    "id": f"auth:{uid or email}",
+                    "source": "firebase_auth",
+                    "uid": uid,
+                    "phone_number": auth_phone,
+                    "full_name": str(au.get("display_name") or (email.split("@")[0] if email else "Auth User")),
+                    "email": email,
+                    "address": "",
+                    "river_key": "",
+                    "district": "",
+                    "local_authority": "",
+                    "gn_zone": "",
+                    "language": "en",
+                    "auth_provider": providers[0] if providers else "firebase_auth",
+                    "providers": providers or ["firebase_auth"],
+                    "email_verified": bool(au.get("email_verified")),
+                    "disabled": bool(au.get("disabled")),
+                    "created_at": str(au.get("created_at") or ""),
+                    "updated_at": "",
+                    "last_sign_in_at": str(au.get("last_sign_in_at") or ""),
+                }
+            )
+
+    records.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("full_name") or "")), reverse=True)
+    return records
+
+
+@router.get("/admin/users-directory", response_model=List[AdminDirectoryUserOut])
+def admin_list_users_directory(
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> List[Dict[str, Any]]:
+    """Return unified directory merging all Firestore subscribers and Firebase Authentication users."""
+    _require_admin(request, repo)
+    subs = repo.list_subscribers()
+    auth_users = list_firebase_auth_users()
+    return _merge_unified_users_directory(subs, auth_users)
+
+
+@router.post("/admin/users-directory")
+def admin_create_directory_user(
+    body: AdminDirectoryUserIn,
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Create a user in Firestore, Firebase Authentication, or Both."""
+    _require_admin(request, repo)
+    target = body.target
+    name = body.full_name.strip()
+    email = body.email.strip()
+    password = body.password
+    phone = _normalize_sl_phone(body.phone_number)
+
+    if not name or not email:
+        return {"success": False, "message": "Full name and email address are required."}
+    if len(password) < 6:
+        return {"success": False, "message": "Password must be at least 6 characters."}
+
+    if target in ("both", "firestore"):
+        if not PHONE_REGEX.match(phone):
+            return {"success": False, "message": "Phone number invalid. Use format 947XXXXXXXX (or 07XXXXXXXX)."}
+        if not all([body.district.strip(), body.local_authority.strip(), body.gn_zone.strip()]):
+            return {"success": False, "message": "District, Local Authority, and GN Zone are required for Firestore subscribers."}
+        if repo.get_subscriber(phone):
+            return {"success": False, "message": "Phone number already registered in Firestore."}
+
+    created_uid = ""
+    auth_note = ""
+    if target in ("both", "firebase_auth"):
+        try:
+            auth_rec = create_firebase_auth_user(
+                email=email,
+                password=password,
+                display_name=name,
+                phone_number=phone if PHONE_REGEX.match(phone) else "",
+                email_verified=bool(body.email_verified),
+            )
+            created_uid = str(auth_rec.get("uid") or "")
+        except Exception as exc:
+            if target == "firebase_auth":
+                return {"success": False, "message": f"Firebase Auth create failed: {exc}"}
+            auth_note = f" (Auth sync note: {exc})"
+
+    if target in ("both", "firestore"):
+        resolved_river_key = _resolve_river_key(
+            repo,
+            body.river_key,
+            body.district.strip(),
+            body.local_authority.strip(),
+            body.gn_zone.strip(),
+        )
+        payload: Dict[str, Any] = {
+            "phone_number": phone,
+            "password_hash": hash_password(password),
+            "full_name": name,
+            "email": email,
+            "address": body.address.strip(),
+            "river_key": resolved_river_key,
+            "district": body.district.strip(),
+            "local_authority": body.local_authority.strip(),
+            "gn_zone": body.gn_zone.strip(),
+            "language": normalize_language(body.language),
+            "auth_provider": "password",
+        }
+        if created_uid:
+            payload["google_uid"] = created_uid
+        repo.create_subscriber(payload)
+
+    return {
+        "success": True,
+        "uid": created_uid,
+        "phone_number": phone,
+        "message": f"User created successfully in {target.replace('_', ' ')}.{auth_note}",
+    }
+
+
+@router.put("/admin/users-directory")
+def admin_update_directory_user(
+    body: AdminDirectoryUserIn,
+    request: Request,
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Update a Firestore subscriber, a Firebase Auth user, or both (including linking Auth-only users to Firestore)."""
+    _require_admin(request, repo)
+    uid = body.uid.strip()
+    orig_phone = _normalize_sl_phone(body.original_phone_number or body.phone_number)
+    new_phone = _normalize_sl_phone(body.phone_number)
+    name = body.full_name.strip()
+    email = body.email.strip()
+
+    updated_parts: List[str] = []
+
+    # 1. Update Firebase Auth if UID provided
+    if uid:
+        try:
+            update_firebase_auth_user(
+                uid,
+                email=email or None,
+                display_name=name or None,
+                password=body.password or None,
+                disabled=body.disabled,
+                email_verified=body.email_verified,
+            )
+            updated_parts.append("Firebase Auth")
+        except Exception as exc:
+            return {"success": False, "message": f"Firebase Auth update failed: {exc}"}
+
+    # 2. Update existing Firestore subscriber OR link/promote an Auth-only user into Firestore
+    existing_fs = repo.get_subscriber(orig_phone) if orig_phone else None
+    wants_fs_link = (
+        not existing_fs
+        and body.target in ("both", "firestore")
+        and bool(new_phone)
+        and all([body.district.strip(), body.local_authority.strip(), body.gn_zone.strip()])
+    )
+
+    if existing_fs:
+        doc_phone = str(existing_fs.get("phone_number") or orig_phone)
+        district = body.district.strip() or str(existing_fs.get("district") or "")
+        authority = body.local_authority.strip() or str(existing_fs.get("local_authority") or "")
+        gn = body.gn_zone.strip() or str(existing_fs.get("gn_zone") or "")
+        resolved_river_key = _resolve_river_key(
+            repo,
+            body.river_key,
+            district,
+            authority,
+            gn,
+            fallback=str(existing_fs.get("river_key") or "kelani"),
+        )
+        updates: Dict[str, Any] = {
+            "full_name": name or str(existing_fs.get("full_name") or ""),
+            "email": email or str(existing_fs.get("email") or ""),
+            "address": body.address.strip(),
+            "river_key": resolved_river_key,
+            "district": district,
+            "local_authority": authority,
+            "gn_zone": gn,
+            "language": normalize_language(body.language or existing_fs.get("language")),
+        }
+        if uid:
+            updates["google_uid"] = uid
+        if body.password:
+            updates["password_hash"] = hash_password(body.password)
+        repo.update_subscriber(doc_phone, updates)
+        updated_parts.append("Firestore")
+    elif wants_fs_link:
+        if not PHONE_REGEX.match(new_phone):
+            return {"success": False, "message": "Phone number invalid. Use format 947XXXXXXXX (or 07XXXXXXXX)."}
+        if repo.get_subscriber(new_phone):
+            return {"success": False, "message": "Phone number already belongs to another Firestore subscriber."}
+        resolved_river_key = _resolve_river_key(
+            repo,
+            body.river_key,
+            body.district.strip(),
+            body.local_authority.strip(),
+            body.gn_zone.strip(),
+        )
+        fs_payload: Dict[str, Any] = {
+            "phone_number": new_phone,
+            "password_hash": hash_password(body.password) if body.password else "",
+            "full_name": name,
+            "email": email,
+            "address": body.address.strip(),
+            "river_key": resolved_river_key,
+            "district": body.district.strip(),
+            "local_authority": body.local_authority.strip(),
+            "gn_zone": body.gn_zone.strip(),
+            "language": normalize_language(body.language),
+            "auth_provider": "google" if uid else "password",
+        }
+        if uid:
+            fs_payload["google_uid"] = uid
+        repo.create_subscriber(fs_payload)
+        updated_parts.append("Firestore (Linked)")
+
+    if not updated_parts:
+        return {"success": False, "message": "No matching Firestore subscriber or Firebase Auth UID was updated."}
+
+    return {"success": True, "message": f"Updated successfully ({' & '.join(updated_parts)})."}
+
+
+@router.delete("/admin/users-directory")
+def admin_delete_directory_user(
+    request: Request,
+    phone_number: str = Query(default=""),
+    uid: str = Query(default=""),
+    scope: str = Query(default="both"),
+    repo: FirestoreRepository = Depends(get_firestore_repo),
+) -> Dict[str, Any]:
+    """Delete a user from Firestore, Firebase Authentication, or Both."""
+    _require_admin(request, repo)
+    clean_scope = (scope or "both").strip().lower()
+    norm_phone = _normalize_sl_phone(phone_number)
+    clean_uid = uid.strip()
+    deleted_parts: List[str] = []
+
+    if clean_scope in ("both", "firestore") and norm_phone:
+        repo.delete_subscriber(norm_phone)
+        deleted_parts.append("Firestore")
+
+    if clean_scope in ("both", "firebase_auth") and clean_uid:
+        try:
+            delete_firebase_auth_user(clean_uid)
+            deleted_parts.append("Firebase Auth")
+        except Exception as exc:
+            return {
+                "success": bool(deleted_parts),
+                "message": f"Firebase Auth delete error: {exc}" + (f" (Deleted from {', '.join(deleted_parts)})" if deleted_parts else ""),
+            }
+
+    if not deleted_parts:
+        return {"success": False, "message": "No valid phone number or Firebase Auth UID provided."}
+
+    return {"success": True, "message": f"User deleted from {' & '.join(deleted_parts)}."}
 
 
 def _find_active_alert_stations_and_targets(

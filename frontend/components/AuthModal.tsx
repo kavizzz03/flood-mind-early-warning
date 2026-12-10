@@ -9,7 +9,7 @@ import {
   getLocalizedLocalAuthorityName,
 } from '@/i18n/zones';
 import { api } from '@/lib/api';
-import { signInWithGoogle } from '@/lib/firebase';
+import { isFirebaseAuthConfigured, signInWithEmail, signInWithGoogle } from '@/lib/firebase';
 import type { Profile, Zone } from '@/lib/types';
 import ZoneSelects, { type ZoneSelection } from './ZoneSelects';
 
@@ -227,10 +227,38 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
         onResult(r.profile, r.message, 'success');
         onClose();
       } else {
+        // Fallback: if the user signed in with an email registered in Firebase Authentication, verify via Firebase Auth
+        const identifier = (fields.phone_number || '').trim();
+        const password = fields.password || '';
+        if (identifier.includes('@') && password && isFirebaseAuthConfigured()) {
+          try {
+            const idToken = await signInWithEmail(identifier, password);
+            const fbRes = await api.auth('google_login', { google_id_token: idToken });
+            if (fbRes.success && fbRes.profile) {
+              setGoogleToken('');
+              setGooglePrefill(null);
+              onResult(fbRes.profile, fbRes.message, 'success');
+              onClose();
+              return;
+            }
+            if (fbRes.needs_registration) {
+              setGoogleToken(idToken);
+              setGooglePrefill({
+                full_name: fbRes.google_prefill?.full_name || '',
+                email: fbRes.google_prefill?.email || identifier,
+              });
+              setTab('register');
+              setModalError(fbRes.message || '');
+              return;
+            }
+          } catch {
+            // Fall through to standard error message
+          }
+        }
         setModalError(r.message || tErr('invalidCredentials'));
       }
-    } catch {
-      setModalError(tErr('serverUnreachable'));
+    } catch (err) {
+      setModalError(err instanceof Error && err.message ? err.message : tErr('serverUnreachable'));
     } finally {
       setBusy(false);
     }
@@ -279,8 +307,8 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
       } else {
         setModalError(r.message || tErr('saveFailed'));
       }
-    } catch {
-      setModalError(tErr('serverUnreachable'));
+    } catch (err) {
+      setModalError(err instanceof Error && err.message ? err.message : tErr('serverUnreachable'));
     } finally {
       setBusy(false);
     }
@@ -391,7 +419,7 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
                   <label className={label}>
                     <i className="fas fa-phone text-[#0E5A64] text-xs" /> {t('phoneNumber')}
                   </label>
-                  <input name="phone_number" type="tel" inputMode="tel" autoComplete="tel" placeholder={t('phonePlaceholder')} className={`${input} font-mono`} required />
+                  <input name="phone_number" type="text" autoComplete="username" placeholder={t('phonePlaceholder')} className={`${input} font-mono`} required />
                 </div>
                 <div>
                   <label className={label}>
@@ -546,8 +574,8 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
                     autoComplete="name"
                     defaultValue={profile ? profile.full_name : googlePrefill?.full_name || ''}
                     placeholder={t('namePlaceholder')}
-                    readOnly={Boolean(profile || googleToken)}
-                    className={profile || googleToken ? readOnlyInput : input}
+                    readOnly={Boolean(profile || (googleToken && googlePrefill?.full_name))}
+                    className={profile || (googleToken && googlePrefill?.full_name) ? readOnlyInput : input}
                     required
                   />
                 </div>
@@ -562,8 +590,8 @@ export default function AuthModal({ open, profile, locations, onClose, onResult 
                     autoComplete="email"
                     defaultValue={profile ? profile.email : googlePrefill?.email || ''}
                     placeholder={t('emailPlaceholder')}
-                    readOnly={Boolean(profile || googleToken)}
-                    className={profile || googleToken ? readOnlyInput : input}
+                    readOnly={Boolean(profile || (googleToken && googlePrefill?.email))}
+                    className={profile || (googleToken && googlePrefill?.email) ? readOnlyInput : input}
                     required
                   />
                 </div>

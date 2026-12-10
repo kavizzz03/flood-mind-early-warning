@@ -8,6 +8,45 @@ import type { StationInfo } from '@/lib/types';
 import FlowChat from '@/components/flow-chat/FlowChat';
 import { MOCK_STATIONS, type StationStatusData, type StationStatusLevel } from '@/components/flow-chat/types';
 
+const CHAT_GREETED_KEY = 'floodmind_flow_greeted';
+
+/** Gentle 2-tone water-droplet chime synthesized with Web Audio API (no external audio assets). */
+function playFlowPopChime(): boolean {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return false;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.close();
+      return false;
+    }
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 587.33, start: 0, dur: 0.12 }, // D5
+      { freq: 880.0, start: 0.09, dur: 0.18 }, // A5
+    ];
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, now + n.start);
+      gain.gain.setValueAtTime(0.001, now + n.start);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + n.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + n.start);
+      osc.stop(now + n.start + n.dur + 0.02);
+    }
+    window.setTimeout(() => void ctx.close(), 500);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface AskFlowLauncherProps {
   riverKey?: string;
   riverName?: string;
@@ -62,6 +101,46 @@ export default function AskFlowLauncher({
   const { lang, setLang } = useLanguage();
   const [open, setOpen] = useState(false);
   const [rawStations, setRawStations] = useState<StationInfo[]>([]);
+
+  // On initial dashboard load, play Flow's gentle greeting chime once per session
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem(CHAT_GREETED_KEY) === '1') {
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    let pendingSoundCleanup: (() => void) | null = null;
+    const popTimer = window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem(CHAT_GREETED_KEY, '1');
+      } catch {
+        /* ignore */
+      }
+      const played = playFlowPopChime();
+      if (!played) {
+        // If browser autoplay policy blocked sound before interaction, play gently on first user interaction
+        const onFirstGesture = () => {
+          playFlowPopChime();
+          window.removeEventListener('pointerdown', onFirstGesture);
+          window.removeEventListener('keydown', onFirstGesture);
+        };
+        window.addEventListener('pointerdown', onFirstGesture, { once: true });
+        window.addEventListener('keydown', onFirstGesture, { once: true });
+        pendingSoundCleanup = () => {
+          window.removeEventListener('pointerdown', onFirstGesture);
+          window.removeEventListener('keydown', onFirstGesture);
+        };
+      }
+    }, 900);
+
+    return () => {
+      window.clearTimeout(popTimer);
+      pendingSoundCleanup?.();
+    };
+  }, []);
 
   // Fetch live station telemetry for the status card & station picker
   useEffect(() => {

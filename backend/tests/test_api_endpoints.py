@@ -1069,3 +1069,323 @@ def test_firestore_repo_history_matrix_dedup_gap_scroll_and_weather_enrichment()
         assert min(r_an.json()["values"]) == 0.0
     finally:
         app.dependency_overrides.clear()
+
+
+def test_user_auth_phone_normalization_email_login_and_unified_directory_crud(monkeypatch: Any) -> None:
+    """Verify normalized SL phone register/login, email login, FieldFilter import, and Admin Auth+Firestore CRUD."""
+    from app.api import routes as api_routes
+    from app.repositories import firestore_repo
+
+    # Verify FieldFilter is properly imported in firestore_repo (prevents Google login NameError)
+    assert hasattr(firestore_repo, "FieldFilter")
+
+    client = _make_client()
+
+    # 1. Register using 07X local format (auto-normalizes to 947XXXXXXXX)
+    reg = client.post(
+        "/api/auth",
+        json={
+            "action": "register",
+            "phone_number": "077-222-3344",
+            "password": "MyPassword123",
+            "full_name": "Nimal Perera",
+            "email": "nimal@floodmind.lk",
+            "address": "12 River Rd",
+            "district": "Colombo",
+            "local_authority": "Seethawaka Pradeshiya Sabha",
+            "gn_zone": "Hanwella North (450)",
+            "language": "si",
+        },
+    )
+    assert reg.status_code == 200
+    assert reg.json()["success"] is True
+    assert reg.json()["profile"]["phone_number"] == "94772223344"
+
+    # Logout and sign back in using +94 format and also using email
+    client.post("/api/auth", json={"action": "logout"})
+    login_plus = client.post(
+        "/api/auth",
+        json={"action": "login", "phone_number": "+94 77 222 3344", "password": "MyPassword123"},
+    )
+    assert login_plus.status_code == 200
+    assert login_plus.json()["success"] is True
+
+    client.post("/api/auth", json={"action": "logout"})
+    login_email = client.post(
+        "/api/auth",
+        json={"action": "login", "phone_number": "nimal@floodmind.lk", "password": "MyPassword123"},
+    )
+    assert login_email.status_code == 200
+    assert login_email.json()["success"] is True
+
+    # 2. Admin unified users directory (Firestore + Firebase Auth) CRUD
+    fake_auth_users: List[Dict[str, Any]] = [
+        {
+            "uid": "uid-nimal",
+            "email": "nimal@floodmind.lk",
+            "display_name": "Nimal Perera",
+            "phone_number": "+94772223344",
+            "email_verified": True,
+            "disabled": False,
+            "providers": ["password"],
+            "created_at": "2026-12-10 10:00:00",
+            "last_sign_in_at": "2026-12-10 12:00:00",
+        },
+        {
+            "uid": "uid-auth-only",
+            "email": "googleonly@floodmind.lk",
+            "display_name": "Google Only User",
+            "phone_number": "",
+            "email_verified": True,
+            "disabled": False,
+            "providers": ["google.com"],
+            "created_at": "2026-12-10 11:00:00",
+            "last_sign_in_at": "2026-12-10 12:30:00",
+        },
+    ]
+
+    monkeypatch.setattr(api_routes, "list_firebase_auth_users", lambda: list(fake_auth_users))
+
+    def fake_create_auth(email: str, password: str, display_name: str = "", phone_number: str = "", email_verified: bool = False) -> Dict[str, Any]:
+        rec = {
+            "uid": f"uid-{len(fake_auth_users) + 1}",
+            "email": email,
+            "display_name": display_name,
+            "phone_number": phone_number,
+            "email_verified": email_verified,
+            "disabled": False,
+            "providers": ["password"],
+            "created_at": "2026-12-10 13:00:00",
+            "last_sign_in_at": "",
+        }
+        fake_auth_users.append(rec)
+        return rec
+
+    def fake_update_auth(uid: str, **kwargs: Any) -> Dict[str, Any]:
+        for u in fake_auth_users:
+            if u["uid"] == uid:
+                if kwargs.get("display_name") is not None:
+                    u["display_name"] = kwargs["display_name"]
+                if kwargs.get("email"):
+                    u["email"] = kwargs["email"]
+                if kwargs.get("disabled") is not None:
+                    u["disabled"] = bool(kwargs["disabled"])
+                if kwargs.get("email_verified") is not None:
+                    u["email_verified"] = bool(kwargs["email_verified"])
+                return u
+        raise ValueError("Not found")
+
+    def fake_delete_auth(uid: str) -> None:
+        fake_auth_users[:] = [u for u in fake_auth_users if u["uid"] != uid]
+
+    monkeypatch.setattr(api_routes, "create_firebase_auth_user", fake_create_auth)
+    monkeypatch.setattr(api_routes, "update_firebase_auth_user", fake_update_auth)
+    monkeypatch.setattr(api_routes, "delete_firebase_auth_user", fake_delete_auth)
+
+    client.post("/api/admin/login", json={"username": "admin", "password": "admin123"})
+
+    # Read unified directory: should merge nimal as 'both' and keep googleonly as 'firebase_auth'
+    dir_res = client.get("/api/admin/users-directory")
+    assert dir_res.status_code == 200
+    rows = dir_res.json()
+    by_email = {r["email"]: r for r in rows}
+    assert by_email["nimal@floodmind.lk"]["source"] == "both"
+    assert by_email["googleonly@floodmind.lk"]["source"] == "firebase_auth"
+
+    # Create a new user in Both (Firestore + Auth)
+    create_res = client.post(
+        "/api/admin/users-directory",
+        json={
+            "target": "both",
+            "phone_number": "0715556677",
+            "full_name": "Kamal Silva",
+            "email": "kamal@floodmind.lk",
+            "address": "45 Lake Rd",
+            "district": "Colombo",
+            "local_authority": "Seethawaka Pradeshiya Sabha",
+            "gn_zone": "Hanwella North (450)",
+            "language": "en",
+            "password": "Password123",
+        },
+    )
+    assert create_res.status_code == 200
+    assert create_res.json()["success"] is True
+    assert create_res.json()["phone_number"] == "94715556677"
+
+    # Update & link Auth-only user into Firestore + disable flag
+    upd_res = client.put(
+        "/api/admin/users-directory",
+        json={
+            "target": "both",
+            "uid": "uid-auth-only",
+            "phone_number": "0768889900",
+            "full_name": "Google Linked User",
+            "email": "googleonly@floodmind.lk",
+            "address": "88 Hill St",
+            "district": "Colombo",
+            "local_authority": "Seethawaka Pradeshiya Sabha",
+            "gn_zone": "Hanwella North (450)",
+            "language": "ta",
+            "disabled": True,
+        },
+    )
+    assert upd_res.status_code == 200
+    assert upd_res.json()["success"] is True
+
+    after_upd = {r["email"]: r for r in client.get("/api/admin/users-directory").json()}
+    assert after_upd["googleonly@floodmind.lk"]["source"] == "both"
+    assert after_upd["googleonly@floodmind.lk"]["disabled"] is True
+
+    # Delete user from both Firestore & Firebase Auth
+    del_res = client.delete(
+        "/api/admin/users-directory?phone_number=94768889900&uid=uid-auth-only&scope=both"
+    )
+    assert del_res.status_code == 200
+    assert del_res.json()["success"] is True
+    final_emails = {r["email"] for r in client.get("/api/admin/users-directory").json()}
+    assert "googleonly@floodmind.lk" not in final_emails
+
+
+def test_firestore_429_resilient_register_login_and_firestore_only_crud(tmp_path: Any, monkeypatch: Any) -> None:
+    """Verify Register, Login (phone/email), and Admin Firestore-only CRUD work seamlessly even when Firestore throws 429 Quota Exceeded."""
+    from google.api_core.exceptions import ResourceExhausted
+    from app.api import routes as api_routes
+    from app.repositories.firestore_repo import FirestoreRepository, _COLLECTION_CACHE
+
+    class QuotaExceededCollection:
+        def stream(self, *args: Any, **kwargs: Any) -> Any:
+            raise ResourceExhausted("429 Quota exceeded")
+
+        def document(self, *args: Any, **kwargs: Any) -> Any:
+            return self
+
+        def where(self, *args: Any, **kwargs: Any) -> Any:
+            return self
+
+        def limit(self, *args: Any, **kwargs: Any) -> Any:
+            return self
+
+        def get(self, *args: Any, **kwargs: Any) -> Any:
+            raise ResourceExhausted("429 Quota exceeded")
+
+        def set(self, *args: Any, **kwargs: Any) -> Any:
+            raise ResourceExhausted("429 Quota exceeded")
+
+        def update(self, *args: Any, **kwargs: Any) -> Any:
+            raise ResourceExhausted("429 Quota exceeded")
+
+        def delete(self, *args: Any, **kwargs: Any) -> Any:
+            raise ResourceExhausted("429 Quota exceeded")
+
+    class QuotaExceededDB:
+        def collection(self, name: str) -> Any:
+            return QuotaExceededCollection()
+
+    _COLLECTION_CACHE.clear()
+    repo = FirestoreRepository(QuotaExceededDB())  # type: ignore[arg-type]
+    mirror_file = tmp_path / "user_subscribers_mirror.json"
+    monkeypatch.setattr(repo, "_local_subscribers_path", lambda: mirror_file)
+    monkeypatch.setattr(api_routes, "sync_subscriber_to_firebase_auth", lambda **kwargs: None)
+    monkeypatch.setattr(api_routes, "list_firebase_auth_users", lambda: [])
+
+    app.dependency_overrides[get_repo] = lambda: repo
+    app.dependency_overrides[get_firestore_repo] = lambda: repo
+    try:
+        client = TestClient(app)
+
+        # 1. Register new user during 429
+        reg = client.post(
+            "/api/auth",
+            json={
+                "action": "register",
+                "phone_number": "0779998877",
+                "password": "TestLogin123",
+                "full_name": "Saman Kumara",
+                "email": "saman429@floodmind.lk",
+                "address": "10 Main St",
+                "district": "Colombo",
+                "local_authority": "Seethawaka Pradeshiya Sabha",
+                "gn_zone": "Hanwella North (450)",
+                "language": "en",
+            },
+        )
+        assert reg.status_code == 200
+        assert reg.json()["success"] is True
+        assert reg.json()["profile"]["phone_number"] == "94779998877"
+
+        # 2. Logout and log back in with phone (07X) AND with email during 429
+        client.post("/api/auth", json={"action": "logout"})
+        login_phone = client.post(
+            "/api/auth",
+            json={"action": "login", "phone_number": "0779998877", "password": "TestLogin123"},
+        )
+        assert login_phone.status_code == 200
+        assert login_phone.json()["success"] is True
+
+        client.post("/api/auth", json={"action": "logout"})
+        login_mail = client.post(
+            "/api/auth",
+            json={"action": "login", "phone_number": "saman429@floodmind.lk", "password": "TestLogin123"},
+        )
+        assert login_mail.status_code == 200
+        assert login_mail.json()["success"] is True
+
+        # 3. Admin Firestore-only Create / Read / Update / Delete during 429
+        monkeypatch.setattr(
+            repo,
+            "get_admin",
+            lambda u: {"id": 1, "username": "admin", "password_hash": hash_password("admin123"), "full_name": "Admin", "email": "admin@floodmind.lk"}
+            if u == "admin"
+            else None,
+        )
+        client.post("/api/admin/login", json={"username": "admin", "password": "admin123"})
+
+        fs_create = client.post(
+            "/api/admin/users-directory",
+            json={
+                "target": "firestore",
+                "phone_number": "0714445566",
+                "full_name": "Ruwan Fernando",
+                "email": "ruwan429@floodmind.lk",
+                "address": "22 Basin Rd",
+                "district": "Colombo",
+                "local_authority": "Seethawaka Pradeshiya Sabha",
+                "gn_zone": "Hanwella North (450)",
+                "language": "si",
+                "password": "RuwanPass123",
+            },
+        )
+        assert fs_create.status_code == 200
+        assert fs_create.json()["success"] is True
+
+        dir_list = client.get("/api/admin/users-directory").json()
+        ruwan = next((r for r in dir_list if r["phone_number"] == "94714445566"), None)
+        assert ruwan is not None
+        assert ruwan["source"] == "firestore"
+
+        # Update & Delete Firestore-only user during 429
+        fs_upd = client.put(
+            "/api/admin/users-directory",
+            json={
+                "target": "firestore",
+                "original_phone_number": "94714445566",
+                "phone_number": "94714445566",
+                "full_name": "Ruwan Updated",
+                "email": "ruwan429@floodmind.lk",
+                "address": "24 Basin Rd",
+                "district": "Colombo",
+                "local_authority": "Seethawaka Pradeshiya Sabha",
+                "gn_zone": "Hanwella North (450)",
+                "language": "en",
+            },
+        )
+        assert fs_upd.status_code == 200
+        assert fs_upd.json()["success"] is True
+
+        fs_del = client.delete("/api/admin/users-directory?phone_number=94714445566&scope=firestore")
+        assert fs_del.status_code == 200
+        assert fs_del.json()["success"] is True
+        assert all(r["phone_number"] != "94714445566" for r in client.get("/api/admin/users-directory").json())
+    finally:
+        app.dependency_overrides.clear()
+        _COLLECTION_CACHE.clear()

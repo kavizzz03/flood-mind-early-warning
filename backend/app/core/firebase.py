@@ -1,5 +1,6 @@
 """Firebase Admin SDK initialization and Firestore client accessor."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import os
@@ -7,6 +8,17 @@ import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+_SL_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def _fmt_epoch_ms(ms: Optional[int]) -> str:
+    if not ms:
+        return ""
+    try:
+        return datetime.fromtimestamp(ms / 1000.0, tz=_SL_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return ""
 
 # Use the OS native DNS resolver for gRPC on Windows (avoids c-ares IPv4/IPv6 End-of-TCP-stream errors)
 os.environ.setdefault("GRPC_DNS_RESOLVER", "native")
@@ -104,11 +116,14 @@ def verify_google_id_token(id_token: str) -> Dict[str, Any]:
 
 
 def list_firebase_auth_users(max_users: int = 1000) -> list[Dict[str, Any]]:
-    """List Firebase Authentication users (for unified Auth + Firestore mail directory)."""
+    """List Firebase Authentication users (for unified Auth + Firestore directory)."""
     try:
         app = _initialize_firebase_app()
         users: list[Dict[str, Any]] = []
         for u in firebase_auth.list_users(app=app).iterate_all():
+            meta = getattr(u, "user_metadata", None)
+            created_ms = getattr(meta, "creation_timestamp", None) if meta else None
+            signin_ms = getattr(meta, "last_sign_in_timestamp", None) if meta else None
             users.append(
                 {
                     "uid": u.uid,
@@ -118,6 +133,8 @@ def list_firebase_auth_users(max_users: int = 1000) -> list[Dict[str, Any]]:
                     "email_verified": bool(u.email_verified),
                     "disabled": bool(u.disabled),
                     "providers": [p.provider_id for p in (u.provider_data or [])],
+                    "created_at": _fmt_epoch_ms(created_ms),
+                    "last_sign_in_at": _fmt_epoch_ms(signin_ms),
                 }
             )
             if len(users) >= max_users:
@@ -126,6 +143,120 @@ def list_firebase_auth_users(max_users: int = 1000) -> list[Dict[str, Any]]:
     except Exception as exc:
         logger.warning("Unable to list Firebase Auth users: %s", exc)
         return []
+
+
+def create_firebase_auth_user(
+    email: str,
+    password: str,
+    display_name: str = "",
+    phone_number: str = "",
+    email_verified: bool = False,
+) -> Dict[str, Any]:
+    """Create a Firebase Authentication user and return its normalized metadata."""
+    app = _initialize_firebase_app()
+    kwargs: Dict[str, Any] = {
+        "email": email.strip(),
+        "password": password,
+        "email_verified": bool(email_verified),
+    }
+    if display_name.strip():
+        kwargs["display_name"] = display_name.strip()
+    clean_phone = phone_number.strip()
+    if clean_phone:
+        e164 = clean_phone if clean_phone.startswith("+") else f"+{clean_phone}"
+        if len(e164) >= 11 and e164[1:].isdigit():
+            kwargs["phone_number"] = e164
+    try:
+        rec = firebase_auth.create_user(app=app, **kwargs)
+    except Exception as exc:
+        # Retry without phone_number if phone is already used by another Auth account
+        if "phone_number" in kwargs and "PHONE_NUMBER_EXISTS" in str(exc).upper():
+            kwargs.pop("phone_number", None)
+            rec = firebase_auth.create_user(app=app, **kwargs)
+        else:
+            raise
+    return {
+        "uid": rec.uid,
+        "email": (rec.email or "").strip(),
+        "display_name": (rec.display_name or "").strip(),
+        "phone_number": (rec.phone_number or "").strip(),
+        "email_verified": bool(rec.email_verified),
+        "disabled": bool(rec.disabled),
+        "providers": [p.provider_id for p in (rec.provider_data or [])],
+    }
+
+
+def sync_subscriber_to_firebase_auth(
+    email: str,
+    password: str,
+    display_name: str = "",
+    phone_number: str = "",
+) -> Optional[str]:
+    """Best-effort sync of a newly registered subscriber into Firebase Authentication; returns UID or None."""
+    clean_email = (email or "").strip()
+    if not clean_email or "@" not in clean_email:
+        return None
+    try:
+        app = _initialize_firebase_app()
+        try:
+            existing = firebase_auth.get_user_by_email(clean_email, app=app)
+            return existing.uid
+        except Exception:
+            pass
+        if not password or len(password) < 6:
+            return None
+        created = create_firebase_auth_user(
+            email=clean_email,
+            password=password,
+            display_name=display_name,
+            phone_number=phone_number,
+        )
+        return str(created.get("uid") or "") or None
+    except Exception as exc:
+        logger.info("Best-effort Firebase Auth sync skipped for %s: %s", clean_email, exc)
+        return None
+
+
+def update_firebase_auth_user(
+    uid: str,
+    *,
+    email: Optional[str] = None,
+    display_name: Optional[str] = None,
+    password: Optional[str] = None,
+    disabled: Optional[bool] = None,
+    email_verified: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Update a Firebase Authentication user by UID."""
+    app = _initialize_firebase_app()
+    kwargs: Dict[str, Any] = {}
+    if email is not None and email.strip():
+        kwargs["email"] = email.strip()
+    if display_name is not None:
+        kwargs["display_name"] = display_name.strip()
+    if password is not None and password:
+        if len(password) < 6:
+            raise ValueError("Firebase Authentication password must be at least 6 characters.")
+        kwargs["password"] = password
+    if disabled is not None:
+        kwargs["disabled"] = bool(disabled)
+    if email_verified is not None:
+        kwargs["email_verified"] = bool(email_verified)
+    rec = firebase_auth.update_user(uid.strip(), app=app, **kwargs)
+    return {
+        "uid": rec.uid,
+        "email": (rec.email or "").strip(),
+        "display_name": (rec.display_name or "").strip(),
+        "phone_number": (rec.phone_number or "").strip(),
+        "email_verified": bool(rec.email_verified),
+        "disabled": bool(rec.disabled),
+        "providers": [p.provider_id for p in (rec.provider_data or [])],
+    }
+
+
+def delete_firebase_auth_user(uid: str) -> None:
+    """Delete a Firebase Authentication user by UID."""
+    app = _initialize_firebase_app()
+    firebase_auth.delete_user(uid.strip(), app=app)
 
 
 def perform_firebase_auth_action(email_or_uid: str, action: str) -> Dict[str, Any]:
