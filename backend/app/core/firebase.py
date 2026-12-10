@@ -1,5 +1,6 @@
 """Firebase Admin SDK initialization and Firestore client accessor."""
 
+import base64
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -33,6 +34,20 @@ logger = logging.getLogger(__name__)
 _init_lock = threading.Lock()
 
 
+def _parse_credentials_json(raw: str) -> Dict[str, Any]:
+    """Parse raw or base64-encoded serviceAccountKey JSON (fixing Render env-var newline escaping)."""
+    cleaned = (raw or "").strip()
+    if (cleaned.startswith("'") and cleaned.endswith("'")) or (cleaned.startswith('"') and cleaned.endswith('"')):
+        if not cleaned.startswith('{"'):
+            cleaned = cleaned[1:-1].strip()
+    if cleaned and not cleaned.startswith("{"):
+        cleaned = base64.b64decode(cleaned).decode("utf-8").strip()
+    data = json.loads(cleaned)
+    if isinstance(data, dict) and isinstance(data.get("private_key"), str):
+        data["private_key"] = data["private_key"].replace("\\n", "\n")
+    return data
+
+
 def _initialize_firebase_app() -> firebase_admin.App:
     """Initialize Firebase Admin SDK once per process."""
     with _init_lock:
@@ -47,19 +62,31 @@ def _initialize_firebase_app() -> firebase_admin.App:
             options["databaseURL"] = settings.firebase_database_url
 
         if (settings.firebase_credentials_json or "").strip():
-            cred = credentials.Certificate(json.loads(settings.firebase_credentials_json))
+            cred = credentials.Certificate(_parse_credentials_json(settings.firebase_credentials_json))
+            return firebase_admin.initialize_app(cred, options or None)
+
+        if (settings.firebase_credentials_b64 or "").strip():
+            cred = credentials.Certificate(_parse_credentials_json(settings.firebase_credentials_b64))
             return firebase_admin.initialize_app(cred, options or None)
 
         if cred_path.exists():
             cred = credentials.Certificate(str(cred_path))
             return firebase_admin.initialize_app(cred, options or None)
 
-        render_secret = Path("/etc/secrets/serviceAccountKey.json")
-        if render_secret.exists():
-            cred = credentials.Certificate(str(render_secret))
+        gac = (os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or "").strip()
+        if gac and Path(gac).exists():
+            cred = credentials.Certificate(gac)
             return firebase_admin.initialize_app(cred, options or None)
 
-        # Fallback to Application Default Credentials (e.g. Cloud Run / GCP / GOOGLE_APPLICATION_CREDENTIALS)
+        for secret_candidate in (
+            Path("/etc/secrets/serviceAccountKey.json"),
+            Path("/etc/secrets/firebase.json"),
+        ):
+            if secret_candidate.exists():
+                cred = credentials.Certificate(str(secret_candidate))
+                return firebase_admin.initialize_app(cred, options or None)
+
+        # Fallback to Application Default Credentials (e.g. Cloud Run / GCP)
         return firebase_admin.initialize_app(options=options or None)
 
 
@@ -85,12 +112,20 @@ def _configure_firestore_emulator() -> None:
 
 
 @lru_cache(maxsize=1)
-def get_firestore_client() -> FirestoreClient:
-    """Return singleton Firestore client bound to the configured database ID."""
+def get_firestore_client() -> Optional[FirestoreClient]:
+    """Return singleton Firestore client, or None if cloud credentials are missing (triggers resilient fallback)."""
     _configure_firestore_emulator()
-    app = _initialize_firebase_app()
-    db_id = (get_settings().firebase_database_id or "(default)").strip()
-    return firestore.client(app=app, database_id=db_id)
+    try:
+        app = _initialize_firebase_app()
+        db_id = (get_settings().firebase_database_id or "(default)").strip()
+        return firestore.client(app=app, database_id=db_id)
+    except Exception as exc:
+        logger.error(
+            "Firebase credentials not found (%s). Upload Render Secret File 'serviceAccountKey.json' "
+            "or set FIREBASE_CREDENTIALS_JSON / FIREBASE_CREDENTIALS_B64. Running in fallback cache mode.",
+            exc,
+        )
+        return None
 
 
 def check_firebase_connection() -> Optional[str]:
@@ -99,6 +134,11 @@ def check_firebase_connection() -> Optional[str]:
 
     try:
         db = get_firestore_client()
+        if db is None:
+            return (
+                "Firebase credentials not configured. On Render, add Secret File 'serviceAccountKey.json' "
+                "or set FIREBASE_CREDENTIALS_JSON in Environment Variables."
+            )
         # Lightweight read to confirm credentials & project access
         list(db.collection("stations").limit(1).stream(retry=None, timeout=5.0))
         return None
