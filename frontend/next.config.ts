@@ -7,6 +7,7 @@ const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 const BACKEND_API = process.env.BACKEND_API_URL ?? 'http://127.0.0.1:8000/api';
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   turbopack: {
     root: process.cwd(),
   },
